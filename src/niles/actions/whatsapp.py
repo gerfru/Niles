@@ -170,10 +170,40 @@ class WhatsAppAction:
         messages = _filter_and_parse_messages(records, cutoff)
         return messages
 
+    async def refresh_webhook(self, instance_name: str, webhook_url: str, webhook_token: str) -> bool:
+        """Update only this Niles destination, preserving its event selection and other headers."""
+        response = await self._client.get(f"{self.base_url}/webhook/find/{instance_name}", timeout=10)
+        response.raise_for_status()
+        current = response.json()
+        if not isinstance(current, dict) or not current.get("enabled"):
+            return False
+        url = current.get("url")
+        if not isinstance(url, str) or not (url == webhook_url or url.startswith(f"{webhook_url}?token=")):
+            return False
+        headers = current.get("headers") or {}
+        if not isinstance(headers, dict) or not isinstance(current.get("events"), list) or not current["events"]:
+            return False
+        if url == webhook_url and headers.get("X-Webhook-Token") == webhook_token:
+            return True
+        webhook = {
+            "enabled": True,
+            "url": webhook_url,
+            "headers": {**headers, "X-Webhook-Token": webhook_token},
+            "events": current["events"],
+            "byEvents": current.get("webhookByEvents", False),
+            "base64": current.get("webhookBase64", False),
+        }
+        response = await self._client.post(
+            f"{self.base_url}/webhook/set/{instance_name}", json={"webhook": webhook}, timeout=10
+        )
+        response.raise_for_status()
+        return True
+
     async def create_instance(
         self,
         instance_name: str,
         webhook_url: str,
+        webhook_token: str,
     ) -> dict:
         """
         Create a new Evolution API instance with QR code.
@@ -187,13 +217,14 @@ class WhatsAppAction:
             "qrcode": True,
             "webhook": {
                 "url": webhook_url,
+                "headers": {"X-Webhook-Token": webhook_token},
                 "events": [
                     "MESSAGES_UPSERT",
                     "CONNECTION_UPDATE",
                     "QRCODE_UPDATED",
                 ],
-                "webhookByEvents": False,
-                "webhookBase64": False,
+                "byEvents": False,
+                "base64": False,
             },
         }
 

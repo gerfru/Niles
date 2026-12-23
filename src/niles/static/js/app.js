@@ -547,6 +547,12 @@ document.body.addEventListener("change", function(evt) {
 document.body.addEventListener("htmx:afterRequest", function(evt) {
     const btn = evt.detail.elt.querySelector("button[type='submit']");
     if (btn) btn.removeAttribute("aria-busy");
+    const { target, failed, xhr } = evt.detail;
+    if (target?.id === "briefing-result" && failed) {
+        target.textContent = xhr.status === 403 && xhr.getResponseHeader("Content-Type")?.startsWith("text/html")
+            ? xhr.responseText
+            : "Briefing-Anfrage fehlgeschlagen. Bitte erneut versuchen.";
+    }
 });
 
 /* Calendar source add form -- show/hide auth fields based on type + populate hidden fields */

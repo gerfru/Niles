@@ -279,7 +279,7 @@ class TestCreateTask:
 class TestCompleteTask:
     async def test_found_and_completed(self, action):
         """Task found by title and marked as done."""
-        # First call: list_tasks (GET /tasks/all), second call: POST to complete
+        # First call: list_tasks (GET /tasks), second call: POST to complete
         action._client.get = AsyncMock(return_value=_resp(SAMPLE_TASKS))
         action._client.post = AsyncMock(return_value=_resp({"done": True}))
 

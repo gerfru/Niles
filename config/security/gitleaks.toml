@@ -1,8 +1,14 @@
-# gitleaks configuration — exclude files that contain hashes, not secrets.
-# The .secrets.baseline file stores SHA hashes of known findings from detect-secrets.
-# These are not actual secrets but are flagged by gitleaks as generic-api-key.
+[extend]
+useDefault = true
 
-[allowlist]
-paths = [
-    '''.secrets.baseline''',
-]
+[[allowlists]]
+description = "detect-secrets SHA-1 hashes"
+condition = "AND"
+paths = ['''^\.secrets\.baseline$''']
+regexes = ['''^[0-9a-f]{40}$''']
+
+[[allowlists]]
+description = "Synthetic Notion status fixture"
+condition = "AND"
+paths = ['''^tests/test_notion_web\.py$''']
+regexes = ['''^ntn_test_12345678$''']

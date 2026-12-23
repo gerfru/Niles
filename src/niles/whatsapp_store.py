@@ -29,6 +29,13 @@ class WhatsAppSessionStore:
             raise RuntimeError("Could not load the briefing session") from exc
         return cast(WhatsAppSession, dict(row)) if row else None
 
+    async def managed_instances(self) -> list[str]:
+        rows = await self.pool.fetch(
+            "SELECT instance_name FROM whatsapp_sessions WHERE status IN ('connected', 'connecting') "
+            "AND instance_name = 'niles-wa-' || user_id::text"
+        )
+        return [row["instance_name"] for row in rows]
+
     async def get_session(self, user_id: int) -> WhatsAppSession | None:
         """Get WhatsApp session for a user."""
         row = await self.pool.fetchrow(

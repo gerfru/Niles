@@ -17,6 +17,16 @@ def test_setup_logging_produces_json(capsys):
     assert "timestamp" in line
 
 
+def test_access_log_omits_legacy_webhook_query(capsys):
+    setup_logging()
+    logging.getLogger("uvicorn.access").info(
+        '%s - "%s %s HTTP/%s" %d', "localhost", "POST", "/webhook/whatsapp?token=legacy", "1.1", 401
+    )
+    output = capsys.readouterr().out
+    assert "/webhook/whatsapp" in output and "401" in output
+    assert "legacy" not in output
+
+
 def test_generate_request_id_format():
     """Request IDs are 12-character hex strings."""
     rid = generate_request_id()

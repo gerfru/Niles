@@ -3,6 +3,9 @@
 
 import logging
 
+import httpx
+from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_exponential
+
 from ..whatsapp_store import WhatsAppSessionStore
 from .whatsapp import WhatsAppAction
 
@@ -26,8 +29,25 @@ class WhatsAppSetupAction:
     ):
         self.wa_store = wa_store
         self.whatsapp_action = whatsapp_action
-        self.webhook_base_url = webhook_base_url
+        self.webhook_url = f"{webhook_base_url.rstrip('/')}/webhook/whatsapp"
         self.webhook_token = webhook_token
+
+    @retry(
+        retry=retry_if_exception_type((httpx.ConnectError, httpx.ConnectTimeout)),
+        wait=wait_exponential(max=10),
+        stop=stop_after_delay(60),
+        reraise=True,
+    )
+    async def refresh_webhooks(self) -> None:
+        """Evolution can still be starting when Niles becomes ready."""
+        for name in await self.wa_store.managed_instances():
+            try:
+                if not await self.whatsapp_action.refresh_webhook(name, self.webhook_url, self.webhook_token):
+                    logger.warning("Skipped missing, disabled or custom WhatsApp webhook")
+            except httpx.ConnectError, httpx.ConnectTimeout:
+                raise
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.error("WhatsApp webhook update failed: %s", type(exc).__name__)
 
     async def get_status(self, user_id: int) -> dict:
         """Return WhatsApp connection status for template context.
@@ -77,16 +97,21 @@ class WhatsAppSetupAction:
         (route handles this with cookie deletion + redirect).
         """
         instance_name = f"niles-wa-{user_id}"
-        # Evolution API requires the token as a query parameter for webhook
-        # authentication — header-based auth is not supported. We therefore use
-        # a dedicated webhook_token (not the Evolution admin key) so a query-string
-        # log leak cannot escalate to admin control.
-        webhook_url = f"{self.webhook_base_url.rstrip('/')}/webhook/whatsapp?token={self.webhook_token}"
-
-        result = await self.whatsapp_action.create_instance(instance_name, webhook_url)
+        result = await self.whatsapp_action.create_instance(instance_name, self.webhook_url, self.webhook_token)
 
         if "error" in result:
-            # Instance may already exist — try to get QR code directly
+            try:
+                updated = await self.whatsapp_action.refresh_webhook(
+                    instance_name, self.webhook_url, self.webhook_token
+                )
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.error("WhatsApp webhook update failed: %s", type(exc).__name__)
+                updated = False
+            if not updated:
+                return {"wa_status": "error", "wa_error": "WhatsApp-Webhook konnte nicht eingerichtet werden."}
+            status = await self.get_status(user_id)
+            if status["wa_status"] in ("connected", "connecting"):
+                return status
             qr_data = await self.whatsapp_action.get_qr_code(instance_name)
             qr_base64 = qr_data.get("base64", "")
         else:

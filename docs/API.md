@@ -33,15 +33,16 @@ curl -k -X POST https://localhost/chat \
   -d '{"message": "Hello"}'
 ```
 
-### /webhook/whatsapp -- URL Token
+### /webhook/whatsapp -- Header Token
 
-Expects the query parameter `?token=` with the value of the derived `webhook_token` (an HMAC-SHA256 of `SESSION_SECRET` keyed with `"whatsapp-webhook"`, decoupled from the Evolution admin key). Evolution API (self-hosted v2.3.x) cannot send custom headers in webhook requests (feature request: [EvolutionAPI/evolution-api#1933](https://github.com/EvolutionAPI/evolution-api/issues/1933)), so a URL token is used instead.
+Evolution API 2.3.7 sends `X-Webhook-Token` via `webhook.headers`. Niles derives its value as the hex HMAC-SHA256 of `whatsapp-webhook-header` using `SESSION_SECRET` as the key. Legacy URL tokens are invalid even if copied into the header.
 
 ```text
-POST /webhook/whatsapp?token=<webhook_token>
+POST /webhook/whatsapp
+X-Webhook-Token: <webhook_token>
 ```
 
-**Risk assessment:** Query parameters can appear in server logs. Because the `webhook_token` is derived from `SESSION_SECRET` via one-way HMAC (decoupled from `EVOLUTION_API_KEY`), a leaked webhook URL grants at most webhook spoofing, never the Evolution admin key or session secret. Caddy does not log query parameters by default. The webhook traffic runs internally over the Docker network (HTTP, container-to-container), never over the public network. Once Evolution API supports custom headers, migration to header-based authentication is recommended.
+Keep webhook traffic on the internal Docker network. Do not log webhook headers or payloads.
 
 ### /ui/* -- Session Cookies (Google OAuth or API Key)
 
@@ -77,7 +78,7 @@ Keys can be rotated at any time:
 
 1. Set new key in `.env` (`NILES_API_KEY`, `SESSION_SECRET`, `EVOLUTION_API_KEY`)
 2. Restart containers: `./scripts/start.sh`
-3. When changing `SESSION_SECRET`: The derived `webhook_token` changes, so the webhook URL in the Evolution API must be updated (see below). Rotating `EVOLUTION_API_KEY` does NOT change the `webhook_token`.
+3. When changing `SESSION_SECRET`, re-register the webhook header for every instance. Rotating `EVOLUTION_API_KEY` does NOT change the `webhook_token`.
 4. When changing `SESSION_SECRET`: All existing web UI sessions become invalid (users must log in again)
 
 If `NILES_API_KEY` or `SESSION_SECRET` is not set, Niles generates a new key on each container start (automatic rotation).
@@ -203,7 +204,7 @@ Webhook endpoint for the Evolution API. Receives WhatsApp events.
    - Ignored (no LLM call, no auto-reply)
    - Evolution API stores messages internally (queryable via `get_whatsapp_messages` tool)
 
-**Authentication:** Requires `?token=<webhook_token>` as query parameter (the HMAC-derived `webhook_token`, not `EVOLUTION_API_KEY`). HTTP 401 for invalid tokens.
+**Authentication:** Requires `X-Webhook-Token` with the derived token, not `EVOLUTION_API_KEY`. Missing or invalid headers return HTTP 401.
 
 **Response:** Always returns HTTP 200 (prevents retry spam from the Evolution API).
 
@@ -396,7 +397,7 @@ Returns `<option>` elements for all locally available Ollama models (admin only)
 
 ### POST /ui/api/briefing/test/{briefing_type}
 
-An administrator can request a `daily` or `weekly` briefing for their own account. The first POST previews the destination. Submit the returned form with its single-use `approval` value within 120 seconds. Both requests require a valid session and CSRF proof. A change of destination cancels delivery.
+An administrator can request a `daily` or `weekly` briefing for their own account. The first POST previews the destination below the test buttons. Select **Jetzt senden** to submit the single-use `approval` value within 120 seconds. Both requests require a valid session and CSRF proof. A change of destination cancels delivery.
 
 ### User Management (Admin-only)
 
@@ -874,13 +875,14 @@ Times and feature flags are configurable via the web UI (Settings > Briefing) or
 The Evolution API must be configured to send webhooks to Niles:
 
 ```bash
-curl -k -X POST https://whatsapp.example.local/webhook/set/niles-whatsapp \
+curl -X POST https://whatsapp.example.local/webhook/set/niles-whatsapp \
   -H "apikey: <EVOLUTION_API_KEY>" \
   -H "Content-Type: application/json" \
   -d '{
     "webhook": {
       "enabled": true,
-      "url": "http://niles_core:8000/webhook/whatsapp?token=<webhook_token>",
+      "url": "http://niles_core:8000/webhook/whatsapp",
+      "headers": {"X-Webhook-Token": "<webhook_token>"},
       "events": ["MESSAGES_UPSERT"]
     }
   }'
@@ -888,7 +890,7 @@ curl -k -X POST https://whatsapp.example.local/webhook/set/niles-whatsapp \
 
 **Note:** The webhook URL uses the Docker-internal hostname `niles_core` (HTTP, container-to-container). The `curl` call itself goes through homelab-gateway (HTTPS).
 
-**Two distinct credentials:** The `apikey` header authenticates to the Evolution API (admin key, `EVOLUTION_API_KEY`). The `?token=` in the webhook URL is the derived `webhook_token` (HMAC of `SESSION_SECRET`), which Niles uses to authenticate incoming webhook requests. These are independent.
+**Two distinct credentials:** `apikey` authenticates to the Evolution API. `X-Webhook-Token` authenticates incoming requests to Niles. Never use the admin key as the webhook token.
 
 ---
 

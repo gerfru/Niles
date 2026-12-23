@@ -15,7 +15,7 @@ from niles.jobs.briefing import _send_briefing
 PRIVATE = ("HEALTH_142", "FINANCE_314", "NAME_926", "PHONE_535", "INSTANCE_897", "CREDENTIAL_932")
 TOKEN = PRIVATE[-1]
 WEATHER = "https://api.open-meteo.com/v1/forecast"
-TASKS = "https://tasks.invalid/tasks/all"
+TASKS = "https://tasks.invalid/tasks"
 
 
 def check_logs(records):

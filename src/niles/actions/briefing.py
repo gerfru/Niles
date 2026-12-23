@@ -133,7 +133,7 @@ class BriefingGenerator:
     async def _fetch_vikunja_tasks(self, api_url: str, token: str) -> list:
         """HTTP call to Vikunja API (retryable on transient failures)."""
         resp = await self._vikunja_client.get(
-            f"{api_url}/tasks/all",
+            f"{api_url}/tasks",
             headers={"Authorization": f"Bearer {token}"},
             params={
                 "filter": "done = false",

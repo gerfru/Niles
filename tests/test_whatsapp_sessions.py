@@ -7,6 +7,7 @@ import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import httpx
 
 from niles.config import Settings
 
@@ -29,17 +30,61 @@ def _make_settings(**overrides):
 
 # The webhook now authenticates with the dedicated webhook_token (derived from
 # session_secret), not the Evolution admin key. Mirror config.webhook_token here.
-VALID_WEBHOOK_TOKEN = hmac.new(_SESSION_SECRET.encode(), b"whatsapp-webhook", hashlib.sha256).hexdigest()
+VALID_WEBHOOK_TOKEN = hmac.new(_SESSION_SECRET.encode(), b"whatsapp-webhook-header", hashlib.sha256).hexdigest()
 
 
 class TestWhatsAppAction:
     """Test Evolution API client methods."""
+
+    async def test_startup_migrates_only_legacy_niles_webhook_once(self):
+        from niles.actions.whatsapp import WhatsAppAction
+        from niles.actions.whatsapp_setup import WhatsAppSetupAction
+
+        url = "http://niles_core:8000/webhook/whatsapp"
+        current = {"enabled": True, "url": url + "?token=legacy", "events": ["MESSAGES_UPSERT"]}
+        writes = []
+
+        def respond(request):
+            if request.method == "GET":
+                assert request.url.path == "/webhook/find/niles-wa-1"
+                return httpx.Response(200, json=current)
+            assert request.method == "POST" and request.url.path == "/webhook/set/niles-wa-1"
+            writes.append(json.loads(request.content)["webhook"])
+            current.update(writes[-1])
+            return httpx.Response(200, json=current)
+
+        store = AsyncMock()
+        store.managed_instances.return_value = ["niles-wa-1"]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            setup = WhatsAppSetupAction(
+                store,
+                WhatsAppAction(_make_settings(), client),
+                webhook_base_url="http://niles_core:8000",
+                webhook_token=VALID_WEBHOOK_TOKEN,
+            )
+            await setup.refresh_webhooks()
+            await setup.refresh_webhooks()
+            current["url"] = "https://example.org/custom"
+            await setup.refresh_webhooks()
+        assert len(writes) == 1
+        assert writes[0]["url"] == url
+        assert writes[0]["headers"] == {"X-Webhook-Token": VALID_WEBHOOK_TOKEN}
+        assert writes[0]["events"] == ["MESSAGES_UPSERT"]
 
     @pytest.fixture
     def action(self):
         from niles.actions.whatsapp import WhatsAppAction
 
         return WhatsAppAction(_make_settings())
+
+    async def test_create_instance_sends_webhook_token_only_in_headers(self, action):
+        action._client = AsyncMock()
+        action._client.post.return_value = MagicMock()
+        url = "http://niles_core:8000/webhook/whatsapp"
+        await action.create_instance("niles-wa-1", url, VALID_WEBHOOK_TOKEN)
+        webhook = action._client.post.call_args.kwargs["json"]["webhook"]
+        assert webhook["url"] == url
+        assert webhook["headers"] == {"X-Webhook-Token": VALID_WEBHOOK_TOKEN}
 
     async def test_send_message_default_instance(self, action):
         """send_message without explicit instance uses the global one."""

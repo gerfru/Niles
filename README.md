@@ -104,6 +104,7 @@ before starting Niles. The web UI is not exposed on `localhost`.
 git clone https://github.com/gerfru/Niles.git Niles && cd Niles
 cp .env.example .env
 # Set: EVOLUTION_POSTGRES_PASSWORD, EVOLUTION_API_KEY, CREDENTIAL_ENCRYPTION_KEY
+# Also set independent NILES_API_KEY, SESSION_SECRET and VIKUNJA_JWT_SECRET values.
 
 # 2. Pull the LLM model
 ollama pull llama3.1:8b
@@ -119,6 +120,9 @@ docker network inspect proxy gateway-niles gateway-whatsapp gateway-vikunja >/de
 ```
 
 > Full walkthrough: **[docs/Deployment.md](docs/Deployment.md)**
+
+**Upgrading WhatsApp:** Niles [updates managed webhooks on startup](docs/Deployment.md#connecting)
+and accepts only the `X-Webhook-Token` header.
 
 ---
 
@@ -220,6 +224,8 @@ with empty history, not answer quality. Tools are intercepted before execution;
 ---
 
 ## License
+
+Niles AI — Copyright (C) 2024-2026 Gerald Fruhmann
 
 [AGPL-3.0-only](LICENSE) — see [LEGAL.md](docs/LEGAL.md) for third-party licenses and obligations.
 

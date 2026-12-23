@@ -32,10 +32,14 @@
 </div>
 
 {% else %}
+{% if wa_error %}
+<p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ wa_error }}</p>
+{% else %}
 <div class="flex items-center gap-2 py-2 text-sm text-zinc-500 dark:text-zinc-400">
     <span class="w-2.5 h-2.5 rounded-full bg-zinc-400 dark:bg-zinc-500 shrink-0"></span>
     Nicht verbunden
 </div>
+{% endif %}
 <form hx-post="/ui/api/whatsapp/connect"
       hx-target="#whatsapp-container"
       hx-swap="innerHTML"

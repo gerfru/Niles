@@ -1,5 +1,6 @@
 """Tests for API authentication and rate limiting."""
 
+import hmac
 import time
 from unittest.mock import AsyncMock, MagicMock
 
@@ -42,7 +43,12 @@ class TestChatAuth:
             else:
                 assert response.status_code in {400, 401, 403, 422}
                 agent.process_event.assert_not_called()
-            response = client.post("/webhook/whatsapp", params={"token": settings.webhook_token}, json={})
+            path = "/webhook/whatsapp"
+            legacy = hmac.digest(settings.session_secret.encode(), b"whatsapp-webhook", "sha256").hex()
+            assert client.post(path, params={"token": settings.webhook_token}, json={}).status_code == 401
+            assert client.post(path, headers={"X-Webhook-Token": legacy}, json={}).status_code == 401
+            response = client.post(path, headers={"X-Webhook-Token": settings.webhook_token}, json={})
+            assert response.status_code == 200
             assert response.json()["status"] == "ignored"
 
     @pytest.fixture

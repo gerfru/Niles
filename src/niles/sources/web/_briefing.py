@@ -4,7 +4,6 @@
 import logging
 import secrets
 import time
-from html import escape
 
 from fastapi import Request, Response
 from fastapi.responses import HTMLResponse
@@ -50,11 +49,10 @@ async def briefing_test(request: Request, auth: SessionDep, briefing_type: str, 
         if target.signal:
             channels.append(f"Signal {target.signal}")
         label = "Tagesbriefing" if briefing_type == "daily" else "Wochenbriefing"
-        return HTMLResponse(
-            f'<form hx-post="/ui/api/briefing/test/{briefing_type}" hx-target="#toast-container" hx-swap="innerHTML">'
-            f"<p>{label} für Konto {int(uid)} an {escape(', '.join(channels))} senden?</p>"
-            f'<input type="hidden" name="approval" value="{nonce}">'
-            '<button type="submit">Jetzt senden</button></form>',
+        return templates.TemplateResponse(
+            request,
+            "fragments/briefing_confirmation.html",
+            {"period": briefing_type, "label": label, "uid": uid, "channels": channels, "approval": nonce},
             headers={"Cache-Control": "no-store"},
         )
     pending = briefing.pending.pop(uid, None)

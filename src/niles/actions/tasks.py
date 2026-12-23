@@ -62,7 +62,7 @@ class TasksAction:
         include_project_id: bool = False,
     ) -> list[dict]:
         """List tasks, optionally filtered by project."""
-        # Vikunja API: GET /api/v1/tasks/all
+        # Vikunja API: GET /api/v1/tasks
         # Note: limited to 50 tasks (no pagination). Users with more
         # tasks should use the Vikunja Web-UI for the full list.
         params: dict[str, str | int] = {

@@ -12,7 +12,7 @@ from niles.sources.whatsapp import _echo_guard
 
 _SESSION_SECRET = "test-session-secret"  # pragma: allowlist secret
 # Mirrors config.webhook_token (derived from session_secret).
-VALID_WEBHOOK_TOKEN = hmac.new(_SESSION_SECRET.encode(), b"whatsapp-webhook", hashlib.sha256).hexdigest()
+VALID_WEBHOOK_TOKEN = hmac.new(_SESSION_SECRET.encode(), b"whatsapp-webhook-header", hashlib.sha256).hexdigest()
 
 
 class TestIsNilesTrigger:

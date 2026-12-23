@@ -713,7 +713,7 @@ Web interface with Jinja2 templates, Tailwind CSS, and htmx. Chat uses SSE strea
 
 Webhook handler for Evolution API v2.3.7:
 
-- Token authentication via query parameter (`?token=...`, hmac.compare_digest)
+- Token authentication via `X-Webhook-Token` header (`hmac.compare_digest`)
 - Filters on `event == "messages.upsert"`
 - Extracts text from `message.conversation` or `extendedTextMessage.text`
 - Returns 401 for auth errors, 200 for all other cases (prevents retry spam)
@@ -728,7 +728,7 @@ Webhook handler for Evolution API v2.3.7:
 
 **Per-user instance routing:** The webhook identifies the Evolution API instance (`payload.instance`). For self-chat, the instance from the webhook payload is used. For `get_whatsapp_messages`, the instance is resolved via `_resolve_wa_instance(chat_id)` from the `whatsapp_sessions` table.
 
-**Note:** Webhook token is passed as query parameter since Evolution API v2.3.x does not support custom headers (see [Issue #1933](https://github.com/EvolutionAPI/evolution-api/issues/1933)).
+**Upgrade:** Re-register existing webhooks. Evolution API 2.3.7 supports `webhook.headers`.
 
 ### 3.12 WhatsApp Action (`src/niles/actions/whatsapp.py`)
 
@@ -886,7 +886,7 @@ class TasksAction:
     async def complete_task(self, title: str) -> dict
 ```
 
-- `list_tasks`: GET /tasks/all, result simplification for LLM context (max 50 tasks)
+- `list_tasks`: GET /tasks, result simplification for LLM context (max 50 tasks)
 - `create_task`: PUT /projects/{id}/tasks, supports project assignment, due date, and priority (0-4)
 - `complete_task`: Searches open tasks by title via `find_task()`, returns a confirmation prompt (`{"confirm": "..."}`). On user confirmation, calls `complete_task()` (POST /tasks/{id}). Error on zero or multiple matches. 5-minute TTL on pending confirmation.
 - Default project ID is cached (first call triggers HTTP request)
@@ -906,7 +906,7 @@ class BriefingGenerator:
 - **Daily (Mon-Fri):** Today's appointments, overdue tasks, tasks due today, open tasks summary
 - **Weekly (Mon):** Mon-Fri appointments grouped by day, open tasks compact
 - **Events:** SQL SELECT from `events` table (with `calendar_sources` JOIN)
-- **Tasks:** Vikunja REST API (`GET /tasks/all?filter=done=false`), optional (empty if not configured)
+- **Tasks:** Vikunja REST API (`GET /tasks?filter=done=false`), optional (empty if not configured)
 - **Scheduler:** APScheduler cron jobs (`briefing_daily`, `briefing_weekly`), registered when feature flag is active
 - **Delivery:** Configurable via `briefing_channel` setting (`whatsapp` | `signal` | `both`). Default: `whatsapp`.
   - `whatsapp`: Via `WhatsAppAction.send_message()` to connected WhatsApp number (from `whatsapp_sessions`)
@@ -1251,7 +1251,7 @@ CREATE TABLE IF NOT EXISTS user_google_tokens (
 **API (programmatic):**
 
 - **API Key:** `/chat` requires `X-API-Key` header (hmac.compare_digest, max 256 characters)
-- **Webhook Token:** `/webhook/whatsapp` requires `?token=` query parameter
+- **Webhook Token:** `/webhook/whatsapp` requires the `X-Webhook-Token` header
 - **Auto-generated key:** `NILES_API_KEY` is generated via `secrets.token_urlsafe(32)` if not set
 - **Key is not logged:** Only hint to `docker exec niles_core printenv NILES_API_KEY`
 
@@ -1438,7 +1438,7 @@ VIKUNJA_PUBLIC_URL=https://vikunja.example.local
 
 ### 6.4 Environment Variables
 
-**Required:** `EVOLUTION_POSTGRES_PASSWORD`, `EVOLUTION_API_KEY`.
+**Required:** `EVOLUTION_POSTGRES_PASSWORD`, `EVOLUTION_API_KEY`, `CREDENTIAL_ENCRYPTION_KEY` in production. Docker Compose also requires `NILES_API_KEY`, `SESSION_SECRET` and `VIKUNJA_JWT_SECRET` regardless of standalone application defaults.
 
 **Optional:** `NILES_API_KEY`, `SESSION_SECRET`, `BASE_URL`, `WEBHOOK_BASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_EMAILS`, `CARDDAV_URL`, `CARDDAV_USER`, `CARDDAV_PASSWORD`, `CALDAV_URL`, `CALDAV_USER`, `CALDAV_PASSWORD`, `CALDAV_CALENDARS` (legacy, auto-migrated into DB), `VIKUNJA_API_URL`, `VIKUNJA_PUBLIC_URL`, `VIKUNJA_JWT_SECRET` (Docker only), `SIGNAL_API_URL`, `SIGNAL_PHONE_NUMBER`, `FEATURE_SIGNAL_SEND_OTHERS`, `BRIEFING_CHANNEL`, `FEATURE_BRIEFING_DAILY`, `FEATURE_BRIEFING_WEEKLY`, `BRIEFING_DAILY_TIME`, `BRIEFING_WEEKLY_TIME`, `LOG_LEVEL`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TEMPERATURE_TOOLS`, `LLM_TEMPERATURE_CHAT`, `LLM_MAX_TOKENS`, `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `TIMEZONE`, `WEATHER_LATITUDE`, `WEATHER_LONGITUDE`, `WEATHER_LOCATION_NAME`, `EVOLUTION_API_URL`, `EVOLUTION_INSTANCE`, `FEATURE_WHATSAPP_SEND_OTHERS`, `FEATURE_SEARCH`, `BRAVE_SEARCH_API_KEY`, `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_HOST_PORT` (Docker debugging), `CADDY_HOSTS_443`, `CADDY_HOSTS_8443`, `CADDY_HOSTS_3457` (Caddy reverse proxy hostnames).
 
@@ -1574,7 +1574,8 @@ Format v2.3.7 (nested):
 {
   "webhook": {
     "enabled": true,
-    "url": "http://niles_core:8000/webhook/whatsapp?token=<NILES_API_KEY>",
+    "url": "http://niles_core:8000/webhook/whatsapp",
+    "headers": {"X-Webhook-Token": "<webhook_token>"},
     "events": ["MESSAGES_UPSERT"]
   }
 }
