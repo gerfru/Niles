@@ -7,7 +7,6 @@ creates a persistent API token, and stores it in vikunja_credentials.
 
 import asyncio
 import base64
-import hashlib
 import hmac
 import logging
 from datetime import datetime, timedelta, timezone
@@ -92,9 +91,12 @@ class VikunjaProvisioner:
         return True
 
     def _derive_password(self, user_id: int, email: str) -> str:
-        """Deterministic password via HMAC-SHA256. Never stored."""
+        """Generate a bootstrap credential, not a stored password hash.
+
+        Existing accounts require the same keyed HMAC-SHA256 output until sync.
+        """
         msg = f"vikunja:{user_id}:{email}".encode()
-        digest = hmac.new(self._secret, msg, hashlib.sha256).digest()
+        digest = hmac.digest(self._secret, msg, "sha256")
         return base64.urlsafe_b64encode(digest).decode()[:24]
 
     @staticmethod
