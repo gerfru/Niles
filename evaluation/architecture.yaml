@@ -1,0 +1,181 @@
+networks:
+  niles_network:
+    driver: bridge
+  gateway-niles:
+    external: true
+    name: gateway-niles
+  gateway-vikunja:
+    external: true
+    name: gateway-vikunja
+  gateway-whatsapp:
+    external: true
+    name: gateway-whatsapp
+volumes:
+  evolution_postgres: null
+  evolution_instances: null
+  vikunja_files: null
+  signal_cli_config: null
+  niles_prometheus_data: null
+services:
+  evolution_postgres:
+    container_name: niles_evolution_postgres
+    security_opt:
+    - no-new-privileges:true
+    ports:
+    - 127.0.0.1:${POSTGRES_HOST_PORT:-0}:5432
+    volumes:
+    - evolution_postgres:/var/lib/postgresql/data
+    networks:
+    - niles_network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+  evolution_api:
+    container_name: niles_evolution_api
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - evolution_instances:/evolution/instances
+    networks:
+    - niles_network
+    - gateway-whatsapp
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    depends_on:
+      evolution_postgres:
+        condition: service_healthy
+  vikunja:
+    container_name: vikunja
+    user: 0:0
+    read_only: true
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp
+    - /.cache
+    volumes:
+    - vikunja_files:/app/vikunja/files
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    depends_on:
+      evolution_postgres:
+        condition: service_healthy
+    networks:
+    - niles_network
+    - gateway-vikunja
+  signal_api:
+    container_name: niles_signal_api
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /run:exec,size=64m,uid=1000,gid=1000,mode=0755
+    volumes:
+    - signal_cli_config:/home/.local/share/signal-cli
+    networks:
+    - niles_network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+  langfuse:
+    container_name: niles_langfuse
+    security_opt:
+    - no-new-privileges:true
+    profiles:
+    - langfuse
+    ports:
+    - 127.0.0.1:3000:3000
+    networks:
+    - niles_network
+    depends_on:
+      evolution_postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+  niles_core:
+    container_name: niles_core
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.niles
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    volumes:
+    - ../config:/app/config:ro
+    networks:
+    - niles_network
+    - gateway-niles
+    depends_on:
+      evolution_postgres:
+        condition: service_healthy
+      evolution_api:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+  niles_metrics_proxy:
+    container_name: niles_metrics_proxy
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp
+    - /config
+    - /data
+    volumes:
+    - ./monitoring/metrics-proxy.Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+    - niles_network
+    profiles:
+    - monitoring
+    depends_on:
+    - niles_core
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+  niles_prometheus:
+    container_name: niles_prometheus
+    user: 65534:65534
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp
+    volumes:
+    - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    - ./monitoring/niles-alerts.yml:/etc/prometheus/niles-alerts.yml:ro
+    - niles_prometheus_data:/prometheus
+    ports:
+    - 127.0.0.1:9090:9090
+    networks:
+    - niles_network
+    profiles:
+    - monitoring
+    depends_on:
+    - niles_metrics_proxy
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M

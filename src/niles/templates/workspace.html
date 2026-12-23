@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block layout %}
+<div class="workspace flex h-dvh overflow-hidden" data-start="{{ project.id if project_start else '' }}">
+    <div class="chat-sidebar-backdrop" data-sidebar-backdrop aria-hidden="true"></div>
+    <aside id="chat-sidebar" class="chat-sidebar flex flex-col shrink-0 p-3 bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-700" aria-label="Arbeitsbereich">
+        <div class="ws-row ws-brand">
+            <a class="flex-1 font-bold text-lg" href="/ui/chat"><span class="ws-brand-mark" aria-hidden="true">N</span> Niles <span class="ws-brand-subtitle">AI</span></a>
+            <button data-sidebar-close class="md:hidden" aria-label="Navigation schließen">×</button>
+        </div>
+        <button class="ws-primary my-2" hx-post="/ui/api/chats" aria-label="Neuer Chat ohne Projekt">＋ Neuer Chat</button>
+        <a href="/ui/today" class="ws-link ws-nav" {% if active_page == 'today' %}aria-current="page"{% endif %}>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/></svg>Heute
+        </a>
+        <button data-search class="ws-link ws-nav">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Suchen <kbd class="ml-auto">⌘/Strg K</kbd>
+        </button>
+        {% include "fragments/chat_list.html" %}
+        <div class="border-t border-zinc-200 dark:border-zinc-700 pt-1">
+            <div class="flex flex-wrap">
+                {% if vikunja_url %}<a class="ws-link" href="{{ vikunja_url }}" target="_blank" rel="noopener">Aufgaben ↗</a>{% endif %}
+                {% for key, label in available_channels if key == 'signal' %}
+                <a class="ws-link" href="/ui/chat?channel=signal">Signal</a>
+                {% endfor %}
+            </div>
+            <button class="ws-link ws-nav w-full" data-profile aria-haspopup="dialog" aria-controls="profile">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>
+                <span class="truncate">{{ user.display_name or 'Profil' }}</span><span class="ml-auto" aria-hidden="true">···</span>
+            </button>
+        </div>
+    </aside>
+    <main id="main-content" class="min-w-0 flex-1 flex flex-col">
+        <header class="ws-header flex items-center p-2 border-b border-zinc-200 dark:border-zinc-700">
+            <button data-sidebar-toggle aria-controls="chat-sidebar" aria-expanded="true" aria-label="Navigation umschalten" class="ws-icon">☰</button>
+            <div id="ws-heading" data-refresh class="ws-row flex-1 min-w-0" data-current="{{ active_chat }}">
+                {% if readonly %}
+                    <a href="/ui/chat">Web-Chat</a> / <h1>{{ 'Signal' if channel == 'signal' else 'WhatsApp' }}</h1>
+                {% elif project_start %}
+                    <a class="shrink-0" href="/ui/projects">Projekte</a> /
+                    <h1 class="truncate flex-1 font-semibold">{{ project.name }}</h1>
+                    <button data-project-menu="{{ project.id }}" aria-label="Projektaktionen">···</button>
+                {% elif active_page == 'today' %}
+                    <h1 class="font-semibold">Heute</h1>
+                {% elif active_page in ('settings', 'admin') %}
+                    <h1 class="font-semibold">{{ 'Einstellungen' if active_page == 'settings' else 'Benutzerverwaltung' }}</h1>
+                {% elif active_page == 'projects' %}
+                    <h1 class="font-semibold">Alle Projekte</h1>
+                {% else %}
+                    {% if project %}<a class="truncate max-w-[45%]" href="/ui/projects/{{ project.id }}">{{ project.name }}</a> /{% endif %}
+                    <h1 class="flex-1 truncate font-medium">{{ current_chat.title if current_chat else 'Chat' }}</h1>
+                    {% if current_chat %}<button data-chat-menu="{{ active_chat }}" aria-label="Chataktionen">···</button>{% endif %}
+                {% endif %}
+            </div>
+        </header>
+        <div class="ws-body {% if active_page == 'projects' or project_start %}ws-projects{% endif %}">
+            {% block workspace %}{% endblock %}
+        </div>
+    </main>
+</div>
+<div id="ws-status" role="status" hidden><span></span> <button class="underline" data-undo hidden>Rückgängig</button>
+    <button class="ws-icon" aria-label="Hinweis schließen" data-dismiss>×</button>
+</div>
+{% include "fragments/workspace_dialogs.html" %}
+{% endblock %}
+{% block scripts %}<script nonce="{{ csp_nonce }}" src="/static/js/workspace.js?v={{ v }}"></script>{% endblock %}

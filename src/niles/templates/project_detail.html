@@ -1,0 +1,23 @@
+{% extends "chat.html" %}
+{% set project_start = true %}
+{% block title %}{{ project.name }} – Niles AI{% endblock %}
+{% block project_intro %}
+<p class="mt-4 font-medium" data-before-stream>Neuer Chat im Projekt</p>
+{% endblock %}
+{% block project_chats %}
+<section class="mt-4" data-before-stream>
+    <div class="flex flex-wrap items-center gap-2 mb-2">
+        <h2 id="project-count" data-refresh class="font-semibold flex-1">Chats ({{ project.chat_count }})</h2>
+        <input class="ws-field max-w-full" type="search" aria-label="Chats im Projekt filtern" placeholder="Titel filtern" data-filter="project-chats">
+    </div>
+    <ul id="project-chats" data-refresh>
+        {% set show_date = true %}
+        {% for chat in groups.get(project.id, []) %}
+            {% include "fragments/chat_item.html" %}
+        {% else %}
+            <li>Noch keine Chats. Schreibe oben die erste Nachricht oder verschiebe einen Chat über sein Menü hierher.</li>
+        {% endfor %}
+    </ul>
+    <p hidden role="status">Keine passenden Chats. Ändere den Suchbegriff.</p>
+</section>
+{% endblock %}

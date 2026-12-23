@@ -1,0 +1,9 @@
+<li class="ws-row" data-chat-item="{{ chat.chat_id }}" data-source="{{ chat.project_id or '' }}"
+    draggable="true" {% if chat.chat_id == active_chat %}data-active{% endif %}>
+    <a href="/ui/chat?chat={{ chat.chat_id }}" data-chat-link class="truncate flex-1"
+       {% if chat.chat_id == active_chat %}aria-current="page"{% endif %}>{{ chat.title }}</a>
+    {% if show_date and chat.updated_at %}
+    <time class="text-xs" datetime="{{ chat.updated_at.isoformat() }}">{{ chat.updated_at.strftime('%d.%m.%Y') }}</time>
+    {% endif %}
+    <button data-chat-menu="{{ chat.chat_id }}" aria-label="Aktionen für Chat {{ chat.title }}" aria-haspopup="dialog">···</button>
+</li>

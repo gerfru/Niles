@@ -1,0 +1,24 @@
+.git
+.github
+config/security/
+.env
+.env.*
+.venv
+__pycache__
+*.pyc
+tests/
+docs/
+node_modules/
+.pre-commit-config.yaml
+*.md
+!README.md
+.ruff_cache
+.mypy_cache
+.pytest_cache
+
+# Local evaluation evidence
+/evaluation/results/
+/eval-results/
+/docs/evaluation/**/results/
+coverage*.xml
+.report.json

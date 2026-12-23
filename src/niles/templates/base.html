@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- UI language: German (de) -- intentional design choice for the target user (#16) -->
+<html lang="de" class="">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Niles AI{% endblock %}</title>
+    <script nonce="{{ csp_nonce }}" src="/static/js/theme.js?v={{ v }}"></script>
+    <link rel="stylesheet" href="/static/css/style.css?v={{ v }}">
+    <script nonce="{{ csp_nonce }}" src="https://unpkg.com/htmx.org@2.0.4"
+            integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"
+            crossorigin="anonymous"></script>
+    <script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"
+            integrity="sha384-H+hy9ULve6xfxRkWIh/YOtvDdpXgV2fmAGQkIDTxIgZwNoaoBal14Di2YTMR6MzR"
+            crossorigin="anonymous"></script>
+    <script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"
+            integrity="sha384-eEu5CTj3qGvu9PdJuS+YlkNi7d2XxQROAFYOr59zgObtlcux1ae1Il3u7jvdCSWu"
+            crossorigin="anonymous"></script>
+</head>
+<body class="niles-shell bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 min-h-screen">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2 focus:bg-zinc-600 focus:text-white focus:rounded-lg focus:outline-none">Zum Hauptinhalt springen</a>
+    {% block layout %}
+    <nav class="niles-navigation sticky top-0 z-50 border-b border-zinc-200 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md">
+        <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+            <a href="/ui/today" class="text-lg font-bold text-zinc-900 dark:text-white no-underline">Niles AI</a>
+            <div class="flex items-center gap-2 sm:gap-4 text-sm">
+                <a href="/ui/today" class="no-underline">Heute</a>
+                <button data-theme-toggle aria-label="Farbschema wechseln" class="ws-icon">&#9681;</button>
+            </div>
+        </div>
+    </nav>
+    <main id="main-content" class="niles-content max-w-5xl mx-auto px-4 py-4 sm:py-6">
+        {% block content %}{% endblock %}
+    </main>
+    {% block footer %}
+    <footer class="text-center text-xs text-zinc-600 dark:text-zinc-300 py-4 border-t border-zinc-200 dark:border-zinc-700">
+        Mit
+        <a href="https://github.com/EvolutionAPI/evolution-api" class="underline hover:text-zinc-600 dark:hover:text-zinc-400" target="_blank" rel="noopener">Evolution API</a> ·
+        <a href="https://vikunja.io" class="underline hover:text-zinc-600 dark:hover:text-zinc-400" target="_blank" rel="noopener">Vikunja</a> ·
+        <a href="https://ollama.com" class="underline hover:text-zinc-600 dark:hover:text-zinc-400" target="_blank" rel="noopener">Ollama</a>
+        · <a href="/ui/legal" class="underline hover:text-zinc-600 dark:hover:text-zinc-400">Rechtliches</a>
+        · <a href="https://github.com/gerfru/Niles" class="underline hover:text-zinc-600 dark:hover:text-zinc-400" target="_blank" rel="noopener">Quellcode</a>
+        · <a href="/ui/legal#8-ai-disclosure-eu-ai-act-art-52" class="underline hover:text-zinc-600 dark:hover:text-zinc-400">KI-gesteuert</a>
+    </footer>
+    {% endblock %}
+    {% endblock %}
+    <script nonce="{{ csp_nonce }}" src="/static/js/app.js?v={{ v }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

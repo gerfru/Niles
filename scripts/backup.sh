@@ -1,0 +1,206 @@
+#!/bin/bash
+
+# Niles AI - Backup Script
+# Sichert alle Daten: WhatsApp, Config, PostgreSQL
+
+set -e
+
+# Colors
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+# Change to Niles root directory
+cd "$(dirname "$0")/.."
+
+# Backup directory with timestamp
+BACKUP_DIR="$HOME/Backups/Niles"
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+BACKUP_PATH="$BACKUP_DIR/$TIMESTAMP"
+
+echo -e "${BLUE}Niles AI - Backup${NC}"
+echo ""
+echo "Creating backup at: $BACKUP_PATH"
+echo ""
+
+# Create backup directory
+mkdir -p "$BACKUP_PATH"
+
+# 1. Backup Evolution WhatsApp sessions
+echo ""
+echo "Backing up WhatsApp sessions..."
+if [ -d ~/.evolution ]; then
+    tar -czf "$BACKUP_PATH/evolution-data.tar.gz" -C ~ .evolution
+    echo -e "${GREEN}WhatsApp sessions backed up${NC}"
+else
+    echo "No WhatsApp sessions found (skipping)"
+fi
+
+# 2. Backup configuration files
+echo ""
+echo "Backing up configuration..."
+cp -r docker "$BACKUP_PATH/"
+cp -r config "$BACKUP_PATH/" 2>/dev/null || true
+cp -r scripts "$BACKUP_PATH/" 2>/dev/null || true
+if [ -f .env ]; then
+    cp .env "$BACKUP_PATH/"
+fi
+if [ -f .env.example ]; then
+    cp .env.example "$BACKUP_PATH/"
+fi
+echo -e "${GREEN}Configuration backed up${NC}"
+
+# 3. Backup Docker volumes (only PostgreSQL)
+echo ""
+echo "Backing up Docker volumes..."
+
+# Evolution PostgreSQL
+if docker volume inspect evolution_postgres > /dev/null 2>&1; then
+    docker run --rm \
+        -v evolution_postgres:/data \
+        -v "$BACKUP_PATH":/backup \
+        alpine tar czf /backup/evolution-postgres.tar.gz -C /data .
+    echo -e "${GREEN}PostgreSQL data backed up${NC}"
+fi
+
+# 4. Create restore script
+echo ""
+echo "Creating restore script..."
+
+cat > "$BACKUP_PATH/restore.sh" << 'RESTORE_EOF'
+#!/bin/bash
+# Restore Niles AI from backup
+
+set -e
+
+NILES_DIR="${NILES_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
+echo "Restoring Niles AI backup (target: $NILES_DIR)..."
+echo ""
+
+BACKUP_DIR="$(dirname "$0")"
+
+# Restore WhatsApp sessions
+if [ -f "$BACKUP_DIR/evolution-data.tar.gz" ]; then
+    echo ""
+    echo "Restoring WhatsApp sessions..."
+    tar -xzf "$BACKUP_DIR/evolution-data.tar.gz" -C ~
+    echo "WhatsApp sessions restored"
+fi
+
+# Restore config
+if [ -d "$BACKUP_DIR/docker" ]; then
+    echo ""
+    echo "Restoring configuration..."
+    cp -r "$BACKUP_DIR/docker" \$NILES_DIR/
+    if [ -d "$BACKUP_DIR/config" ]; then
+        cp -r "$BACKUP_DIR/config" \$NILES_DIR/
+    fi
+    if [ -d "$BACKUP_DIR/scripts" ]; then
+        cp -r "$BACKUP_DIR/scripts" \$NILES_DIR/
+    fi
+    if [ -f "$BACKUP_DIR/.env" ]; then
+        cp "$BACKUP_DIR/.env" \$NILES_DIR/
+    fi
+    echo "Configuration restored"
+fi
+
+# Restore Docker volumes (only PostgreSQL)
+echo ""
+echo "Restoring Docker volumes..."
+
+# Create volumes if they don't exist
+docker volume create evolution_postgres 2>/dev/null || true
+
+# Restore PostgreSQL
+if [ -f "$BACKUP_DIR/evolution-postgres.tar.gz" ]; then
+    docker run --rm \
+        -v evolution_postgres:/data \
+        -v "$BACKUP_DIR":/backup \
+        alpine sh -c "cd /data && tar xzf /backup/evolution-postgres.tar.gz"
+    echo "PostgreSQL data restored"
+fi
+
+echo ""
+echo "Restore complete."
+echo ""
+echo "Next steps:"
+echo "  1. cd \$NILES_DIR"
+echo "  2. ./scripts/start.sh"
+echo "  3. Start Ollama (ollama serve)"
+RESTORE_EOF
+
+chmod +x "$BACKUP_PATH/restore.sh"
+
+# 5. Create backup info file
+cat > "$BACKUP_PATH/backup-info.txt" << EOF
+Niles AI Backup
+===============
+
+Created: $(date)
+Hostname: $(hostname)
+Docker Version: $(docker --version)
+
+Contents:
+- WhatsApp sessions (~/.evolution)
+- PostgreSQL Docker volume
+- Configuration files (docker/, config/, scripts/, .env)
+- Restore script (restore.sh)
+
+To restore:
+1. Copy this folder to new Mac
+2. Run: ./restore.sh
+3. After restore:
+   - Update .env with correct secrets
+   - WhatsApp QR code (needs re-scan)
+   - Google OAuth credentials (if used)
+
+Backup Size: $(du -sh "$BACKUP_PATH" | cut -f1)
+EOF
+
+# 6. Create compressed archive
+echo ""
+echo "Creating compressed archive..."
+cd "$BACKUP_DIR"
+tar -czf "niles-backup-$TIMESTAMP.tar.gz" "$TIMESTAMP"
+ARCHIVE_SIZE=$(du -h "niles-backup-$TIMESTAMP.tar.gz" | cut -f1)
+
+echo -e "${GREEN}Archive created: niles-backup-$TIMESTAMP.tar.gz${NC}"
+echo ""
+
+# 7. Cleanup old backups (keep last 7)
+echo "Cleaning up old backups (keeping last 7)..."
+cd "$BACKUP_DIR"
+ls -t niles-backup-*.tar.gz 2>/dev/null | tail -n +8 | xargs rm -f 2>/dev/null || true
+ls -td [0-9]* 2>/dev/null | tail -n +8 | xargs rm -rf 2>/dev/null || true
+echo -e "${GREEN}Old backups cleaned up${NC}"
+
+# Summary
+echo ""
+echo -e "${GREEN}=======================================${NC}"
+echo -e "${GREEN}Backup Complete${NC}"
+echo -e "${GREEN}=======================================${NC}"
+echo ""
+echo "Backup location:"
+echo "   $BACKUP_PATH"
+echo ""
+echo "Compressed archive:"
+echo "   $BACKUP_DIR/niles-backup-$TIMESTAMP.tar.gz"
+echo "   Size: $ARCHIVE_SIZE"
+echo ""
+echo "Included:"
+echo "   - WhatsApp sessions (~/.evolution)"
+echo "   - PostgreSQL database (Docker volume)"
+echo "   - Configuration files (docker/, config/, scripts/, .env)"
+echo "   - Restore script"
+echo ""
+echo "To restore on another Mac:"
+echo "   1. Copy: niles-backup-$TIMESTAMP.tar.gz"
+echo "   2. Extract: tar -xzf niles-backup-$TIMESTAMP.tar.gz"
+echo "   3. Run: cd $TIMESTAMP && ./restore.sh"
+echo ""
+echo "Manual steps after restore:"
+echo "   - Ollama: Install and pull model (ollama pull llama3.1:8b)"
+echo ""
+echo "No QR code scan needed (WhatsApp sessions included)."
+echo ""

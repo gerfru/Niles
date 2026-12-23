@@ -1,0 +1,463 @@
+{% extends "workspace.html" %}
+{% block title %}Einstellungen – Niles AI{% endblock %}
+{% block workspace %}
+<div class="niles-content settings-page py-5">
+<nav class="flex flex-wrap items-center gap-4 text-sm" aria-label="Einstellungsbereiche">
+    <a href="#connections">Verbindungen</a>
+    <a href="#planning">Tagesplanung</a>
+    {% if user and user.is_admin %}
+    <a href="#system">System</a>
+    <a href="/ui/admin/users" class="sm:ml-auto">Benutzerverwaltung &rarr;</a>
+    {% endif %}
+</nav>
+<div id="toast-container"></div>
+<div id="restart-notice" role="status">{% if restart_required %}Gespeichert – Neustart erforderlich{% endif %}</div>
+
+<h2 id="connections">Verbindungen</h2>
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">WhatsApp</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Verknüpfe dein WhatsApp-Konto mit Niles.</p>
+    <div id="whatsapp-container"
+         hx-get="/ui/api/whatsapp/status"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <div class="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-sm">
+            <svg class="animate-spin h-4 w-4" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Status wird geladen …
+        </div>
+    </div>
+    {% if user and user.is_admin %}
+    <form hx-post="/ui/api/settings/feature_whatsapp_send_others"
+          hx-target="#toast-container" hx-swap="innerHTML"
+          class="flex items-center justify-between mt-4 pt-4 border-t border-zinc-100 dark:border-zinc-700">
+        <input type="hidden" name="value" value="{{ 'true' if feature_whatsapp_send_others else 'false' }}">
+        <span class="text-sm text-zinc-700 dark:text-zinc-300">Nachrichten an andere senden</span>
+        <label class="toggle-switch">
+            <input type="checkbox" {% if feature_whatsapp_send_others %}checked{% endif %} data-flag-toggle
+                   aria-label="WhatsApp: Nachrichten an andere senden">
+            <span class="toggle-track"></span>
+        </label>
+    </form>
+    {% endif %}
+</div>
+
+{# === Signal === #}
+
+{% if user and user.is_admin and signal_api_url %}
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Signal</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Verknüpfe Signal mit Niles (verknüpftes Gerät).</p>
+    <div id="signal-container"
+         hx-get="/ui/api/signal/status"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <div class="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-sm">
+            <svg class="animate-spin h-4 w-4" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Status wird geladen …
+        </div>
+    </div>
+    <form hx-post="/ui/api/settings/feature_signal_send_others"
+          hx-target="#toast-container" hx-swap="innerHTML"
+          class="flex items-center justify-between mt-4 pt-4 border-t border-zinc-100 dark:border-zinc-700">
+        <input type="hidden" name="value" value="{{ 'true' if feature_signal_send_others else 'false' }}">
+        <span class="text-sm text-zinc-700 dark:text-zinc-300">Nachrichten an andere senden</span>
+        <label class="toggle-switch">
+            <input type="checkbox" {% if feature_signal_send_others %}checked{% endif %} data-flag-toggle
+                   aria-label="Signal: Nachrichten an andere senden">
+            <span class="toggle-track"></span>
+        </label>
+    </form>
+</div>
+{% endif %}
+
+{# === Aufgaben (Vikunja) === #}
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Aufgaben (Vikunja)</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Vikunja-Account wird automatisch beim Login erstellt.</p>
+    <div id="vikunja-container"
+         hx-get="/ui/api/vikunja/status"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <div class="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-sm">
+            <svg class="animate-spin h-4 w-4" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Status wird geladen …
+        </div>
+    </div>
+</div>
+
+{# === Kontakte === #}
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Kontakte (CardDAV)</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Synchronisiere Kontakte von einem CardDAV-Server.</p>
+    <form id="carddav-connect" method="post" data-source-form hx-post="/ui/api/contacts/connect"
+          hx-target="#carddav-status-container"
+          hx-swap="innerHTML" hx-disabled-elt="find button"
+          class="mt-3">
+        <div class="flex flex-col sm:flex-row gap-2 mb-2">
+            <label for="carddav-url" class="sr-only">CardDAV URL</label>
+            <input type="url" name="url" id="carddav-url" placeholder="https://dav.example.com/carddav/..."
+                   maxlength="2048" required
+                   class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <label for="carddav-username" class="sr-only">Benutzername</label>
+            <input type="text" name="username" id="carddav-username" placeholder="Benutzername"
+                   maxlength="256" required
+                   class="flex-1 sm:max-w-[12rem] px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <label for="carddav-password" class="sr-only">Passwort</label>
+            <input type="password" name="password" id="carddav-password" placeholder="Passwort"
+                   maxlength="256" required
+                   class="flex-1 sm:max-w-[12rem] px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <button type="submit"
+                    class="px-4 py-2 text-sm text-white bg-zinc-900 dark:bg-zinc-600 hover:bg-zinc-700 dark:hover:bg-zinc-500 rounded-lg cursor-pointer shrink-0">Hinzufügen</button>
+        </div>
+        <div class="htmx-indicator items-center gap-2 py-2 text-sm text-zinc-500 dark:text-zinc-400">
+            <svg class="animate-spin h-4 w-4 shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Verbinde und synchronisiere Kontakte...
+        </div>
+    </form>
+
+    <div id="carddav-status-container"
+         hx-get="/ui/api/contacts/status"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <div class="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-sm">
+            <svg class="animate-spin h-4 w-4" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Status wird geladen …
+        </div>
+    </div>
+</div>
+
+{# === Notion (Wissensdatenbank) === #}
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Notion (Wissensdatenbank)</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Notion-Seiten als Wissensdatenbank für Niles (nur lesen).</p>
+    <div id="notion-status-container"
+         hx-get="/ui/api/notion/status"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <div class="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-sm">
+            <svg class="animate-spin h-4 w-4" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Status wird geladen …
+        </div>
+    </div>
+</div>
+
+<h2 id="planning">Tagesplanung</h2>
+{# === Wetter === #}
+
+{% if user and user.is_admin %}
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Wetter</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Standort für Wetterdaten (Open-Meteo). Koordinaten werden beim nächsten Briefing übernommen.</p>
+    <div id="weather-location-container">
+        {% include "fragments/weather_location.html" %}
+    </div>
+</div>
+{% endif %}
+
+{# === Briefing === #}
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Briefing</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Automatische Morgen-Übersicht via Messenger. Änderungen werden nach Neustart wirksam.</p>
+
+    <div class="space-y-4">
+        <form hx-post="/ui/api/settings/briefing_channel" hx-target="#toast-container" hx-swap="innerHTML"
+              class="flex items-center justify-between">
+            <div>
+                <label for="briefing-channel" class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Kanal</label>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Ueber welchen Messenger wird das Briefing gesendet?</p>
+            </div>
+            <div class="flex gap-2">
+                <select name="value" id="briefing-channel"
+                        class="px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                    <option value="whatsapp" {% if briefing.briefing_channel == "whatsapp" %}selected{% endif %}>WhatsApp</option>
+                    <option value="signal" {% if briefing.briefing_channel == "signal" %}selected{% endif %}>Signal</option>
+                    <option value="both" {% if briefing.briefing_channel == "both" %}selected{% endif %}>Beide</option>
+                </select>
+                <button type="submit" class="px-3 py-2 bg-zinc-900 dark:bg-zinc-600 text-white rounded-lg text-sm hover:bg-zinc-700 dark:hover:bg-zinc-500">Speichern</button>
+            </div>
+        </form>
+        <form hx-post="/ui/api/settings/feature_briefing_daily"
+              hx-target="#toast-container" hx-swap="innerHTML"
+              class="flex items-center justify-between">
+            <input type="hidden" name="value" value="{{ 'true' if briefing.feature_briefing_daily else 'false' }}">
+            <div>
+                <span class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Tägliches Briefing (Mo-Fr)</span>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Heutige Termine + faellige Aufgaben</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox"
+                       {{ "checked" if briefing.feature_briefing_daily else "" }}
+                       data-flag-toggle
+                       aria-label="Tägliches Briefing aktivieren"
+                       class="sr-only peer">
+                <div class="w-9 h-5 bg-zinc-300 dark:bg-zinc-600 rounded-full peer peer-checked:bg-indigo-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+        </form>
+
+        <form hx-post="/ui/api/settings/feature_briefing_weekly"
+              hx-target="#toast-container" hx-swap="innerHTML"
+              class="flex items-center justify-between">
+            <input type="hidden" name="value" value="{{ 'true' if briefing.feature_briefing_weekly else 'false' }}">
+            <div>
+                <span class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Wöchentliche Übersicht (Montag)</span>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Termine der Woche (Mo-Fr) nach Tagen</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox"
+                       {{ "checked" if briefing.feature_briefing_weekly else "" }}
+                       data-flag-toggle
+                       aria-label="Wöchentliche Übersicht aktivieren"
+                       class="sr-only peer">
+                <div class="w-9 h-5 bg-zinc-300 dark:bg-zinc-600 rounded-full peer peer-checked:bg-indigo-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+        </form>
+
+        <div class="grid grid-cols-2 gap-4">
+            <form hx-post="/ui/api/settings/briefing_daily_time" hx-target="#toast-container" hx-swap="innerHTML">
+                <label for="briefing-daily-time" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Tagesbriefing (Mo-Fr)</label>
+                <div class="flex gap-2">
+                    <input type="time" name="value" id="briefing-daily-time" value="{{ briefing.briefing_daily_time }}"
+                           class="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700 px-3 py-2 text-sm text-zinc-900 dark:text-white">
+                    <button type="submit" class="px-3 py-2 bg-zinc-900 dark:bg-zinc-600 text-white rounded-lg text-sm hover:bg-zinc-700 dark:hover:bg-zinc-500">Speichern</button>
+                </div>
+            </form>
+            <form hx-post="/ui/api/settings/briefing_weekly_time" hx-target="#toast-container" hx-swap="innerHTML">
+                <label for="briefing-weekly-time" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Wochenübersicht (Mo)</label>
+                <div class="flex gap-2">
+                    <input type="time" name="value" id="briefing-weekly-time" value="{{ briefing.briefing_weekly_time }}"
+                           class="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-700 px-3 py-2 text-sm text-zinc-900 dark:text-white">
+                    <button type="submit" class="px-3 py-2 bg-zinc-900 dark:bg-zinc-600 text-white rounded-lg text-sm hover:bg-zinc-700 dark:hover:bg-zinc-500">Speichern</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="flex gap-2 mt-4">
+            <form hx-post="/ui/api/briefing/test/daily" hx-target="#toast-container" hx-swap="innerHTML">
+                <button type="submit" class="px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Tagesbriefing testen</button>
+            </form>
+            <form hx-post="/ui/api/briefing/test/weekly" hx-target="#toast-container" hx-swap="innerHTML">
+                <button type="submit" class="px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Wochenbriefing testen</button>
+            </form>
+        </div>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-2">Briefing wird über den gewählten Kanal gesendet. Der jeweilige Messenger muss verbunden sein.</p>
+    </div>
+</div>
+
+{# === Kalenderquellen === #}
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Kalenderquellen</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">ICS-Abonnements (nur lesen) und CalDAV-Kalender (lesen + schreiben). Termine erscheinen in der Kalendersuche.</p>
+
+    <form method="post" class="mb-4" id="calendar-add-form" data-source-form hx-post="/ui/api/calendar/sources"
+          hx-target="#calendar-sources-container" hx-swap="innerHTML">
+        <div class="flex flex-col sm:flex-row gap-2 mb-2">
+            <div class="flex gap-2">
+                <label for="cal-source-type" class="sr-only">Quellentyp</label>
+                <select id="cal-source-type" name="source_type"
+                        class="w-28 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                    <option value="ics">ICS</option>
+                    <option value="caldav">CalDAV</option>
+                </select>
+                <label for="cal-source-name" class="sr-only">Quellenname</label>
+                <input type="text" id="cal-source-name" name="name" placeholder="Name (optional)"
+                       maxlength="200"
+                       class="flex-1 sm:w-36 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            </div>
+            <div class="flex gap-2 flex-1">
+                <label for="cal-source-url" class="sr-only">Quellen-URL</label>
+                <input type="url" id="cal-source-url" name="url" placeholder="https://..."
+                       maxlength="2048" required
+                       class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                <button type="submit"
+                        class="px-4 py-2 text-sm text-white bg-zinc-900 dark:bg-zinc-600 hover:bg-zinc-700 dark:hover:bg-zinc-500 rounded-lg cursor-pointer shrink-0">Hinzufügen</button>
+            </div>
+        </div>
+        <fieldset id="caldav-auth-fields" disabled class="hidden flex gap-2 mb-2 sm:pl-[7.5rem]">
+            <label for="cal-source-user" class="sr-only">Benutzername</label>
+            <input type="text" id="cal-source-user" name="auth_user" placeholder="Benutzername"
+                   maxlength="256"
+                   class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <label for="cal-source-password" class="sr-only">Passwort</label>
+            <input type="password" id="cal-source-password" name="auth_password" placeholder="Passwort"
+                   maxlength="256"
+                   class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+        </fieldset>
+    </form>
+
+    <div id="calendar-sources-container"
+         hx-get="/ui/api/calendar/sources"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <div class="flex items-center gap-2 text-zinc-500 dark:text-zinc-400 text-sm">
+            <svg class="animate-spin h-4 w-4" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Quellen werden geladen...
+        </div>
+    </div>
+
+    <details class="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+        <summary class="cursor-pointer hover:text-zinc-700 dark:hover:text-zinc-300">
+            Wo finde ich die Kalender-URL?
+        </summary>
+        <div class="mt-2 space-y-1.5 pl-4">
+            <p><strong>Google Kalender:</strong> Einstellungen &rarr; Kalender waehlen &rarr;
+               "Geheime Adresse im iCal-Format" kopieren (ICS, nur lesen)</p>
+            <p><strong>Outlook / Office 365:</strong> Einstellungen &rarr; Kalender &rarr;
+               Freigegebene Kalender &rarr; ICS-Link kopieren (nur lesen)</p>
+            <p><strong>Apple iCloud:</strong> Kalender-App &rarr; Kalender teilen &rarr;
+               Oeffentlicher Kalender &rarr; URL kopieren. Fuer CalDAV:
+               caldav.icloud.com mit App-spezifischem Passwort</p>
+            <p><strong>Nextcloud:</strong> Kalender-App &rarr; &#x22EF; neben dem Kalender &rarr;
+               "Link kopieren" (CalDAV, lesen + schreiben)</p>
+        </div>
+    </details>
+</div>
+
+{# === ADMINISTRATION === #}
+
+{% if user and user.is_admin %}
+<h2 id="system">System</h2>
+
+{# === Web Search (Brave) === #}
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Websuche (Brave)</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Suchbegriffe werden an Brave gesendet. BRAVE_SEARCH_API_KEY in der Umgebung setzen. Änderungen werden nach Neustart wirksam.</p>
+
+    <form hx-post="/ui/api/settings/feature_search"
+          hx-target="#toast-container" hx-swap="innerHTML"
+          class="flex items-center justify-between mb-4">
+        <input type="hidden" name="value" value="{{ 'true' if feature_search else 'false' }}">
+        <span class="text-sm text-zinc-700 dark:text-zinc-300">Websuche aktivieren</span>
+        <label class="toggle-switch">
+            <input type="checkbox" {% if feature_search %}checked{% endif %} data-flag-toggle
+                   aria-label="Websuche aktivieren">
+            <span class="toggle-track"></span>
+        </label>
+    </form>
+</div>
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Sprachmodell</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Änderungen werden sofort übernommen (kein Neustart nötig).</p>
+
+    {# --- Model dropdown (auto-loaded from Ollama) --- #}
+    <form hx-post="/ui/api/settings/llm_model" hx-target="#toast-container" hx-swap="innerHTML"
+          class="mb-4">
+        <label for="llm-model" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Modell</label>
+        <div class="flex gap-2">
+            <select name="value" id="llm-model"
+                    hx-get="/ui/api/settings/ollama_models" hx-trigger="load" hx-target="this" hx-swap="innerHTML"
+                    class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                <option value="{{ text_settings.llm_model }}" selected>{{ text_settings.llm_model }}</option>
+            </select>
+            <button type="submit"
+                    class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
+        </div>
+    </form>
+
+    {# --- Base URL (text input) --- #}
+    <form hx-post="/ui/api/settings/llm_base_url" hx-target="#toast-container" hx-swap="innerHTML"
+          class="mb-4">
+        <label for="llm-base-url" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Serveradresse</label>
+        <div class="flex gap-2">
+            <input type="text" name="value" id="llm-base-url" value="{{ text_settings.llm_base_url }}"
+                   maxlength="512" pattern="[^\x00-\x1f]*" required
+                   class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <button type="submit"
+                    class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
+        </div>
+    </form>
+
+    {# --- Thinking toggle (reasoning on/off) --- #}
+    {% if user and user.is_admin %}
+    <form hx-post="/ui/api/settings/llm_thinking" hx-target="#toast-container" hx-swap="innerHTML"
+          class="flex items-center justify-between pt-4 border-t border-zinc-100 dark:border-zinc-700">
+        <input type="hidden" name="value" value="{{ 'true' if llm_thinking else 'false' }}">
+        <div class="pr-4">
+            <span class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Nachdenken vor der Antwort</span>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">Bei unterstützten Modellen kann das Antworten dadurch länger dauern.</p>
+        </div>
+        <label class="toggle-switch">
+            <input type="checkbox" {% if llm_thinking %}checked{% endif %} data-flag-toggle
+                   aria-label="Nachdenken vor der Antwort aktivieren">
+            <span class="toggle-track"></span>
+        </label>
+    </form>
+    {% endif %}
+</div>
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-3 text-zinc-900 dark:text-white">Allgemein</h3>
+    <form hx-post="/ui/api/settings/timezone" hx-target="#toast-container" hx-swap="innerHTML"
+          class="mb-4">
+        <label for="setting-timezone" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Zeitzone</label>
+        <div class="flex gap-2">
+            <input type="text" name="value" id="setting-timezone" value="{{ general.timezone }}"
+                   maxlength="64" required
+                   class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <button type="submit"
+                    class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
+        </div>
+    </form>
+    <form hx-post="/ui/api/settings/log_level" hx-target="#toast-container" hx-swap="innerHTML">
+        <label for="setting-log-level" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Protokollstufe</label>
+        <div class="flex gap-2">
+            <select name="value" id="setting-log-level"
+                    class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                {% for level in ['DEBUG', 'INFO', 'WARNING', 'ERROR'] %}
+                <option value="{{ level }}" {% if general.log_level == level %}selected{% endif %}>{{ level }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit"
+                    class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
+        </div>
+    </form>
+</div>
+
+<div class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Infrastruktur (nur lesen)</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Diese Werte können nur in der <code class="bg-zinc-100 dark:text-zinc-100 dark:bg-zinc-700 px-1 py-0.5 rounded text-xs">.env</code> Datei geändert werden (Container-Neustart nötig).</p>
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <tbody>
+                {% for key, value in infra.items() %}
+                <tr class="border-b border-zinc-100 dark:border-zinc-700 last:border-0">
+                    <td class="py-2 pr-4 text-zinc-500 dark:text-zinc-400 font-mono text-xs">{{ key }}</td>
+                    <td class="py-2 text-zinc-900 dark:text-zinc-100 font-mono text-xs">{{ value }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endif %}
+</div>
+{% endblock %}

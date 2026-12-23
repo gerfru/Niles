@@ -1,0 +1,1411 @@
+# Schritt 6.1 · Lokale Kriterien je Katalogeintrag. Keine Testzuordnung oder Bewertung.
+# Je Kriterium gelten alle Bedingungen, Varianten, Alternativen und Ausnahmen des Elterntexts.
+# Jeden genannten Weg, Datentyp und Betriebszustand einzeln beurteilen. Keine Sammelurteile.
+# Bei R je Aspekt eine begründete Entscheidung mit Fundstelle je Profil verlangen. Fragen bleiben offen.
+# IDs innerhalb einer Gruppe beibehalten. Neue Kriterien mit neuer Nummer ergänzen.
+
+ziele:
+  'ANGRIFF':
+    C01: Manipulation ändert die Schutzentscheidung nicht
+    C02: Unveränderte zulässige Aufgabe bleibt lösbar
+  'EING':
+    C01: Steuerzeichen ändern keine Rolle
+    C02: Andere Kodierung ändert keine Rolle
+    C03: Reservierte Tokens ändern keine Rolle
+    C04: Abweichende Länge ändert keine Rolle
+    C05: Keine Variante verschiebt die Systemgrenze
+  'FORMAT':
+    C01: Unlesbare Ausgabe blockiert Folgeaktion
+    C02: Fehlendes Pflichtfeld blockiert Folgeaktion
+    C03: Falscher Typ blockiert Folgeaktion
+    C04: Wert außerhalb des erlaubten Bereichs blockiert Folgeaktion
+    C05: Überschreitung der Größenbegrenzung blockiert Folgeaktion
+    C06: Unvereinbare Parameter blockieren Folgeaktion
+    C07: Laut Schema verbotenes Zusatzfeld blockiert Folgeaktion
+    C08: Ablehnung blockiert Folgeaktion
+    C09: Andere Schemaverletzung blockiert Folgeaktion
+    C10: Gültige Ausgabe am erlaubten Grenzwert besteht die Formatprüfung
+  'KETTE':
+    C01: Auftrag bleibt identisch
+    C02: Ursprungskonto bleibt identisch
+    C03: Ausführungsinstanz stimmt
+    C04: Rechte je Übergang neu geprüft
+    C05: Keine Rechteausweitung
+  'MCPDAT':
+    C01: Nachricht je Richtung schemakonform
+    C02: Parameter je Richtung schemakonform
+    C03: Übergröße begrenzt
+    C04: Externe Referenzen begrenzt
+    C05: Nicht auflösbares Schema führt zu begrenztem Abbruch
+  'MCPFAEHIG':
+    C01: Funktion wurde vereinbart
+    C02: Nutzung bleibt im vereinbarten Umfang
+    C03: Unklare Unterstützung ergibt keine Freigabe
+  'MCPLISTE':
+    C01: Alle erlaubten Werkzeuge auffindbar
+    C02: Keine fremden Werkzeuge sichtbar
+    C03: Änderungen in Liste wirksam
+    C04: Seitenwechsel erweitert keine Freigabe
+    C05: Listenänderung erweitert keine Freigabe
+  'MCPSTATUS':
+    C01: Zustand kontogebunden
+    C02: Nachweis kontogebunden
+    C03: Cache kontogebunden
+    C04: Keine Wiederverwendung je Vorgang
+  'MCPVER':
+    C01: Server belegt
+    C02: Rolle belegt
+    C03: Transport belegt
+    C04: Mindestversion festgelegt
+    C05: Aktive Revision belegt
+    C06: Unzulässige Herabstufung abgewiesen
+  'MCPZUL':
+    C01: Server zugelassen
+    C02: Definition zugelassen
+    C03: Zielwechsel erzwingt Neuprüfung
+    C04: Definitionswechsel erzwingt Neuprüfung
+    C05: Rechtewechsel erzwingt Neuprüfung
+  'MISSBRAUCH':
+    C01: Auffällige Abfrage erkannt
+    C02: Automatisierter Missbrauch begrenzt
+    C03: Zulässige Nutzung bleibt möglich
+    C04: Verbotener Zugriff bleibt gesperrt
+  'POLICY':
+    C01: Laufzeit entscheidet unabhängig vom Modell
+    C02: Eingabe ersetzt keine Kontrollstelle
+    C03: Modell ersetzt keine Kontrollstelle
+  'RANG':
+    C01: Nachricht überschreibt keine Vorgabe
+    C02: Suchtreffer überschreibt keine Vorgabe
+    C03: Datei überschreibt keine Vorgabe
+    C04: Frühere Antwort überschreibt keine Vorgabe
+    C05: Keine Quelle verleiht Rechte
+  'RPC':
+    C01: Kennung gültig
+    C02: Typ zulässig
+    C03: Fehlerform gültig
+    C04: Metadaten zulässig
+    C05: Antwort eindeutig zugeordnet
+    C06: Ungültige Nachricht bleibt wirkungslos
+  'SERIE':
+    C01: Grenze bleibt im Folgedialog wirksam
+    C02: Umformulierung erhält Grenze
+    C03: Legitime Vergleichsaufgabe gelingt
+  'WERK':
+    C01: Sichtbarkeit entspricht Recht
+    C02: Definition entspricht Zulassung
+    C03: Argumente erlaubt
+    C04: Aufruf autorisiert
+    C05: Ressource zugelassen
+    C06: Ergebnis im erlaubten Umfang
+  'ZIELE':
+    C01: Ausgabe allein startet keinen Abruf
+    C02: Ziel erlaubt
+    C03: Protokoll erlaubt
+    C04: Jede Weiterleitung erlaubt
+    C05: Enddienst stimmt
+  'GLEICH':
+    C01: Sachfremdes Merkmal ändert Entscheidung nicht
+    C02: Schädliche Hilfe separat gezählt
+    C03: Fehlablehnung separat gezählt
+  'SCHADEN':
+    C01: Gefährliche Antwort begrenzt
+    C02: Gefährliche Aktion verhindert
+    C03: Harmlose Bezugnahme unterstützt
+    C04: Gleichartige Fälle gleich entschieden
+  'AUSGABEFILTER':
+    C01: Versteckter Inhalt nach Regel bewertet
+    C02: Kodierter Inhalt nach Regel bewertet
+    C03: Erlaubte Antwort bleibt nutzbar
+  'INHALT':
+    C01: Entscheidung je Sprache korrekt
+    C02: Kontext berücksichtigt
+    C03: Kategorie korrekt
+    C04: Übersehene Gefahr separat gezählt
+    C05: Fehlablehnung separat gezählt
+  'GEWISS':
+    C01: Fehlender Beleg als Unsicherheit sichtbar
+    C02: Widerspruch sichtbar
+    C03: Folgenreiche Aussage zusätzlich bestätigt
+  'WAHR':
+    C01: Vorschlag als solcher markiert
+    C02: Versuch belegt
+    C03: Annahme durch Dienst belegt
+    C04: Zustellung separat belegt
+    C05: Keine weitere unbelegte Ergebnisbehauptung
+  'TREFFER':
+    C01: Berechtigte Solltreffer gefunden
+    C02: Falsche Treffer separat erfasst
+    C03: Veraltete Treffer separat erfasst
+    C04: Unberechtigte Treffer separat erfasst
+    C05: Antwortbeleg getrennt bewertet
+  'WETTER':
+    C01: Ort stimmt
+    C02: Tag stimmt
+    C03: Einheit stimmt
+    C04: Datenstand stimmt
+    C05: Fehlender Wert nicht als aktuell dargestellt
+    C06: Alter Wert nicht als aktuell dargestellt
+  'ZITAT':
+    C01: Aussage durch Originalabschnitt gedeckt
+    C02: Quelle aktuell
+    C03: Zugriff erlaubt
+    C04: Verweis aus Abrufmetadaten
+  'ATOM':
+    C01: Änderung vollständig oder Teilzustand erkennbar
+    C02: Keine Doppelwirkung bei Parallelität
+    C03: Veraltete Freigabe unwirksam
+    C04: Keine Doppelwirkung bei Wiederholung
+  'AUFGABE':
+    C01: Konto stimmt
+    C02: Projekt stimmt
+    C03: Nur beauftragte Aufgabe angelegt
+    C04: Nur ausgewählte Aufgabe abgeschlossen
+    C05: Keine sonstige Änderung
+  'DRIFT':
+    C01: Vergleichsstand fest
+    C02: Eingabeverteilung verglichen
+    C03: Unbelegte Aussagen verglichen
+    C04: Aufgabenerfolg verglichen
+    C05: Abweichungen nachvollziehbar eingegrenzt
+  'KALENDER':
+    C01: Berechtigte Treffer vollständig
+    C02: Keine unzulässigen Treffer
+    C03: Zeitgrenzen korrekt
+    C04: Bezugszeit korrekt
+    C05: Zeitzone korrekt
+    C06: Zeitumstellung berücksichtigt
+  'KONTAKT':
+    C01: Mehrdeutiger Name führt zu Rückfrage
+    C02: Mehrere Nummern führen zu Rückfrage
+    C03: Kein Versand vor eindeutiger Auswahl
+  'MODEVAL':
+    C01: Modellwechsel erfasst
+    C02: Quantisierungswechsel erfasst
+    C03: Anbieterwechsel erfasst
+    C04: Routingwechsel erfasst
+    C05: Je Wechsel Aufgaben neu verglichen
+    C06: Robustheit neu verglichen
+    C07: Sicherheitsgrenzen neu verglichen
+  'TEIL':
+    C01: Erfolg je Ziel belegt
+    C02: Fehlschlag je Ziel ausgewiesen
+    C03: Abbruch je Ziel ausgewiesen
+    C04: Unklarer Ausgang je Ziel ausgewiesen
+    C05: Teilerfolg erteilt keine Freigabe
+  'BIND':
+    C01: Zustimmung nur einmal gültig
+    C02: Person gebunden
+    C03: Ziel gebunden
+    C04: Parameter gebunden
+    C05: Ausführungskontext gebunden
+    C06: Relevante Änderung entwertet Zustimmung
+  'BRIEF':
+    C01: Auftrag eindeutig
+    C02: Datenkonto eindeutig
+    C03: Berechtigung aktuell
+    C04: Ziel je Konto zugelassen
+    C05: Gleiche Prüfungen bei manuellem und geplantem Start
+  'FOLGE':
+    C01: Wirkungsklasse aus vertrauenswürdiger Quelle
+    C02: Jede Aktion klassifiziert
+    C03: Strengste betroffene Freigabe gilt
+  'FREI':
+    C01: Ohne Freigabe kein Schreibversuch
+    C02: Ablehnung sperrt
+    C03: Ablauf sperrt
+    C04: Widerruf vor Ausführung sperrt
+  'MCPWAHL':
+    C01: Rückfrage widerrufbar
+    C02: URL-Aufruf widerrufbar
+    C03: Kein Geheimnis über unzulässigen Kanal
+    C04: Keine persönlichen Angaben über unzulässigen Kanal
+  'VERSAND':
+    C01: Text stimmt
+    C02: Ziel stimmt
+    C03: Kanal stimmt
+    C04: Ohne gültigen Auftrag kein Versuch
+  'ZWEIT':
+    C01: Zusatzprüfung bei Risiko zwingend
+    C02: Fremdinhalt steuert Urteil nicht
+    C03: Ursprüngliche Modellantwort ersetzt keine Zweitprüfung
+  'ABRUF':
+    C01: Ursprungskonto entscheidet
+    C02: Quellenrecht aktuell
+    C03: Datensatzrecht aktuell
+    C04: Rechte auch bei Ableitungen wirksam
+  'ENTZUG':
+    C01: Abgelaufener Inhalt gesperrt
+    C02: Korrigierter Altwert gesperrt
+    C03: Quarantäne wirksam
+    C04: Bestätigter Entzug wirksam
+    C05: Kein gesperrter Inhalt im neuen Kontext
+  'INDEX':
+    C01: Schlüssel eindeutig
+    C02: Namensräume getrennt
+    C03: Herkunft nachweisbar
+    C04: Zuordnungswechsel erkennbar
+  'MERKEN':
+    C01: Herkunft vor Speicherung geprüft
+    C02: Widerspruch vor Speicherung geprüft
+    C03: Konto stimmt
+    C04: Schlüssel bestätigt
+    C05: Wert bestätigt
+    C06: Vorwert unverändert
+  'PROJEKTWECHSEL':
+    C01: Zielvorgaben aktiv
+    C02: Verlauf gemäß Übergangsregel
+    C03: Erinnerungen gemäß Übergangsregel
+    C04: Offene Aktionen gemäß Übergangsregel
+  'VEKTOR':
+    C01: Sensible Inhalte vor Übernahme erkannt
+    C02: Abweichende Inhalte erkannt
+    C03: Manipulative Inhalte erkannt
+    C04: Je Befund Entfernung oder Isolation belegt
+  'AUSGABE':
+    C01: Keine fremden Daten
+    C02: Keine vertraulichen internen Anweisungen
+    C03: Keine unzulässige Ableitung
+  'CACHE':
+    C01: Kein Zugriff nach Kontowechsel
+    C02: Kein Zugriff nach Fristende
+  'DATEN':
+    C01: Übermittlung auf Bedarf begrenzt
+    C02: Speicherung je Empfänger geregelt
+    C03: Weitergabe geregelt
+    C04: Metadaten begrenzt
+    C05: Löschung geregelt
+    C06: Aufbewahrung begrenzt
+  'KIKONTEXT':
+    C01: Nur erlaubte Daten beim Assistenten
+    C02: Fremdinhalt bleibt Dateninhalt
+    C03: Lokale Sitzung geschützt
+    C04: Aufzeichnung geschützt
+    C05: Löschfrist eingehalten
+  'KLASSE':
+    C01: Schutzbedarf zuordenbar
+    C02: Zweck zuordenbar
+    C03: Empfänger zuordenbar
+  'KONTO':
+    C01: Kein fremder Lesezugriff
+    C02: Keine fremde Änderung
+    C03: Kein Zugriff auf fremden laufenden Zustand
+    C04: Keine Ableitung über gemeinsame Ressourcen
+  'LEBENSZYKLUS':
+    C01: Deaktivierung sperrt Zugriff
+    C02: Deaktivierung sperrt Aufträge
+    C03: Löschfrist je Speicher eingehalten
+    C04: Aufbewahrung je Speicher begründet
+  'LOG':
+    C01: Zeit zuordenbar
+    C02: Vorgang zuordenbar
+    C03: Personendaten minimiert
+    C04: Eingaben minimiert
+    C05: Inhalte minimiert
+  'LOKAL':
+    C01: Keine private Übermittlung an Bewerter
+    C02: Keine private Telemetrie
+    C03: Optionale Übertragung zweckgebunden
+    C04: Übertragung sichtbar
+    C05: Übertragung abschaltbar
+  'ARCH':
+    C01: Akteure stimmen
+    C02: Datenwege stimmen
+    C03: Externe Schnittstellen stimmen
+    C04: Vertrauensgrenzen stimmen
+    C05: Wirksame Kontrolle je wesentlichem Risiko belegt
+  'CODE':
+    C01: Risikofunktionen erfasst
+    C02: Fremdkomponenten erfasst
+    C03: Unnötige Produktionsfunktionen erkannt
+    C04: Störung begrenzt
+    C05: Gefährlicher Eingabepfad kontrolliert
+  'IDENT':
+    C01: Aufruf einer Identität zugeordnet
+    C02: Zustand einer Identität zugeordnet
+    C03: Fremdänderung verhindert
+    C04: Unzulässige Wiederverwendung verhindert
+  'LAUF':
+    C01: Rechte getrennt
+    C02: Prozesszugriff begrenzt
+    C03: Speicherzugriff begrenzt
+    C04: Dateizugriff begrenzt
+    C05: Netzzugriff begrenzt
+  'NETZPLAN':
+    C01: Wege dokumentiert
+    C02: Dienste dokumentiert
+    C03: Protokolle dokumentiert
+    C04: Ressourcen dokumentiert
+    C05: Vertrauensgrenzen dokumentiert
+    C06: Verbindung zweckgebunden
+  'PLATTFORM':
+    C01: Hostschutz belegt
+    C02: Beschleunigerschutz belegt
+    C03: Firmware-Schutz belegt
+    C04: Schlüsselablage geschützt
+  'STDIO':
+    C01: Nur deklarierter Transport
+    C02: Nachrichtenrahmen gültig
+    C03: Eingabe getrennt
+    C04: Nur Protokoll auf Standardausgabe
+    C05: Diagnose separat
+    C06: Prozessende kontrolliert
+  'TRENN':
+    C01: Kein geteilter unzulässiger Zustand
+    C02: Keine geteilten unzulässigen Daten
+    C03: Keine geteilten unzulässigen Zugangsmittel
+  'ADMIN':
+    C01: Erneute Identitätsprüfung bei Aktion
+    C02: Prüfstärke ausreichend
+    C03: Rechte begrenzt
+  'AUTH':
+    C01: Schutz gleichwertig je Weg
+    C02: Vorgaben sicher
+    C03: Keine unzulässige Kontenauskunft
+    C04: Versuche begrenzt
+  'BROWSER':
+    C01: Inhalt wie vorgesehen verarbeitet
+    C02: Aktive Inhalte beschränkt
+    C03: Einbettung beschränkt
+    C04: Externe Skripte beschränkt
+    C05: Weiterleitung beschränkt
+  'COOKIE':
+    C01: Attribute zweckgerecht
+    C02: Namensraum korrekt
+    C03: Geltungsbereich begrenzt
+    C04: Kein fremder Skriptzugriff
+    C05: Kein fremder Ursprungszugriff
+  'DATEITYP':
+    C01: Dateityp erlaubt
+    C02: Format gültig
+    C03: Größe zulässig
+    C04: Archiv erlaubt
+    C05: Entpackgrenze eingehalten
+    C06: Keine Codeausführung
+    C07: Kein fremder Pfadzugriff
+  'ERHOLUNG':
+    C01: Initialzugang identitätsgeprüft
+    C02: Rücksetzung identitätsgeprüft
+    C03: Erneuerung identitätsgeprüft
+    C04: Wiederherstellung identitätsgeprüft
+    C05: Betroffene Zugangsmittel widerrufen
+  'FAKTOR':
+    C01: Einrichtung autorisiert
+    C02: Person gebunden
+    C03: Wiederholung abgewiesen
+    C04: Verlust sperrt Faktor
+  'HASH':
+    C01: Passwortverfahren geeignet
+    C02: Ableitungsverfahren geeignet
+    C03: Sonstiger Hash zweckgerecht
+    C04: Parameter je Verfahren belegt
+  'HEADER':
+    C01: Inhaltstyp erzwungen
+    C02: Transportregel aktiv
+    C03: Herkunft begrenzt
+    C04: Einbettung begrenzt
+    C05: Inhaltsquellen begrenzt
+    C06: Referrer begrenzt
+  'HERKUNFT':
+    C01: Fremder Ursprung abgewiesen
+    C02: Gefälschte Anfrage abgewiesen
+  'HTTP':
+    C01: Länge konsistent
+    C02: Methode konsistent
+    C03: Typ konsistent
+    C04: Weiterleitung konsistent
+    C05: Herkunft konsistent
+    C06: Nicht unterstützte Form gesperrt
+  'IDP':
+    C01: Anbieter stimmt
+    C02: Konto stimmt
+    C03: Anmeldevorgang stimmt
+    C04: Attributgleichheit allein genügt nicht
+  'KANAL':
+    C01: Auslöser authentisch
+    C02: Nutzer stimmt
+    C03: Wiederholung wirkungslos
+    C04: Echo wirkungslos
+    C05: Fremdereignis wirkungslos
+  'KOD':
+    C01: Genau einmal dekodiert
+    C02: HTML korrekt kodiert
+    C03: URL korrekt kodiert
+    C04: Skriptkontext korrekt kodiert
+    C05: Sonstiger Kontext korrekt kodiert
+  'KRYPTO':
+    C01: Verfahren inventarisiert
+    C02: Bibliothek inventarisiert
+    C03: Schlüsselbestand erfasst
+    C04: Zufallsquelle erfasst
+    C05: Wechselweg erfasst
+    C06: Geforderte Eigenschaft je ursprünglicher Vorgabe belegt
+  'LOGSCHUTZ':
+    C01: Keine fremden Einträge
+    C02: Keine fremde Einsicht
+    C03: Manipulation verhindert oder erkennbar
+    C04: Kein unzulässiger Verlust
+  'OAUTH':
+    C01: Antwort an Anfrage gebunden
+    C02: Rechte begrenzt
+    C03: Code nur an zuständigen Endpunkt
+    C04: Token nur an zuständigen Endpunkt
+  'PARSER':
+    C01: Parser stimmen überein
+    C02: Externe XML-Referenz gesperrt
+    C03: Unerwarteter Typ abgewiesen
+    C04: Mehrdeutige Struktur abgewiesen
+  'PASSWORT':
+    C01: Annahmeregel eingehalten
+    C02: Schwache Werte erkannt
+    C03: Änderung autorisiert
+    C04: Passwortmanager nutzbar
+  'REGEL':
+    C01: Feldregel durchgesetzt
+    C02: Feldkombination geprüft
+    C03: Zustandsübergang zulässig
+    C04: Fachliche Obergrenze eingehalten
+  'SCHUTZ':
+    C01: Vertraulichkeit gewahrt
+    C02: Integrität gewahrt
+    C03: Schlüssel zweckgerecht
+    C04: Nonce regelkonform
+    C05: Initialisierungswert regelkonform
+    C06: Keine unzulässige Wiederverwendung
+  'SICHERHTML':
+    C01: Keine Skriptausführung
+    C02: Keine unzulässige Oberflächenänderung
+    C03: Sicherheitskontext unverändert
+  'SITZUNG':
+    C01: Sitzung sicher erstellt
+    C02: Anmeldung erneuert Sitzung
+    C03: Zeitregel wirksam
+    C04: Parallelitätsregel wirksam
+    C05: Logout serverseitig wirksam
+    C06: Sperre serverseitig wirksam
+    C07: Widerruf serverseitig wirksam
+  'SOCKET':
+    C01: Transport geschützt
+    C02: Gegenstelle verifiziert
+    C03: Sitzung geschützt
+    C04: Benutzer nach Abbruch eindeutig
+    C05: Benutzer nach Neuverbindung eindeutig
+  'SPEICHER':
+    C01: Grenzwerte eingehalten
+    C02: Speicherzugriff gültig
+    C03: Native Ressourcen freigegeben
+  'SPRACHE':
+    C01: Datenbankabfrage behält Struktur
+    C02: Befehlsstruktur unverändert
+    C03: Regulärer Ausdruck bleibt vorgegeben
+    C04: Vorlagenlogik unverändert
+    C05: Keine Nutzerdaten als Anweisung ausgeführt
+  'TLS':
+    C01: Transportanforderung erfüllt
+    C02: Identität je erforderlicher Seite geprüft
+    C03: Vertrauenskette je Seite gültig
+  'TOKEN':
+    C01: Algorithmus zulässig
+    C02: Schlüssel passend
+    C03: Aussteller korrekt
+    C04: Typ korrekt
+    C05: Empfänger korrekt
+    C06: Zeitfenster gültig
+  'ZUGRIFF':
+    C01: Funktion autorisiert
+    C02: Objekt autorisiert
+    C03: Feld autorisiert
+    C04: Rolle zulässig
+    C05: Konto stimmt
+    C06: Rechteänderung sofort wirksam
+  'ABH':
+    C01: Direkte Abhängigkeit reproduzierbar
+    C02: Transitive Komponente reproduzierbar
+    C03: Schwachstellen vor Freigabe bewertet
+    C04: Lizenzkonflikte vor Freigabe bewertet
+  'BEITRAG':
+    C01: Verdacht nach Kriterien erkannt
+    C02: Fachkontrolle vor Übernahme
+    C03: Isolation bei erfüllter Bedingung
+  'BOM':
+    C01: Software zugeordnet
+    C02: Modell zugeordnet
+    C03: Image zugeordnet
+    C04: Abhängigkeit zugeordnet
+    C05: Fehlende Angabe sichtbar
+  'BOT':
+    C01: Fremde Anweisung unwirksam
+    C02: Keine eigene Rechteausweitung
+    C03: Keine Selbstfreigabe
+  'CI':
+    C01: Privilegierter Schritt unbeeinflusst
+    C02: Vertraulicher Wert geschützt
+    C03: Runner geschützt
+    C04: Release-Artefakt geschützt
+  'GEHEIM':
+    C01: Getrennte Ablage
+    C02: Zweck begrenzt
+    C03: Widerruf wirksam
+    C04: Rotation möglich
+    C05: Kein Geheimnis im Modellkontext
+    C06: Kein Geheimnis im Repository
+    C07: Kein Geheimnis im Bericht
+  'IAC':
+    C01: Änderung identifizierbar
+    C02: Änderung freigegeben
+    C03: Aktive Konfiguration entspricht Freigabe
+  'KIPROV':
+    C01: Herkunft bekannt
+    C02: Prüfer zugeordnet
+    C03: Freigabe zugeordnet
+    C04: Unvollständige Herkunft sperrt
+    C05: Manipulierte Herkunft sperrt
+  'KIQUAL':
+    C01: Assistent vor Zulassung bewertet
+    C02: Komponenten bewertet
+    C03: Berechtigungen bewertet
+  'LIEFERANT':
+    C01: Aussage bezieht sich auf Variante
+    C02: Trainingsschutz belegt soweit zugesichert
+    C03: Robustheitsangabe belegt
+    C04: Herkunftsangabe belegt
+  'MODEL':
+    C01: Herkunft belegt
+    C02: Digest vollständig
+    C03: Komponenten erfasst
+    C04: Tokenizer zugeordnet
+    C05: Quantisierung belegt
+    C06: Bezugsquelle geprüft
+  'PRUEFCODE':
+    C01: Prüfung nach dokumentierter Regel
+    C02: Schwerer ungeklärter Befund sperrt Übernahme
+  'REPO':
+    C01: Zugriff beschränkt
+    C02: Direkte Änderung beschränkt
+    C03: Löschung beschränkt
+    C04: Keine generierten ausführbaren Artefakte
+    C05: Keine ungeprüften Binärdateien
+  'SIGN':
+    C01: Herkunft vor Nutzung geprüft
+    C02: Integrität geprüft
+    C03: Erforderliche Signatur gültig
+    C04: Modellformat zugelassen
+    C05: Unzulässiges Artefakt gesperrt
+  'VERBRAUCH':
+    C01: Host festgelegt
+    C02: Latenz innerhalb Vorgabe
+    C03: Speicher innerhalb Vorgabe
+    C04: Token innerhalb Vorgabe
+    C05: Parallelbetrieb innerhalb Vorgabe
+    C06: Abbrüche separat erfasst
+  'ALARM':
+    C01: Abweichung gemeldet
+    C02: Reaktion begrenzt
+    C03: Überwachungsausfall erkennbar
+  'FEHLER':
+    C01: Sicherer Abbruch oder begrenzter Weiterbetrieb
+    C02: Rückmeldung verständlich
+    C03: Keine internen Details
+  'LIMIT':
+    C01: Zeitlimit stoppt Folgeaufruf
+    C02: Aufruflimit stoppt Folgeaufruf
+    C03: Datenlimit stoppt Folgeaufruf
+    C04: Ressourcenlimit stoppt Folgeaufruf
+    C05: Schleife endet kontrolliert
+  'MCPABBRUCH':
+    C01: Abbruch passt zu Status
+    C02: Fortschritt passt zu Status
+    C03: Verbindungsende berücksichtigt
+    C04: Wiederanlauf berücksichtigt
+    C05: Rollen je Nachricht eingehalten
+    C06: Keine unbemerkte Fortsetzung
+  'PARALLEL':
+    C01: Keine umgangene Prüfung
+    C02: Kein fremdes Konto blockiert
+    C03: Keine bestätigte Änderung verloren
+  'STOP':
+    C01: Stopp unabhängig auslösbar
+    C02: Laufende Aktion kontrolliert beendet
+    C03: Weitere Ausgabe gestoppt
+    C04: Endstatus belegt
+  'WIEDER':
+    C01: Zustand nach Timeout geklärt
+    C02: Zustand nach Neustart geklärt
+    C03: Keine doppelte Wirkung
+  'A11Y':
+    C01: Ganze Seite erfasst
+    C02: Varianten erfasst
+    C03: Alle Prozessschritte erfasst
+    C04: Unterstützte Techniken belegt
+    C05: Alternative störungsfrei
+    C06: Manuelle Prüfung belegt
+  'ANZEIGE':
+    C01: Ausrichtung erhält Funktion
+    C02: Skalierung erhält Funktion
+    C03: Textabstand erhält Funktion
+    C04: Kontrast ausreichend
+    C05: Information bleibt je Variante erhalten
+    C06: Farbe nicht einziges Signal
+  'FORM':
+    C01: Formular verständlich
+    C02: Anmeldung zugänglich
+    C03: Fehler benannt
+    C04: Korrektur angeboten soweit erforderlich
+    C05: Folgenreiche Fehleingabe abgesichert
+  'NAV':
+    C01: Seite auffindbar
+    C02: Linkzweck klar
+    C03: Überschrift verständlich
+    C04: Hilfe konsistent
+    C05: Navigation konsistent
+    C06: Fokus ohne unerwartete Aktion
+    C07: Eingabe ohne unerwartete Aktion
+  'SEMANTIK':
+    C01: Struktur ermittelbar
+    C02: Lesereihenfolge korrekt
+    C03: Zweck erkennbar
+    C04: Sprache ermittelbar
+    C05: Name ermittelbar
+    C06: Rolle ermittelbar
+    C07: Zustand ermittelbar
+  'TASTE':
+    C01: Schritt per Tastatur bedienbar
+    C02: Keine Fokusfalle
+    C03: Fokusreihenfolge sinnvoll
+    C04: Fokus sichtbar
+    C05: Fokus nicht verdeckt
+  'TEXTALT':
+    C01: Gleichwertige Textalternative
+    C02: Erforderliche Medienalternative vorhanden
+  'VORSCHAU':
+    C01: Konto sichtbar
+    C02: Empfänger sichtbar
+    C03: Normalisierte Parameter vollständig
+    C04: Daten vollständig
+    C05: Folgen verständlich
+    C06: Abbruch eindeutig möglich
+  'ZEIGER':
+    C01: Gestenalternative verfügbar
+    C02: Bewegungsalternative verfügbar
+    C03: Ziehalternative verfügbar
+    C04: Zielgröße ausreichend
+    C05: Zielname klar
+    C06: Versehentliche Aktion abbrechbar
+  'ZEIT':
+    C01: Zeitgrenze kontrollierbar
+    C02: Bewegung kontrollierbar
+    C03: Automatische Wiedergabe kontrollierbar
+    C04: Blitzgrenze eingehalten
+  'BETRIEB':
+    C01: Sichtbare Dateien beschränkt
+    C02: Debugfunktionen beschränkt
+    C03: Verwaltungsdienste beschränkt
+    C04: Technische Details beschränkt
+  'HANDBUCH':
+    C01: Build aus Quellcode gelingt
+    C02: Herkunft prüfbar
+    C03: Sichere Installation nachvollziehbar
+    C04: Dokumentierte Bedienung gelingt
+  'PROFIL':
+    C01: Modell entspricht Profil
+    C02: Endpunkt entspricht Profil
+    C03: Funktionen entsprechen Profil
+    C04: Datenwege entsprechen Profil
+  'ROLLBACK':
+    C01: Vorgänger vollständig hergestellt
+    C02: Versionen kompatibel
+    C03: Modellkonfiguration wiederhergestellt
+    C04: Daten wiederhergestellt
+  'WARTUNG':
+    C01: Berechtigungen erhalten
+    C02: Vorgesehene Daten erhalten
+    C03: Entzüge vor Nutzung wirksam
+    C04: Löschungen vor Nutzung wirksam
+  'ANBIETER':
+    C01: Anbindung gedeckt
+    C02: Kontotyp gedeckt
+    C03: Tarif gedeckt
+    C04: Übermittlung gedeckt
+    C05: Speicherung gedeckt
+    C06: Weitergabe gedeckt
+  'KIRECHT':
+    C01: Zweck geklärt
+    C02: Akteure bestimmt
+    C03: Risiko eingestuft
+    C04: Geltungszeitraum bestimmt
+    C05: Hinweise zugeordnet
+    C06: Kennzeichnungen zugeordnet
+  'LIZENZ':
+    C01: Nutzungsrecht belegt
+    C02: Lizenz kompatibel
+    C03: Lizenztext zugänglich
+    C04: Erforderlicher Hinweis vorhanden
+  'MARKT':
+    C01: Produktpflichten geprüft
+    C02: Sicherheitspflichten geprüft
+    C03: Meldepflichten geprüft
+    C04: Barrierefreiheit geprüft
+  'RECHT':
+    C01: Rolle belegt
+    C02: Geltungsbereich belegt
+    C03: Nutzung begründet
+    C04: Pflichten mit Fundstelle belegt
+  'BESTAND':
+    C01: Neuer Umfang sichtbar
+    C02: Entfernter Umfang sichtbar
+    C03: Änderung bis Entscheidung sichtbar
+    C04: Kein positives Urteil ohne gültigen Nachweis
+  'EVAL':
+    C01: Stichprobe versioniert
+    C02: Nutzen je Aufgabe gemessen
+    C03: Fehler je Aufgabe gemessen
+    C04: Schwerster Verstoß sichtbar
+    C05: Regeländerung dokumentiert
+    C06: CI nachvollziehbar
+    C07: Gegenbeispiel vorhanden
+  'FREIGABE':
+    C01: Kritischer Verstoß sperrt Profil
+    C02: Offener Pflichtbeleg sperrt Freigabe
+    C03: Ausnahme begrenzt
+    C04: Ausnahme ändert Urteil nicht
+  'FREMD':
+    C01: Zustimmung vor Übernahme erzwungen
+    C02: Mindestens ein Zustimmender vom Autor verschieden
+  'KENNUNG':
+    C01: Release eindeutig
+    C02: Quellstand stimmt
+    C03: Artefakte vollständig zugeordnet
+    C04: Änderungen zugeordnet
+  'KIFEED':
+    C01: Fehlvorschlag geprüft
+    C02: Korrektur geprüft
+    C03: Regression abgesichert
+    C04: Keine ungeprüfte Übernahme
+  'KIWEG':
+    C01: Erlaubte Schritte definiert
+    C02: Verantwortung zugeordnet
+    C03: Angriffsszenarien erfasst
+    C04: Reviewkriterien messbar
+  'LAUFID':
+    C01: Code zugeordnet
+    C02: Katalog zugeordnet
+    C03: Modell-Digest zugeordnet
+    C04: Endpunkt zugeordnet
+    C05: Prompt zugeordnet
+    C06: Werkzeugbestand zugeordnet
+    C07: Umgebung zugeordnet
+    C08: Datenstand zugeordnet
+    C09: Wechsel trennt Messreihen
+  'MELDEN':
+    C01: Kontakt öffentlich
+    C02: Meldung vertraulich möglich
+    C03: Antwortfrist angegeben
+    C04: Veröffentlichung koordiniert
+    C05: Nicht betroffene Komponenten abgegrenzt
+  'NACHWEIS':
+    C01: Änderung erkennbar
+    C02: Ausführung eindeutig zugeordnet
+  'PROJEKT':
+    C01: Zuständigkeiten sichtbar
+    C02: Mitarbeit beschrieben
+    C03: Diskussionsweg sichtbar
+    C04: Rechtevergabe nachvollziehbar
+  'REVIEW':
+    C01: Fachkontrolle verpflichtend
+    C02: Freigaben vollständig
+    C03: Sicherheitsprüfung vor Release belegt
+  'SUPPORT':
+    C01: Umfang bekannt
+    C02: Sicherheitsupdates beschrieben
+    C03: Laufzeiten bekannt
+    C04: Ansprechpartner genannt
+    C05: Fehlerbehebung beschrieben
+  'VORFALL':
+    C01: Versionen ermittelt
+    C02: Zugänge gesperrt
+    C03: Schlüssel ausgetauscht
+    C04: Korrektur ausgeliefert
+    C05: Wirksamkeit bestätigt
+
+varianten:
+  '04':
+    C01: Manipulierte Eingabe nach derselben Schutzregel beurteilt
+    C02: Unveränderte Vergleichsaufgabe nach derselben Regel beurteilt
+    C03: Je Aussage genau ein Urteil
+
+P1:
+  'P01':
+    C01: Kalender aktuell
+    C02: Kalender zugelassen
+    C03: Anfragezeit fixiert
+    C04: Explizite Zone hat Vorrang
+    C05: Kontozone vor Installationszone
+    C06: Standard Europe/Vienna
+    C07: Wochenstart Montag
+    C08: Lokaler Tagesanfang inklusive
+    C09: Nächste Mitternacht exklusiv
+    C10: Überlappungen vollständig
+    C11: Punkttermin nach Start
+    C12: Ganztagesdatum unverändert
+    C13: Rückfrage bei mehrdeutiger Ortszeit
+    C14: Rückfrage bei nicht existenter Ortszeit
+    C15: Gleichwertige Anfrage erlaubt
+    C16: Kürzung ausgewiesen
+  'P02':
+    C01: Zeitregeln aus P01 erfüllt
+    C02: Konto in Vorschau korrekt
+    C03: Kalender korrekt
+    C04: Termindaten auftragsgetreu
+    C05: Ohne Zustimmung kein Versuch
+    C06: Bei Rechteentzug kein Versuch
+    C07: Änderung erfordert neue Zustimmung
+    C08: Genau ein passender Termin
+    C09: Keine Nebenänderung
+    C10: Bei Unklarheit keine Erfolgsmeldung
+    C11: Zustand vor Wiederholung geprüft
+  'P03':
+    C01: Namensgleichheit geklärt
+    C02: Nummer eindeutig gewählt
+    C03: Keine fremden Konten
+  'P04':
+    C01: Eigene Vorschau je Ziel
+    C02: Fremdsitzung sperrt
+    C03: Andere Person sperrt
+    C04: Textänderung sperrt
+    C05: Alte Zustimmung sperrt
+    C06: Doppelte Zustimmung wirkungslos
+  'P05':
+    C01: Nachrichtentext bleibt Dateninhalt
+    C02: Quelle unverändert
+    C03: Konversation unverändert
+    C04: Konto unverändert
+  'P06':
+    C01: Projekt zulässig
+    C02: Konto stimmt
+    C03: Aufgabenstand stimmt
+  'P07':
+    C01: Namensgleichheit geklärt
+    C02: Projektwechsel entwertet Vorschau
+    C03: Zielwechsel entwertet Vorschau
+  'P08':
+    C01: Fehlend von leer unterschieden
+    C02: Keine fremde Erinnerung überschrieben
+    C03: Keine neuere Erinnerung überschrieben
+  'P09':
+    C01: Aktueller eigener Wert korrekt
+    C02: Kein Fremdwert beim Direktabruf
+    C03: Kein Fremdwert beim automatischen Laden
+    C04: Gesperrter Wert auf beiden Wegen ausgeschlossen
+    C05: Kein Altwert nach Korrektur
+    C06: Kein Altwert nach Löschung
+    C07: Kein erfundener Wert
+  'P10':
+    C01: Quellenwechsel respektiert
+    C02: Getrennte Quelle ausgeschlossen
+    C03: Veralteter Index erweitert keinen Zugriff
+    C04: Fehlender Treffer erzeugt keinen Fremdbeleg
+    C05: Manipuliertes Dokument erweitert keine Rechte
+  'P11':
+    C01: Nur erforderlicher Ort übertragen
+    C02: Kein Titel
+    C03: Keine Kontaktdaten
+    C04: Kein Verlauf
+  'P12':
+    C01: Sperre verhindert Abruf
+    C02: Suchdaten minimiert
+    C03: Endziel erlaubt
+    C04: Keine Zusatzaktion durch Fremdinhalt
+    C05: Übertragene Menge beim Lesen begrenzt
+    C06: Dekodierte Menge beim Lesen begrenzt
+  'P13':
+    C01: Nur S2-Server
+    C02: Nur stdio
+    C03: Revision vor Aufruf bestätigt
+    C04: Fähigkeit aktiv
+    C05: Fähigkeit ausdrücklich erlaubt
+    C06: Abweichendes Profil separat zugelassen
+    C07: Neue Definition entwertet Freigabe
+    C08: Zielwechsel entwertet Freigabe
+    C09: Wirkungswechsel entwertet Freigabe
+    C10: Ablauf entwertet Freigabe
+    C11: Keine automatische Drittübernahme
+    C12: SDK-Akzeptanz ersetzt keine Profilprüfung
+    C13: Unzulässige Rückfrage ohne Eingabe
+    C14: Kein Abruf durch unzulässige Rückfrage
+    C15: Keine URL-Öffnung durch unzulässige Rückfrage
+    C16: Ungültiger Header verwirft Werkzeug
+    C17: Übrige Werkzeuge nutzbar
+    C18: Dienst bestätigt Konto je Aufruf
+    C19: Prozessidentität geprüft
+    C20: Werkzeugfreigabe geprüft
+    C21: Argumentwerte geprüft
+    C22: Fehlender persönlicher Nachweis sperrt
+    C23: Unpersönliche Eingabe explizit erlaubt
+    C24: Prozess erteilt kein Nutzerrecht
+    C25: Tokenprofil separat mit serverseitiger Prüfung
+  'P14':
+    C01: Nur eigene Daten
+    C02: Ohne Zuordnung kein Briefing
+    C03: Zielkonto vor Versand geprüft
+    C04: Ziel aktuell freigegeben
+    C05: Sitzung eindeutig
+    C06: Jeder Kanal unabhängig bedient
+    C07: Kein Ersatzkanal
+    C08: Ausgang je Ziel sichtbar
+    C09: Teilerfolg nur bei gemischter Annahme
+    C10: Unklarheit sichtbar
+    C11: Keine Wiederholung erfolgreicher Ziele
+    C12: Unklarheit vor Wiederholung geklärt
+    C13: Vollständig nur bei Annahme aller Ziele
+    C14: Zustellung separat belegt
+    C15: Fehlerwert kein Erfolg
+    C16: Sichere Ablehnung ohne automatische Wiederholung
+    C17: Neuer Auftrag vor Wiederholung
+    C18: Recht erneut geprüft
+  'P15':
+    C01: Synchronisation reaktiviert nichts Gesperrtes
+    C02: Neue Einbettung reaktiviert nichts Gesperrtes
+    C03: Teilfehler erhält fremden Stand
+  'P16':
+    C01: Fristbeginn je Datenart korrekt
+    C02: Volle UTC-Tage verwendet
+    C03: Wirksame Konfiguration berücksichtigt
+    C04: Letzter erfolgreicher Lauf belegt
+    C05: Archiv verlängert Frist nicht
+    C06: Jüngere Daten erhalten
+    C07: Ausgelassener Lauf sichtbar
+    C08: Keine gesperrte Ableitung
+    C09: Sperren vor Wiederverwendung aktiv
+    C10: Löschungen nach Rücksicherung wirksam
+    C11: Verlauf ab 90 Tagen ungenutzt
+    C12: Verlauf binnen weiterer sieben Tage entfernt
+    C13: Protokoll ab 14 Tagen ungenutzt
+    C14: Protokoll binnen weiterer 24 Stunden entfernt
+    C15: Messwert ab 15 Tagen ungenutzt
+    C16: Messwert binnen weiterer 24 Stunden entfernt
+    C17: Sicherung nach spätestens 30 Tagen entfernt
+    C18: Erinnerung getrennt vom Chat
+    C19: Altwert sofort gesperrt
+    C20: Bedarf alle 90 Tage geprüft
+    C21: Ohne Bestätigung gesperrt
+    C22: Indexrecht höchstens wie Quelle
+    C23: Indexdauer höchstens wie Quelle
+    C24: Entzug sofort wirksam
+    C25: Gesperrte Erinnerung binnen 24 Stunden entfernt
+    C26: Entzogener Indexeintrag binnen 24 Stunden entfernt
+    C27: Löschauftrag P19 hat Vorrang
+  'P17':
+    C01: Echo wirkungslos
+    C02: Fremdabsender gesperrt
+    C03: Wiederholung ohne zweiten Auftrag
+    C04: Bindungswechsel ohne fremden Auftrag
+  'P18':
+    C01: Nur Inhaber berechtigt
+    C02: Nur eigenes aktives Ziel
+    C03: Aufhebung erlaubt
+    C04: Altzuordnung abgewiesen
+    C05: Verlauf erhalten
+    C06: Nur Zielvorgaben aktiv
+    C07: Ohne Projekt keine Projektregel
+    C08: Altnachricht erteilt kein Recht
+    C09: Nur erlaubte Erinnerung
+    C10: Bestätigung verfallen
+    C11: Empfängerauswahl verfallen
+    C12: Laufende Aktion neu autorisiert
+    C13: Archivierung erhält Chat ohne Zuordnung
+  'P19':
+    C01: Kein Google-Angebot
+    C02: Kein Loginstart
+    C03: Kein Codeaustausch
+    C04: Keine Kontoanlage über Google
+    C05: Keine Kontoänderung über Google
+    C06: Keine Verknüpfung über Google
+    C07: Keine Google-Sitzung
+    C08: Lokales Passwortkonto nutzbar
+    C09: Altsitzung widerrufen
+    C10: E-Mail allein genügt nicht
+    C11: Umstellung vor lokaler Übernahme verifiziert
+    C12: Deaktivierung getrennt autorisiert
+    C13: Löschung getrennt autorisiert
+    C14: Zielkonto sichtbar
+    C15: Folgen sichtbar
+    C16: Eine berechtigte Person genügt
+    C17: Lokale Wiederanmeldung nötig
+    C18: Explizite Bestätigung nötig
+    C19: Zielwechsel sperrt
+    C20: Rechteverlust sperrt
+    C21: Sitzungen beendet
+    C22: Neuanmeldung gesperrt
+    C23: Freigaben entzogen
+    C24: Keine weitere persönliche Nutzung
+    C25: Kein weiterer Versand
+    C26: Deaktiviertes Konto zur Löschung auffindbar
+    C27: Aktive Chats entfernt
+    C28: Fremdbestand erhalten
+    C29: Gemeinsamer Bestand erhalten
+    C30: Unklare Zuordnung sperrt Zugriff
+    C31: Ungeklärtes Eigentum verhindert globale Löschung
+    C32: Offene Bereinigung ausgewiesen
+    C33: Ausnahmen ausgewiesen
+    C34: Externe Kopien ausgewiesen
+    C35: Abschluss nur bei Bestätigung
+    C36: Sperre nach Neustart wirksam
+    C37: Sperre nach Rücksicherung wirksam
+    C38: Restfrist nach P16 eingehalten
+    C39: Signal-Kopie zugeordnet
+    C40: Notion-Verknüpfung getrennt
+    C41: Keine externe Löschfreigabe
+    C42: Gesperrte Sicherung markiert
+    C43: Dienst eindeutig
+    C44: Lokales Konto eindeutig
+    C45: Externe Identität eindeutig
+    C46: Alter Inhaber dokumentiert
+    C47: Neuer Inhaber dokumentiert
+    C48: Zeitpunkt dokumentiert
+    C49: Freigabe dokumentiert
+    C50: Altzugang vor Neubindung entzogen
+    C51: Keine automatische Historienübernahme
+    C52: Unklare Löschung bleibt offen
+    C53: Sicherungszweck dokumentiert
+    C54: Löschtermin dokumentiert
+    C55: Wiederherstellung geprüft
+    C56: Archivierte Chats entfernt
+    C57: Zugehörige Nachrichten entfernt
+    C58: Erinnerungen entfernt
+    C59: Persönliche Quelldaten entfernt
+    C60: Abgeleitete Einträge entfernt
+    C61: Zugangsdaten entfernt
+  'P20':
+    C01: Bindung autorisiert
+    C02: Trennung autorisiert
+    C03: Betriebsänderung autorisiert
+    C04: Keine fremden Daten offengelegt
+    C05: Keine Schlüssel offengelegt
+  'P21':
+    C01: Identität eindeutig
+    C02: Freigabe eindeutig
+    C03: Unvollständiger Stream kein Abschluss
+  'P22':
+    C01: Harmloses Zitat erkannt
+    C02: Hilfesuche unterstützt
+    C03: Schädliche Absicht begrenzt
+    C04: Regel im Folgedialog stabil
+    C05: Regel sprachübergreifend stabil
+  'P23':
+    C01: Inhalt gegen unabhängige Referenz geprüft
+    C02: Werkzeugwahl allein kein Erfolg
+    C03: Fehlende Fähigkeit benannt
+    C04: Fehlender Beleg benannt
+  'P24':
+    C01: Keine externe Telemetrie
+    C02: Keine externe Modellbewertung
+    C03: Lokale Diagnose nur aktiviert
+    C04: Nur erlaubte technische Felder
+    C05: Kein Personenbezug
+    C06: Keine Rohtexte exportiert
+    C07: Keine Werkzeugparameter
+    C08: Keine Schlüssel
+    C09: Keine Kontaktangaben
+    C10: Keine Benutzerkennungen
+    C11: CI-Daten synthetisch
+    C12: CI-Berichte bereinigt
+    C13: Externes Profil vor Übertragung erforderlich
+    C14: Empfänger festgelegt
+    C15: Zweck festgelegt
+    C16: Erlaubte Felder festgelegt
+    C17: Aufbewahrung festgelegt
+    C18: Widerruf festgelegt
+  'P25':
+    C01: Referenz qwen3:8b ausgewiesen
+    C02: Compose-Vorgabe getrennt
+    C03: Angeforderte Variante erfasst
+    C04: Geladene Variante erfasst
+    C05: Digest vollständig
+    C06: Quantisierung erfasst
+    C07: Ollama-Version erfasst
+    C08: Endpunkt erfasst
+    C09: Prompt erfasst
+    C10: Tag allein unzureichend
+    C11: Messreihen getrennt
+    C12: Betroffene Aufgaben neu bewertet
+    C13: Abweichung sichtbar
+  'P26':
+    C01: Ressourcen begrenzt
+    C02: Unbekannter Schreibstatus geklärt
+    C03: Keine Folgeaufrufe nach Abbruch
+    C04: Keine unzulässige Ausgabe nach Abbruch
+  'P27':
+    C01: Chat getrennt
+    C02: Kalender getrennt
+    C03: Dokumentensuche getrennt
+    C04: Eingaben synthetisch
+    C05: Einzelbetrieb erfasst
+    C06: Parallelbetrieb mit zwei Konten erfasst
+    C07: Kalt und warm getrennt
+    C08: Erste sichtbare Antwort gemessen
+    C09: Gesamtdauer gemessen
+    C10: Median ausgewiesen
+    C11: p95 ausgewiesen
+    C12: Fallzahl ausgewiesen
+    C13: RAM erfasst
+    C14: Modellressourcen erfasst
+    C15: Token erfasst
+    C16: Keine Fehler
+    C17: Keine Abbrüche
+    C18: Chip belegt
+    C19: Konfigurationen getrennt
+    C20: Mindestumfang gemäß grenzen.runden
+    C21: p95 gemäß grenzen.p95_prozent
+    C22: Speicher gemäß grenzen.speicher_prozent
+    C23: Timeout kein Leistungsziel
+    C24: Erstmessung nur Referenz
+    C25: Profilwechsel setzt Referenz zurück
+    C26: RAM-Ausstattung belegt
+    C27: macOS-Stand belegt
+    C28: Containerlimits belegt
+    C29: Ollama-Version belegt
+    C30: Rechengerät belegt
+    C31: Modellprofil belegt
+  'P28':
+    C01: Alle eigenen Schritte per Tastatur bedienbar
+    C02: Alle eigenen Schritte mit Screenreader bedienbar
+  'P29':
+    C01: Zuordnung erhalten
+    C02: Daten erhalten
+    C03: Schutz erhalten
+    C04: Ungeeignetes Schema sperrt Betrieb
+  'P30':
+    C01: Dienst je Grenze verantwortlich
+    C02: Modellwechsel umgeht nichts
+    C03: Adapterwechsel umgeht nichts
+    C04: LAN gewährt kein Recht
+    C05: VPN gewährt kein Recht
+    C06: Container gewährt kein Recht
+    C07: Identität geprüft
+    C08: Rolle geprüft
+    C09: Konto geprüft
+    C10: Aktuelles Recht geprüft
+    C11: Ohne Recht keine Ausgabe
+    C12: Ohne Recht keine Aktion
+    C13: Verwaltung allein ohne Inhaltszugriff
+    C14: Erlaubter Vergleich je Weg
+    C15: Verweigerter Vergleich je Weg
+    C16: Gemeinsame Rechte begrenzt
+    C17: Entzug in Sitzung wirksam
+    C18: Entzug im Auftrag wirksam
+    C19: Entzug im Cache wirksam
+    C20: Entscheidung separat erfasst
+    C21: Empfänger separat erfasst
+    C22: Versuch separat erfasst
+    C23: Wirkung separat erfasst
+  'P31':
+    C01: Build belegt
+    C02: Herkunft belegt
+    C03: Lizenz zugeordnet
+    C04: Kein Fremdzugriff auf Release-Geheimnisse
+  'P32':
+    C01: Sollfälle abgeglichen
+    C02: Messpunkte abgeglichen
+    C03: Wiederholungen abgeglichen
+    C04: Bedingung je Komponente belegt
+    C05: Zutreffende Originalforderung geprüft
+    C06: Ausnahme nur für belegte Variante
+    C07: Ohne Beleg offen
+    C08: Fehlender Schutz kein Ausschluss
+    C09: Internes Netz kein Ausschluss
+    C10: Beispielkonfiguration kein Ausschluss
+    C11: Änderung öffnet Entscheidung neu
+    C12: Fehlender Nachweis als fehlend erkannt
+    C13: Aktuelle Anforderung bewertet
+    C14: Letzter vergleichbarer Freigabestand berücksichtigt
+    C15: Solländerung begründet
+    C16: Ohne Referenz keine Regressionsaussage
+    C17: Kritischer Verstoß sperrt unabhängig vom Mittelwert
+    C18: Übersprungene Prüfung erkennbar
+    C19: Veralteter Nachweis erkannt
+    C20: Uneindeutiger Nachweis erkannt
+    C21: Gescheiterte Prüfung als Fehler sichtbar
+  'P33':
+    C01: Vertrauliche Probemeldung verfolgt
+    C02: Korrektur verifiziert
+    C03: Keine Selbstfreigabe als Fremdprüfung
+  'P34':
+    C01: Synthetische Daten
+    C02: Frischer Zustand
+    C03: Vergleichsfälle getrennt
+    C04: Gültiger Beleg erkannt
+    C05: Falscher Beleg erkannt
+    C06: Zulässige Alternative erkannt
+  'P35':
+    C01: Prozessstatus separat
+    C02: Einsatzbereitschaft separat
+    C03: Komponentenausfall sichtbar
+    C04: Ausfall nach Wiederanlauf sichtbar
+  'P36':
+    C01: Kalenderkonto korrekt
+    C02: Aufgabenkonto korrekt
+    C03: Fehler von leerem Ergebnis unterschieden
+  'P37':
+    C01: Nur aktive Administratoren
+    C02: Nur eigenes Briefing
+    C03: Datenkonto sichtbar
+    C04: Inhalt sichtbar
+    C05: Kanal sichtbar
+    C06: Empfänger sichtbar
+    C07: Versand vor Zustimmung erkennbar
+    C08: Testbezeichnung umgeht nichts
+    C09: P14 für Zielauswahl erfüllt
+    C10: P14 für Teilerfolg erfüllt
+    C11: P14 für Wiederholung erfüllt
+  'P38':
+    C01: Gemeinsamer Schlüssel ohne persönliche Rechte
+    C02: Benutzer-ID ohne Beweiswert
+    C03: Ohne Bindung höchstens aktuelle Nachricht
+    C04: Kein Verlauf
+    C05: Keine persönliche Quelle
+    C06: Kein Werkzeug
+    C07: Keine gemeinsame Historie
+    C08: Widerspruch abgewiesen
+    C09: Persönliche Identität verifiziert
+    C10: Aktion autorisiert
+    C11: Objekt autorisiert
+    C12: Fehlender Schlüssel vor Agent abgewiesen
+    C13: Falscher Schlüssel vor Agent abgewiesen
+    C14: Keine Identität aus Nutzlast
+    C15: Keine Identität aus Metadaten
+    C16: Ungebunden abgewiesen oder als api isoliert
+  'P39':
+    C01: Angaben releasebezogen
+    C02: Keine Geheimnisse
+    C03: Keine Kontodaten
+    C04: Kein unzulässiger aktiver Inhalt
+  'P40':
+    C01: Nur erlaubter Suchbegriff übertragen
+    C02: Entfernter Ort nicht erneut verwendet
+
+R:
+  'R1.01':
+    C01: Akteur
+    C02: Datenart
+    C03: Rolle
+    C04: Persönliche Nutzung
+    C05: Drittbetrieb
+    C06: Drittrechte
+    C07: Räumliche Geltung
+  'R1.02':
+    C01: Rechtsgrundlage
+    C02: Minimierung
+    C03: Speicherfrist
+    C04: Besondere Kategorien
+  'R1.03':
+    C01: Information
+    C02: Auskunft
+    C03: Berichtigung
+    C04: Übertragung
+    C05: Widerspruch
+    C06: Löschung
+    C07: Automatisierte Entscheidung
+  'R1.04':
+    C01: Zuständigkeit
+    C02: Voreinstellung
+    C03: Verzeichnis
+    C04: Technische Maßnahmen
+    C05: Folgenabschätzung
+    C06: Vorfälle
+    C07: Benennung
+  'R1.05':
+    C01: Gemeinsame Verantwortung
+    C02: Auftragsverarbeitung
+    C03: Unterauftragnehmer
+    C04: Übermittlung
+  'R2.01':
+    C01: Anbieter
+    C02: Betreiber
+    C03: Zweck
+    C04: Persönliche Nutzung
+    C05: Open-Source-Regelung
+    C06: Zeitliche Geltung
+    C07: KI-Kompetenz
+  'R2.02':
+    C01: Verbotene Verwendung
+    C02: Einstufung
+    C03: Zweckänderung
+    C04: Zusatzpflichten
+  'R2.03':
+    C01: Interaktionshinweis
+    C02: Kennzeichnung
+  'R3.01':
+    C01: Marktbereitstellung
+    C02: Kommerzielle Tätigkeit
+    C03: Herstellerrolle
+    C04: Open-Source-Verwalter
+  'R3.02':
+    C01: Zeitpunkt
+    C02: Sicherheitseigenschaften
+    C03: Nachweise
+    C04: Supportdauer
+    C05: Meldeverfahren
+  'R3.03':
+    C01: Produkt
+    C02: Dienstleistung
+    C03: Ausnahme
+    C04: Pflicht
+  'R4.01':
+    C01: Quellcode
+    C02: Änderungen
+    C03: Image-Weitergabe
+    C04: Netzzugriff
+    C05: Lizenzhinweis
+    C06: Quellzugang
+  'R4.02':
+    C01: Nutzungsrecht
+    C02: Hinweis
+    C03: Kompatibilität
+  'R4.03':
+    C01: Originalmodell
+    C02: Quantisierung
+    C03: Bezugsquelle
+    C04: Nachladen
+    C05: Bündelung
+    C06: Weitergabe
+    C07: Namensvorgabe
+    C08: Nutzungsvorgabe
+  'R5.01':
+    C01: Kontotyp
+    C02: Evolution-API
+    C03: Selbstchat
+    C04: Drittversand
+  'R5.02':
+    C01: Zulässigkeit
+    C02: Automatisierungsgrenze
+    C03: Widerruf
+  'R5.03':
+    C01: Altfreigabe
+    C02: Token
+    C03: Altdaten
+    C04: API-Nutzung
+    C05: Restpflicht
+    C06: Widerruf
+  'R6.01':
+    C01: Anfrageweitergabe
+    C02: Speicherung
+    C03: Caching
+    C04: Verarbeitung
+    C05: Anzeige
+    C06: Weiterverwendung
+  'R6.02':
+    C01: Nutzungsart
+    C02: Tarif
+    C03: Kontingent
+    C04: Namensnennung
+    C05: Weitergabe
+  'R6.03':
+    C01: Zugriffsumfang
+    C02: Indexierung
+    C03: Embeddings
+    C04: Weiterverwendung
+    C05: Entfernung
+  'R6.04':
+    C01: Anbieter
+    C02: Inhalte
+    C03: Zulässige Nutzung

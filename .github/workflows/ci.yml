@@ -1,0 +1,205 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check-pr-size:
+    name: PR Size Check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check PR size (400 added lines)
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SIZE_EXCEPTION: >-
+            ${{ ((github.event.pull_request.number == 316 && github.head_ref == 'feat/niles-workspace-today') ||
+                 (github.event.pull_request.number == 322 && github.head_ref == 'feat/niles-evaluation-framework') ||
+                 (github.event.pull_request.number == 329 && github.head_ref == 'defect/evaluation-product')) &&
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.base_ref == 'main' &&
+                contains(github.event.pull_request.labels.*.name, 'size-exception') }}
+        run: |
+          ADDED=$(git diff "$BASE_SHA...$HEAD_SHA" \
+            -- . ':(exclude)*.lock' ':(exclude)*-lock.json' ':(exclude)*.lockb' \
+               ':(exclude)*.md' ':(exclude)LICENSE' ':(exclude).secrets.baseline' \
+               ':(exclude)*/data/*.json' ':(exclude)*/tests/*' ':(exclude)*/test_*.py' \
+               ':(exclude)*.html' ':(exclude)alembic/versions/*' \
+            | awk '/^\+[^+]/ {n++} END {print n+0}')
+          echo "Lines added (excl. lockfiles, docs, tests, templates, migrations): $ADDED"
+          if [ "$ADDED" -gt 400 ]; then
+            if [ "$SIZE_EXCEPTION" = "true" ]; then
+              echo "::notice::Einmalige Größenausnahme für diesen PR ($ADDED Zeilen)."
+              exit 0
+            fi
+            echo "::error::PR zu gross (${ADDED} Zeilen hinzugefuegt, Maximum: 400) — bitte aufteilen."
+            exit 1
+          fi
+
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89  # v4.1.0
+        with:
+          args: check src/ tests/
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89  # v4.1.0
+        with:
+          args: format --check src/ tests/
+
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+          GITLEAKS_CONFIG: config/security/gitleaks.toml
+          GITLEAKS_ENABLE_SUMMARY: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.14"
+      - name: Install uv + audit tools
+        run: pip install pip-audit==2.8.0 uv==0.7.8
+      - name: pip-audit
+        # CVE-2025-69872: diskcache pickle deserialisation (transitive via trafilatura, no fix available)
+        # GHSA-pjjw-68hj-v9mw: uv RECORD path traversal on uninstall (build tool, not runtime dep)
+        # PYSEC-2026-196: pip console_scripts path traversal (build tool, not runtime)
+        run: |
+          uv export --frozen --no-hashes --no-emit-project -o /tmp/req.txt
+          pip-audit -r /tmp/req.txt --ignore-vuln CVE-2025-69872 --ignore-vuln GHSA-pjjw-68hj-v9mw --ignore-vuln PYSEC-2026-196
+      - name: bandit
+        # These rules are handled by ruff S-rules with targeted per-file-ignores
+        # and noqa comments (bandit doesn't support ruff's # noqa: SXXX syntax)
+        run: |
+          pip install bandit==1.8.3
+          bandit -r src/niles/ -q --skip B101,B105,B314,B324,B405,B608
+      - name: semgrep
+        run: |
+          pip install semgrep==1.164.0
+          semgrep scan --error --config p/python --config p/owasp-top-ten src/niles/
+      - name: SBOM (CycloneDX via syft)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: .
+          artifact-name: niles-sbom.cdx.json
+          output-file: niles-sbom.cdx.json
+          format: cyclonedx-json
+
+  typecheck:
+    name: Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+      - name: mypy
+        run: uv run --extra dev mypy src/niles/
+
+  test:
+    name: Tests
+    needs: typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.14"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
+      - name: Run tests with coverage
+        env:
+          EVOLUTION_POSTGRES_PASSWORD: test-password  # pragma: allowlist secret
+          EVOLUTION_API_KEY: test-api-key  # pragma: allowlist secret
+          NILES_API_KEY: test-niles-key  # pragma: allowlist secret
+          LOG_LEVEL: DEBUG
+        run: uv run --extra dev pytest -m "not llm_eval" --cov --cov-report=term-missing --cov-report=xml
+
+      - name: Install optional tracing dependencies
+        run: uv sync --frozen --extra dev --extra tracing
+
+      - name: Test Langfuse integration
+        run: uv run --frozen --extra dev --extra tracing pytest tests/test_tracing.py -v
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+  trivy:
+    name: Trivy Image Scan
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build Docker image
+        run: docker build -t niles-core:ci -f docker/Dockerfile.niles .
+      - name: Scan image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: niles-core:ci
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: table
+          output: trivy-niles.txt
+      - name: Upload Trivy results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: trivy-niles
+          path: trivy-niles.txt
+          retention-days: 90
+
+  ci-ok:
+    name: CI OK (All Green Gate)
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [check-pr-size, lint, security, typecheck, test, trivy]
+    steps:
+      - name: All checks passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs.*.result) }}
+        run: |
+          if echo "$NEEDS_JSON" | grep -qE '"failure"|"cancelled"'; then
+            echo "One or more required jobs failed or were cancelled."
+            exit 1
+          fi
+          echo "All CI jobs passed."

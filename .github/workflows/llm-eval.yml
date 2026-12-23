@@ -1,0 +1,39 @@
+name: Local golden regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  golden-eval:
+    if: github.ref_protected && github.ref_name == github.event.repository.default_branch
+    timeout-minutes: 60
+    # Adjust the label set to match your registered runner (e.g. [self-hosted, macOS]).
+    runs-on: [self-hosted]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
+      - name: Local golden regression without artifact upload
+        shell: bash
+        env:
+          LLM_BASE_URL: http://localhost:11434/v1
+        run: |
+          set -eu
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          uv run --frozen --extra dev pytest tests/evals/test_llm_evals.py -m llm_eval --json-report --json-report-file="$dir/report.json" >"$dir/log" 2>&1
+          uv run --frozen --extra dev python tests/evals/eval_gate.py "$dir/report.json" tests/evals/baseline.json

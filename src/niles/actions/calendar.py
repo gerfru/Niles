@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Calendar event lookup in PostgreSQL."""
+
+import logging
+import re
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from niles.event_store import EventStore
+
+logger = logging.getLogger(__name__)
+
+# Strip control characters except common whitespace (space, tab)
+_CONTROL_CHAR_REGEX = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_MAX_FIELD_LENGTH = 500
+
+# Extract ISO date from malformed LLM output like "{'date': '2026-02-24'}"
+_ISO_DATE_REGEX = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?")
+
+
+# Weekday name → Python weekday index (Monday=0 … Sunday=6)
+_WEEKDAY_MAP = {
+    "montag": 0,
+    "monday": 0,
+    "dienstag": 1,
+    "tuesday": 1,
+    "mittwoch": 2,
+    "wednesday": 2,
+    "donnerstag": 3,
+    "thursday": 3,
+    "freitag": 4,
+    "friday": 4,
+    "samstag": 5,
+    "saturday": 5,
+    "sonntag": 6,
+    "sunday": 6,
+}
+
+
+class CalendarAction:
+    """Search calendar events by keyword and/or date range."""
+
+    def __init__(self, event_store: EventStore, timezone: str = "Europe/Vienna"):
+        self.store = event_store
+        self.tz = ZoneInfo(timezone)
+
+    async def find_by_query(
+        self,
+        query: str = "",
+        date_from: str = "",
+        date_to: str = "",
+        calendar: str = "",
+        user_id: int | None = None,
+    ) -> list[dict]:
+        """
+        Search events by keyword and/or date range.
+
+        Args:
+            query: Search term (matches summary, description, location)
+            date_from: Start date (ISO format, e.g. '2026-02-20')
+            date_to: End date (ISO format, e.g. '2026-02-28')
+            calendar: Calendar source name to filter by (optional)
+            user_id: Only return events from this user's calendar sources
+
+        Returns:
+            List of event dicts (max 10), sorted by dtstart ascending.
+        """
+        # Parse date parameters; default to "from now" when no range given
+        explicit_from = bool(date_from)
+        if date_from:
+            ts_from = self._parse_date(date_from)
+        elif not date_to:
+            ts_from = datetime.now(tz=self.tz)
+        else:
+            ts_from = None
+
+        if date_to:
+            ts_to = self._parse_date(date_to, end_of_day=True)
+        elif explicit_from and ts_from:
+            # LLM asked for a specific date without date_to: cap at end of
+            # that day so only relevant events are returned.  Without this,
+            # LIMIT 10 pulls events weeks ahead and small models hallucinate.
+            ts_to = ts_from.replace(hour=23, minute=59, second=59)
+        else:
+            ts_to = None
+
+        # Resolve optional calendar source filter
+        source_id = None
+        if calendar:
+            source_id = await self.store.resolve_source_id(calendar, user_id=user_id)
+
+        rows = await self.store.search(query, ts_from, ts_to, source_id, user_id)
+
+        return [self._row_to_dict(row) for row in rows]
+
+    @staticmethod
+    def _day_boundary(dt: datetime, end_of_day: bool) -> datetime:
+        """Snap *dt* to start-of-day (00:00) or end-of-day (23:59:59)."""
+        dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        if end_of_day:
+            dt = dt.replace(hour=23, minute=59, second=59)
+        return dt
+
+    def _parse_relative(self, value: str, now: datetime, end_of_day: bool) -> datetime | None:
+        """Resolve relative terms (heute/today/morgen/tomorrow/...) to datetime."""
+        _RELATIVE_OFFSETS = {
+            "heute": 0,
+            "today": 0,
+            "morgen": 1,
+            "tomorrow": 1,
+            "übermorgen": 2,
+            "uebermorgen": 2,
+        }
+        offset = _RELATIVE_OFFSETS.get(value)
+        if offset is not None:
+            return self._day_boundary(now + timedelta(days=offset), end_of_day)
+
+        target_wd = _WEEKDAY_MAP.get(value)
+        if target_wd is not None:
+            days_ahead = (target_wd - now.weekday()) % 7 or 7
+            return self._day_boundary(now + timedelta(days=days_ahead), end_of_day)
+
+        return None
+
+    def _parse_date(self, value: str, end_of_day: bool = False) -> datetime | None:
+        """Parse an ISO date string or relative term to a timezone-aware datetime."""
+        # Small LLMs sometimes wrap dates in dicts: "{'date': '2026-02-24'}"
+        # Extract the ISO date if the raw value isn't parseable as-is.
+        stripped = value.strip()
+        if stripped.startswith("{") or stripped.startswith("["):
+            match = _ISO_DATE_REGEX.search(stripped)
+            if match:
+                logger.debug(
+                    "Extracted date from malformed LLM output: %s → %s",
+                    value,
+                    match.group(),
+                )
+                value = match.group()
+
+        now = datetime.now(tz=self.tz)
+        relative = value.strip().lower()
+
+        result = self._parse_relative(relative, now, end_of_day)
+        if result is not None:
+            return result
+
+        try:
+            dt = datetime.fromisoformat(value)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=self.tz)
+            if end_of_day and dt.hour == 0 and dt.minute == 0 and dt.second == 0:
+                dt = dt.replace(hour=23, minute=59, second=59)
+            return dt
+        except ValueError:
+            logger.warning("Failed to parse date: %s", value)
+            return None
+
+    @staticmethod
+    def _sanitize_field(value: str) -> str:
+        """Sanitize a text field from external calendar data.
+
+        Strips control characters and truncates to prevent prompt injection
+        when event data is passed to the LLM context.
+        """
+        clean = _CONTROL_CHAR_REGEX.sub("", value)
+        if len(clean) > _MAX_FIELD_LENGTH:
+            clean = clean[:_MAX_FIELD_LENGTH] + "..."
+        return clean
+
+    def _row_to_dict(self, row: Mapping) -> dict:
+        """Convert a database row to a formatted dict."""
+        dtstart = row["dtstart"]
+        dtend = row["dtend"]
+        is_all_day = row["all_day"]
+
+        # All-day events: output date-only (no timezone conversion that shifts
+        # midnight UTC to 01:00 Europe/Vienna)
+        if is_all_day:
+            start_str = dtstart.strftime("%Y-%m-%d") if dtstart else None
+        else:
+            start_str = dtstart.astimezone(self.tz).isoformat() if dtstart else None
+
+        result = {
+            "summary": self._sanitize_field(row["summary"]),
+            "start": start_str,
+            "all_day": is_all_day,
+        }
+
+        if dtend:
+            if is_all_day:
+                result["end"] = dtend.strftime("%Y-%m-%d")
+            else:
+                result["end"] = dtend.astimezone(self.tz).isoformat()
+        if row["description"]:
+            result["description"] = self._sanitize_field(row["description"])
+        if row["location"]:
+            result["location"] = self._sanitize_field(row["location"])
+        if row["transp"] == "TRANSPARENT":
+            result["status"] = "verfuegbar"
+
+        return result

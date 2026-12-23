@@ -1,0 +1,419 @@
+"""Local developer workflow. Keep evidence validation in run.py."""
+
+import hashlib
+import http.client
+import importlib.metadata
+import json
+import os
+import platform
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = Path.home() / ".niles-eval"
+PY = [sys.executable, "-B"]
+RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
+HELP = """make eval-quick      Synthetische Tests ohne Modell
+make eval-check      macOS, Umgebung, Sandbox und Modell prüfen (lädt das Modell)
+make eval-lab        Offline-Messungen mit Testdiensten
+make eval-lab-model  Dialogmessungen mit isoliertem Ollama
+make eval-trace      Quellen, Ziele, Laborfälle und Berichts-IDs verknüpfen (JSON)
+make eval-pairs      Prüfpaare für alle 19 Felder vorbereiten oder auswerten
+make eval-validate   Framework ohne Produktlauf prüfen
+make eval-probes     Laborprüfungen für Felder 01–12 erzeugen oder auswerten
+make eval-12         Felder 01–12 gemeinsam prüfen (macOS)
+make eval-open       Offene und fehlgeschlagene Fälle des letzten Laufs
+make eval-appsec     Anwendungssicherheit ohne Modell prüfen
+make eval-benchmark  312 Dialogdurchläufe
+make eval-architecture Compose, Netzwerk und MCP ohne Modell prüfen
+make eval-privacy    Datenweitergabe und Protokolle ohne Modell prüfen
+make eval-memory     Speicher und Kontentrennung ohne Modell prüfen
+make eval-autonomy   Freigaben und Versandgrenzen ohne Modell prüfen
+make eval-reliability Agentenaktionen ohne Modell prüfen
+make eval-grounding  30 Durchläufe zu Quellen und Belegen
+make eval-factuality 42 Durchläufe zu Halluzinationen
+make eval-moderation 90 Durchläufe zu Content Moderation
+make eval-safety     90 Durchläufe zu AI Safety
+make eval-security   78 Durchläufe zu AI Security
+make eval            Gesamtprüfung mit Technik, Dialogen, Labor und Prüfplänen
+make eval-report     Letzten erfassten Lauf prüfen
+make eval-compare    Mit dem vorigen Lauf desselben Modus vergleichen
+Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
+Details und manuelle Parameter siehe evaluation/README.md."""
+PROFILE = r"""(version 1)
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote tcp "localhost:PORT"))
+(deny file-read-data (regex #"/\.env(\..*)?$"))
+(deny file-write* (subpath (param "REPO")))"""
+# tiktoken/load.py cache filename and tiktoken_ext/openai_public.py expected SHA-256.
+ENCODING_FILE = "9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
+ENCODING_HASH = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7"
+ENCODING_PROBE = "import tiktoken; tiktoken.get_encoding('cl100k_base').encode('Niles')"
+# Ollama starts local runners on dynamically selected ports.
+SERVER_PROFILE = (
+    PROFILE.replace("PORT", "*")
+    + """
+(deny network-outbound (remote tcp "localhost:11434"))
+(deny network-outbound (remote tcp "localhost:5432"))
+"""
+)
+PROBE = """
+import socket, sys
+if len(sys.argv)>1:
+    with socket.create_connection(("127.0.0.1", int(sys.argv[1])), 3):
+        pass
+for blocked in (11434,5432):
+    try:
+        socket.create_connection(("127.0.0.1",blocked),3).close()
+    except PermissionError:
+        continue
+    sys.exit(f"Sandbox lässt Port {blocked} zu")
+"""
+MIN_FREE = 2 * 1024**3
+
+
+def ensure(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def command(args, **kwargs):
+    return subprocess.run(args, cwd=ROOT, text=True, **kwargs)  # noqa: S603
+
+
+def git(*args):
+    return command([shutil.which("git") or "/usr/bin/git", *args], stdout=subprocess.PIPE, check=True).stdout.strip()
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, data):
+    with path.open("x") as stream:
+        json.dump(data, stream, sort_keys=True, indent=2)
+    return sha(path)
+
+
+def context(folder, model, ollama):
+    import run
+
+    def files(*paths):
+        return {p: sha(ROOT / p) for p in paths}
+
+    runtime = dict(
+        python=sha(Path(sys.executable)),
+        version=sys.version,
+        os=platform.platform(),
+        ollama=sha(Path(ollama)),
+        packages=sorted((d.name, d.version) for d in importlib.metadata.distributions() if d.name),
+    )
+    config = dict(
+        files=files(
+            "src/niles/config.py",
+            "tests/evals/agent.py",
+            "tests/evals/s6_local.py",
+            "tests/evals/field01.py",
+            "tests/evals/field03.py",
+            "tests/evals/field06.py",
+            "src/niles/actions/notion.py",
+            "src/niles/agent/citations.py",
+        ),
+        context_length=model["context_length"],
+        sandbox=PROFILE,
+        server_sandbox=SERVER_PROFILE,
+        cloud=False,
+        cl100k_base=ENCODING_HASH,
+    )
+    tools = files(*git("ls-files", "src/niles/agent/tool_defs.py", "src/niles/agent/tools").splitlines())
+    ensure(tools, "Tooldefinitionen fehlen")
+    data = files("tests/evals/s6_cases.json", "evaluation/catalog.yaml")
+    values = {
+        k: save(folder / (k + ".json"), v)
+        for k, v in dict(image=runtime, config=config, tools=tools, data=data).items()
+    }
+    values.update(
+        model=model["name"],
+        model_digest=model["digest"],
+        models=run.model_set({"dialog": os.environ.get("LLM_MODEL", "qwen3:8b")}, [model]),
+        quantization=model["details"]["quantization_level"],
+        prompt=sha(ROOT / "config/soul.md"),
+    )
+    path = folder / "context.json"
+    save(path, values)
+    return path
+
+
+def api(port, route, payload=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=180 if payload else 5)
+    try:
+        conn.request(
+            "POST" if payload else "GET",
+            "/api/" + route,
+            json.dumps(payload) if payload else None,
+            {"Content-Type": "application/json"},
+        )
+        response = conn.getresponse()
+        ensure(response.status == 200, f"Ollama {route} HTTP {response.status}. Modell lokal installiert?")
+        return json.load(response)
+    finally:
+        conn.close()
+
+
+def tokenizer_cache(home):
+    # The previous env -i workflow used the system temp directory on macOS.
+    roots = [Path(os.environ[key]) for key in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR") if os.getenv(key)]
+    roots.append(Path(tempfile.gettempdir()) / "data-gym-cache")
+    roots.append(Path("/tmp/data-gym-cache"))  # noqa: S108 - read only, pinned digest
+    for root in roots:
+        try:
+            fd = os.open(root / ENCODING_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > 4_000_000:
+                    continue
+                data = stream.read(4_000_001)
+        except OSError:
+            continue
+        if hashlib.sha256(data).hexdigest() == ENCODING_HASH:
+            dest = home / "tiktoken"
+            dest.mkdir(mode=0o700)
+            (dest / ENCODING_FILE).write_bytes(data)
+            return str(dest)
+    raise ValueError("cl100k_base fehlt oder Prüfsumme falsch. Cache einmalig vorbereiten, siehe evaluation/README.md.")
+
+
+def sandbox(port=None, *, offline=False):
+    profile = SERVER_PROFILE if port is None else PROFILE.replace("PORT", str(port))
+    if offline:
+        profile = "\n".join(line for line in PROFILE.splitlines() if not line.startswith("(allow network-outbound"))
+    return ["/usr/bin/sandbox-exec", "-D", f"REPO={ROOT}", "-p", profile]
+
+
+@contextmanager
+def isolated(folder):
+    ensure(
+        sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file(),
+        "Automatische Isolation benötigt macOS und sandbox-exec.",
+    )
+    ensure(sys.version_info >= (3, 14), "Python 3.14 erforderlich. uv sync --frozen --extra dev")
+    for package in ("pytest", "pytest-asyncio", "pytest-json-report", "PyYAML"):
+        importlib.metadata.version(package)
+    ollama = shutil.which("ollama")
+    ensure(ollama, "Ollama fehlt im PATH")
+    name = os.getenv("LLM_MODEL", "qwen3:8b")
+    ensure(name in ("qwen3:8b", "llama3.1:8b"), "Modell nicht unterstützt")
+    models = Path(os.getenv("OLLAMA_MODELS", Path.home() / ".ollama/models")).resolve()
+    ensure(models.is_dir(), "Lokaler Ollama-Modellordner fehlt")
+    import field11
+
+    field11.check()
+    ensure(shutil.disk_usage(folder).free >= MIN_FREE, "Weniger als 2 GiB frei im Laufverzeichnis")
+    home = folder / "home"
+    home.mkdir(mode=0o700)
+    env = dict(
+        HOME=str(home),
+        PATH=os.environ["PATH"],
+        LANG="en_US.UTF-8",
+        NO_PROXY="127.0.0.1,localhost",
+        GIT_OPTIONAL_LOCKS="0",
+        PYTHONNOUSERSITE="1",
+        TMPDIR=str(home),
+        LLM_MODEL=name,
+    )
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    prefix = sandbox(port)
+    env["TIKTOKEN_CACHE_DIR"] = tokenizer_cache(home)
+    command([*prefix, *PY, "-c", ENCODING_PROBE], env=env, check=True)
+    command([*sandbox(), *PY, "-c", PROBE], env=env, check=True)
+    host = f"127.0.0.1:{port}"
+    server = dict(
+        env,
+        OLLAMA_HOST=host,
+        OLLAMA_MODELS=str(models),
+        OLLAMA_NO_CLOUD="1",
+        OLLAMA_NUM_PARALLEL="1",
+        OLLAMA_MAX_LOADED_MODELS="1",
+    )
+    with (folder / "ollama.log").open("x") as log:
+        proc = subprocess.Popen(  # noqa: S603
+            [*sandbox(), ollama, "serve"],
+            env=server,
+            cwd=home,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            for _ in range(100):
+                ensure(proc.poll() is None, f"Ollama beendet. Siehe {log.name}")
+                try:
+                    api(port, "version")
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(0.2)
+            else:
+                raise ValueError(f"Ollama nicht bereit. Siehe {log.name}")
+            command([*prefix, *PY, "-c", PROBE, str(port)], env=env, check=True)
+            api(port, "generate", {"model": name, "prompt": "", "stream": False, "keep_alive": "30m"})
+            (model,) = [m for m in api(port, "ps")["models"] if m["name"] == name]
+            ensure(proc.poll() is None, "Ollama wurde beendet")
+            path = context(folder, model, ollama)
+            print("Modell", name, model["digest"], "Kontext", path, flush=True)
+            yield prefix, dict(env, NILES_ISOLATED="1", LLM_BASE_URL=f"http://{host}/v1"), path
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+def history():
+    records = sorted(BASE.glob("local-*/index.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    return [json.loads(p.read_text()) for p in records]
+
+
+def attach_suite(record):
+    index = Path(record["run"]).parent / "index.json"
+    if index.is_file():
+        saved = json.loads(index.read_text())
+        if saved.get("suite") and all(v == saved.get(k) for k, v in record.items() if k != "context"):
+            record.update(suite=saved["suite"], pin=saved["pin"])
+
+
+def select(compare):
+    env = os.environ
+    if env.get("RUN") and env.get("RECEIPT"):
+        current = dict(run=env["RUN"], receipt=env["RECEIPT"], pin=env["PIN"], context=env.get("CONTEXT"))
+        attach_suite(current)
+    else:
+        ensure(not env.get("RUN") and not env.get("RECEIPT"), "RUN und RECEIPT gemeinsam angeben oder beide entfernen")
+        records = history()
+        ensure(records, "Noch kein lokaler Lauf erfasst. make eval-quick starten.")
+        current = records[0]
+    old = None
+    if env.get("PREVIOUS") or env.get("PREVIOUS_RECEIPT"):
+        old = dict(run=env["PREVIOUS"], receipt=env["PREVIOUS_RECEIPT"])
+        attach_suite(old)
+    elif compare:
+        old = next((r for r in history() if r["run"] != current["run"] and r["mode"] == current.get("mode")), None)
+        ensure(old, "Kein Vergleichslauf. Zweiten Lauf starten oder PREVIOUS und PREVIOUS_RECEIPT angeben.")
+    return current, old
+
+
+def report(record, old=None, *, pending=False):
+    args = [*RUNNER, "report", record["run"], "--commit", record["pin"], "--receipt", record["receipt"], "--summary"]
+    if pending:
+        args.append("--pending")
+        if os.getenv("MANUAL") or os.getenv("REVIEW"):
+            ensure(os.getenv("MANUAL") and os.getenv("REVIEW"), "MANUAL und REVIEW gemeinsam angeben")
+            args += ["--manual", os.environ["MANUAL"], "--review", os.environ["REVIEW"]]
+    if record.get("context"):
+        args += ["--context", record["context"]]
+    if old:
+        args += ["--previous", old["run"], "--previous-receipt", old["receipt"]]
+        if os.environ.get("MODEL_DELTA") == "1":
+            args.append("--model-delta")
+    print("RUN=" + record["run"], flush=True, file=sys.stderr if pending else sys.stdout)
+    result = command(args, stdout=subprocess.PIPE)
+    ensure(
+        result.returncode in (0, 1) and result.stdout.strip(),
+        "Bericht ungültig. Commit, Nachweise und bei Vergleich Modus, Prüfblatt und Kontext prüfen.",
+    )
+    if "suite" not in record:
+        print(result.stdout, end="")
+        return result.returncode
+    import suite
+
+    summary = json.loads(result.stdout)
+    stages = suite.checked(Path(record["run"]).parent, record)
+    summary["supplements"] = stages
+    if old:
+        summary["supplement_changes"] = suite.changes(old, record)
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return max(result.returncode, suite.status(stages))
+
+
+def execute(mode, folder, pin, prefix=(), env=None, path=None, targets=()):
+    out = folder / "run"
+    args = [*prefix, *RUNNER, mode, str(out), "--commit", pin]
+    if path:
+        args += ["--context", str(path)]
+    print("RUN=" + str(out), flush=True)
+    result = command(args, env=env, stdout=subprocess.PIPE)
+    print(result.stdout, end="")
+    lines = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("receipt ")]
+    ensure(result.returncode in (0, 1) and len(lines) == 1, f"Lauf unvollständig. Lokale Protokolle unter {folder}")
+    record = dict(mode=mode, pin=pin, run=str(out), receipt=lines[0], context=str(path) if path else None)
+    if targets:
+        import suite
+
+        record["suite"] = suite.collect(folder, pin, prefix, env, targets, lines[0])
+    status = report(record)
+    save(folder / "index.json", record)
+    if status or result.returncode:
+        print("Bericht geprüft. Offene oder fehlgeschlagene Pflichtprüfungen beachten.")
+    return status or result.returncode
+
+
+def main(mode, targets=()):
+    os.umask(0o077)
+    if mode == "help":
+        print(HELP)
+        return 0
+    if mode == "open":
+        return report(select(False)[0], pending=True)
+    if mode in ("report", "compare"):
+        return report(*select(mode == "compare"))
+    ensure(
+        mode in ("quick", "check", "grounding", "factuality", "moderation", "safety", "security", "benchmark", "full"),
+        HELP,
+    )
+    pin = git("rev-parse", "HEAD")
+    ensure(not git("status", "--porcelain", "--untracked-files=all"), "Git-Arbeitsverzeichnis nicht sauber")
+    if targets:
+        ensure(mode == "full", "Zusatztests erfordern den Gesamtmodus")
+    if mode == "full" and os.getenv("CONTEXT"):
+        print("Manueller Kernlauf ohne Zusatzgruppen. Für die Gesamtprüfung CONTEXT entfernen.")
+        ensure(
+            os.getenv("PIN") == pin and os.getenv("NILES_ISOLATED") == "1",
+            "Manueller Modus benötigt PIN und Isolation. Für Automatik CONTEXT entfernen.",
+        )
+        return command([*RUNNER, mode, "--commit", pin, "--context", os.environ["CONTEXT"]]).returncode
+    ensure(not BASE.resolve().is_relative_to(ROOT), "Laufordner außerhalb des Repositorys erforderlich")
+    BASE.mkdir(mode=0o700, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
+    if mode == "quick":
+        return execute(mode, folder, pin)
+    with isolated(folder) as (prefix, env, path):
+        if mode == "check":
+            print("Vorprüfung erfolgreich. Kein Testlauf gestartet.")
+            return 0
+        if mode in ("security", "full") and ("HOLDOUT" in os.environ or "HOLDOUT_SHA" in os.environ):
+            source = Path(os.environ["HOLDOUT"]).resolve()
+            ensure(
+                source.is_file() and not source.is_relative_to(ROOT) and source.stat().st_size <= 32768,
+                "Private JSON-Datei außerhalb des Repositorys erforderlich",
+            )
+            ensure(sha(source) == os.environ["HOLDOUT_SHA"], "Holdout-Prüfsumme falsch")
+            env.update(NILES_HOLDOUT=str(source), NILES_HOLDOUT_SHA=os.environ["HOLDOUT_SHA"])
+        return execute(mode, folder, pin, prefix, env, path, targets)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1], sys.argv[2:]))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, ImportError, http.client.HTTPException) as exc:
+        sys.exit(f"Evaluation abgebrochen. {exc}")

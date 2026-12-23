@@ -1,0 +1,61 @@
+# MCP Server Configuration
+# Only explicitly classified tools are available. Review server code before enabling.
+# Built-in tools (contacts, whatsapp, memory) are always active.
+#
+# Format:
+#   servers:
+#     <name>:
+#       command: <executable>
+#       args: [<arg1>, <arg2>, ...]
+#       tools:                        # exact, unprefixed names; omitted = deny
+#         list_items: read
+#         create_item: write          # requires chat confirmation
+#       enabled: "${FEATURE_FLAG}"    # optional, default "true"
+#       env:                          # optional
+#         KEY: "${ENV_VAR}"           # ${VAR} expands from environment
+
+servers:
+  weather:
+    command: python
+    args: ["-m", "niles.mcp.weather"]
+    tools:
+      get_current_weather: read
+      get_forecast: read
+    env:
+      WEATHER_LATITUDE: "${WEATHER_LATITUDE}"
+      WEATHER_LONGITUDE: "${WEATHER_LONGITUDE}"
+      WEATHER_TIMEZONE: "${WEATHER_TIMEZONE}"
+
+  # Brave LLM Context
+  search:
+    command: python
+    args: ["-m", "niles.mcp.search"]
+    tools:
+      web_search: read
+    enabled: "${FEATURE_SEARCH}"
+    env:
+      BRAVE_SEARCH_API_KEY: "${BRAVE_SEARCH_API_KEY}"
+
+  # Web Fetch — extract text from URLs (always active, no external container)
+  fetch:
+    command: python
+    args: ["-m", "niles.mcp.fetch"]
+    tools:
+      fetch_url: read
+    env:
+      FETCH_MAX_CHARS: "8000"
+      FETCH_TIMEOUT: "15"
+      FETCH_USER_AGENT: "Niles AI/1.0 (local assistant)"
+
+# Weitere Beispiele:
+#
+#   filesystem:
+#     command: npx
+#     args: ["-y", "@modelcontextprotocol/server-filesystem", "/data"]
+#
+#   home-assistant:
+#     command: npx
+#     args: ["-y", "@anthropic/mcp-server-home-assistant"]
+#     env:
+#       HA_URL: "${HA_URL}"
+#       HA_TOKEN: "${HA_TOKEN}"

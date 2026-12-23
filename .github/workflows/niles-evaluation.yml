@@ -1,0 +1,42 @@
+name: Synthetic evaluation checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install pinned dependencies
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r evaluation/ci-requirements.txt
+      - name: Check synthetic reports only
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -eu
+          folder=$(mktemp -d)
+          trap 'rm -rf "$folder"' EXIT
+          python="$RUNNER_TEMP/venv/bin/python"
+          "$python" -B evaluation/selftest.py evaluation/catalog.yaml
+          "$python" -B evaluation/verify.py
+          "$python" -B evaluation/test_local.py
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then BASE=""; fi
+          "$python" -B evaluation/run.py ci "$folder/results" --commit "$GITHUB_SHA" --base "$BASE"
+  field01:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: "3.14"
+      - run: uv sync --frozen --extra dev
+      - run: .venv/bin/python -m pytest -q tests/test_eval_parameters.py

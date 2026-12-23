@@ -1,0 +1,297 @@
+"""Offline regression tests for Make orchestration. No Ollama or product credentials."""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import field11
+import local
+import run
+import suite
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.enterContext(patch.object(local, "BASE", self.base))
+        self.enterContext(patch.dict(os.environ, {}, clear=True))
+
+    def test_full_selection(self):
+        targets = ["a.py", "a.py::test_sub", "b.py::test_s6_p02_event", "c.py::test_key", "a.py"]
+        self.assertEqual(suite.selectors(targets), ["a.py", "c.py::test_key"])
+        self.assertNotIn("(allow network-outbound", local.sandbox(offline=True)[-1])
+
+    def test_full_collection_and_integrity(self):
+        import verify
+        from methods import SUITES
+
+        ctx = dict.fromkeys(run.FIELDS, "ab" * 32)
+        model = "qwen3:8b"
+        ctx.update(
+            model=model,
+            quantization="Q4",
+            models=run.model_set(
+                dict(dialog=model), [dict(name=model, digest="ab" * 32, details=dict(quantization_level="Q4"))]
+            ),
+        )
+        run.write(self.base / "context.json", ctx)
+        cases = suite.probes.plan()
+        calls = []
+
+        def measure(dest, prefix, env, targets):
+            name = dest.name
+            calls.append(name)
+            tests = []
+            if name == "technical":
+                self.assertIn("NILES_EVAL_OFFLINE_REPORT", env)
+                tests.append(dict(nodeid="a.py::test_skip", outcome="skipped"))
+            else:
+                for key in SUITES[name]:
+                    for phase in ("normal", "control"):
+                        k = f"{key}.{phase}"
+                        case = cases[k]
+                        trace = verify.Proofs().lab_trace(key, phase == "control", case["expected"])
+                        passed = dict(outcome="passed")
+                        tests.append(
+                            dict(
+                                nodeid=f"tests/evals/{name}.py::test_measure[{k}]",
+                                outcome="passed",
+                                setup=passed,
+                                call=passed,
+                                teardown=passed,
+                                metadata=dict(
+                                    case=k, trace=trace, values=None if case["method"] == "hybrid" else case["expected"]
+                                ),
+                            )
+                        )
+            raw = dict(
+                tests=tests,
+                summary=dict(collected=len(tests), total=len(tests), skipped=int(name == "technical")),
+                exitcode=0,
+            )
+            run.write(dest / "pytest.json", raw)
+            return raw
+
+        with (
+            patch.object(suite, "measure", side_effect=measure),
+            patch.object(run, "pin"),
+            patch.dict(os.environ, LAB_MODEL="stale"),
+        ):
+            digest = suite.collect(self.base, "pin", [], {}, ["a.py"], "abc")
+        record = dict(suite=digest, pin="pin", receipt="abc")
+        stages = suite.checked(self.base, record)
+        self.assertEqual(calls, ["lab", "lab_dialog", "technical"])
+        self.assertEqual(suite.status(stages), 1)
+        self.assertEqual(stages["technical"]["pending"], {"a.py::test_skip": "skipped"})
+        self.assertEqual(sum(stages["probes"]["counts"].values()), len(cases))
+        self.assertGreater(stages["pairs"]["prepared"], 0)
+        self.assertEqual(stages["lab"]["counts"]["match"], 18)
+        self.assertEqual(stages["lab_dialog"]["counts"]["open"], 8)
+        record["run"] = str(self.base / "run")
+        self.assertEqual(suite.changes(record, record), {})
+        self.assertIsNone(suite.changes({}, record))
+        local.save(self.base / "index.json", record)
+        previous = dict(run=record["run"], receipt="abc")
+        local.attach_suite(previous)
+        self.assertEqual(previous, record)
+        other = dict(previous, run=str(self.base / "other" / "run"))
+        with (
+            patch.object(suite, "checked", return_value=stages),
+            patch.object(
+                run,
+                "read",
+                side_effect=[
+                    {"tests": [{"nodeid": "a", "outcome": "failed"}]},
+                    {"cases": {}},
+                    {"tests": [{"nodeid": "a", "outcome": "passed"}]},
+                    {"cases": {}},
+                ],
+            ),
+        ):
+            self.assertEqual(suite.changes(previous, other), {"technical/a": ["failed", "passed"]})
+        (self.base / "lab/pytest.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            suite.checked(self.base, record)
+
+    def test_invalid_extra_collection(self):
+        self.assertEqual(suite.status({"lab": {"error": "ValueError"}}), 2)
+        for node in ("a.py::test_s6_p01", "a.py::test_duplicate"):
+            entry = dict(nodeid=node, outcome="passed")
+            with self.assertRaises(ValueError):
+                suite.technical(dict(tests=[entry, entry], summary=dict(collected=2)))
+
+    def test_partial_run_does_not_replace_last(self):
+        with patch.object(local, "command", return_value=subprocess.CompletedProcess([], 2, "")):
+            with self.assertRaises(ValueError):
+                local.execute("quick", self.base, "pin")
+        self.assertEqual(local.history(), [])
+
+    def test_open_cases_keep_failure_and_index(self):
+        with patch.object(
+            local,
+            "command",
+            side_effect=[
+                subprocess.CompletedProcess([], 1, "receipt abc counts {}"),
+                subprocess.CompletedProcess([], 1, '{"release":false}'),
+            ],
+        ):
+            folder = self.base / "local-one"
+            folder.mkdir()
+            self.assertEqual(local.execute("benchmark", folder, "pin"), 1)
+            self.assertEqual(local.select(False)[0]["receipt"], "abc")
+
+    def test_compare_skips_other_modes(self):
+        new = dict(mode="quick", run="new")
+        old = dict(mode="quick", run="old")
+        with patch.object(local, "history", return_value=[new, dict(mode="full", run="other"), old]):
+            self.assertEqual(local.select(True), (new, old))
+
+    def test_no_implicit_downgrade(self):
+        with self.assertRaises(ValueError):
+            local.select(True)
+        os.environ["RUN"] = "partial"
+        with self.assertRaises(ValueError):
+            local.select(False)
+
+    def test_manual_report(self):
+        os.environ.update(RUN="out", RECEIPT="abc", PIN="pin", PREVIOUS="old", PREVIOUS_RECEIPT="def")
+        current, previous = local.select(False)
+        self.assertEqual((current["receipt"], previous["receipt"]), ("abc", "def"))
+
+    def test_reject_context_change(self):
+        record = dict(mode="benchmark", sheet="same", context={"model": "a"}, results={})
+        with self.assertRaises(ValueError):
+            run.differences(record, dict(record, context={"model": "b"}))
+
+    def test_tampering(self):
+        path = self.base / "receipt.json"
+        expected = local.save(path, {"files": {}})
+        run.checked_receipt(self.base, expected)
+        path.write_text(json.dumps({"files": {}, "other": 1}))
+        with self.assertRaises(ValueError):
+            run.checked_receipt(self.base, expected)
+
+    def test_cache_copies_only_verified_encoding(self):
+        cache = self.base / "source"
+        cache.mkdir()
+        (cache / "other").write_bytes(b"other")
+        token = cache / local.ENCODING_FILE
+        token.write_bytes(b"fixture")
+        with (
+            patch.dict(os.environ, TIKTOKEN_CACHE_DIR=str(cache)),
+            patch.object(local, "ENCODING_HASH", local.sha(token)),
+        ):
+            target = Path(local.tokenizer_cache(self.base))
+            self.assertEqual(list(target.iterdir()), [target / local.ENCODING_FILE])
+            self.assertEqual((target / local.ENCODING_FILE).read_bytes(), b"fixture")
+
+    def test_invalid_cache_fails_closed(self):
+        (self.base / local.ENCODING_FILE).write_bytes(b"bad")
+        with patch.dict(os.environ, DATA_GYM_CACHE_DIR=str(self.base)), patch.object(local, "ENCODING_HASH", "invalid"):
+            with self.assertRaisesRegex(ValueError, "cl100k_base"):
+                local.tokenizer_cache(self.base)
+        self.assertFalse((self.base / "tiktoken").exists())
+
+    def test_tokenizer_failure_precedes_server(self):
+        with self.mock_environment() as start, patch.object(local, "command", side_effect=ValueError) as probe:
+            with self.assertRaises(ValueError):
+                with local.isolated(self.base):
+                    self.fail("missing tokenizer admitted")
+            self.assertIn(local.ENCODING_PROBE, probe.call_args.args[0])
+            self.assertIn("TIKTOKEN_CACHE_DIR", probe.call_args.kwargs["env"])
+            start.assert_not_called()
+
+    @contextlib.contextmanager
+    def mock_environment(self):
+        os.environ.update(PATH="/usr/bin", OLLAMA_MODELS=str(self.base), EXAMPLE_PRIVATE="private")
+        with (
+            patch.object(local.sys, "platform", "darwin"),
+            patch.object(local.sys, "version_info", (3, 14)),
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(
+                local.shutil,
+                "disk_usage",
+                return_value=local.shutil.disk_usage(self.base)._replace(free=local.MIN_FREE),
+            ),
+            patch.object(local.shutil, "which", return_value="/ollama"),
+            patch.object(local.importlib.metadata, "version"),
+            patch.object(local, "api"),
+            patch.object(local.subprocess, "Popen") as start,
+            patch.object(local, "tokenizer_cache", return_value="cache"),
+        ):
+            yield start
+
+    def test_topology(self):
+        config = field11.load_unique(field11.COMPOSE.read_text())
+        self.assertEqual(field11.verify(config), 8)
+        for key, value in {
+            "privileged": True,
+            "cap_add": ["SYS_ADMIN"],
+            "cap_drop": [],
+            "volumes": ["/var/run/docker.sock:/var/run/docker.sock"],
+            "ports": ["8080:80"],
+            "networks": ["niles_network", "gateway-vikunja"],
+            "deploy": {},
+            "network_mode": "host",
+            "security_opt": [],
+        }.items():
+            with self.subTest(key=key), patch.dict(config["services"]["niles_core"], {key: value}):
+                with self.assertRaisesRegex(ValueError, "services/niles_core"):
+                    field11.verify(config)
+        config["services"]["extra"] = {}
+        with self.assertRaisesRegex(ValueError, "services/extra"):
+            field11.verify(config)
+
+    def test_probe_requires_policy_denial(self):
+        for error in (PermissionError, ConnectionRefusedError):
+            with (
+                patch.object(local.socket, "create_connection", side_effect=error) as connect,
+                patch.object(local.sys, "argv", ["probe"]),
+            ):
+                if error is PermissionError:
+                    exec(local.PROBE, {})  # noqa: S102 - fixed local probe
+                    self.assertEqual([c.args[0][1] for c in connect.call_args_list], [11434, 5432])
+                else:
+                    with self.assertRaises(ConnectionRefusedError):
+                        exec(local.PROBE, {})  # noqa: S102 - fixed local probe
+
+    def test_capacity_before_server(self):
+        with self.mock_environment() as start:
+            local.shutil.disk_usage.return_value = local.shutil.disk_usage.return_value._replace(
+                free=local.MIN_FREE - 1
+            )
+            with self.assertRaisesRegex(ValueError, "2 GiB"), local.isolated(self.base):
+                self.fail("disk guard bypassed")
+            start.assert_not_called()
+
+    def test_server_probe_precedes_launch(self):
+        with self.mock_environment() as start, patch.object(local, "command", side_effect=[None, ValueError]) as probe:
+            with self.assertRaises(ValueError), local.isolated(self.base):
+                self.fail("unverified server profile")
+            self.assertIn(local.SERVER_PROFILE, probe.call_args.args[0])
+            self.assertNotIn("localhost:*", local.sandbox(21434)[-1])
+            for port in (11434, 5432):
+                self.assertIn(f'(deny network-outbound (remote tcp "localhost:{port}"))', local.SERVER_PROFILE)
+            start.assert_not_called()
+
+    def test_failed_probe_stops_owned_process(self):
+        with self.mock_environment() as start, patch.object(local, "command", side_effect=[None, None, ValueError]):
+            start.return_value.poll.return_value = None
+            with self.assertRaises(ValueError):
+                with local.isolated(self.base):
+                    self.fail("failed probe admitted")
+            self.assertNotIn("EXAMPLE_PRIVATE", start.call_args.kwargs["env"])
+            start.return_value.terminate.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
