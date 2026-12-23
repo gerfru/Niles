@@ -752,7 +752,7 @@ class TestTextToolCallStreamIntegration:
         assert second["max_tokens"] == 512
         assert [m["role"] for m in second["messages"]] == ["system", "user"]
         assert event["content"] in second["messages"][1]["content"]
-        assert "https://graz.at" in second["messages"][1]["content"].splitlines()
+        assert any(line == "https://graz.at" for line in second["messages"][1]["content"].splitlines())
         assert "system prompt" not in second["messages"][0]["content"]
         assert "follow_up" not in mcp_mock.get_openai_tools.return_value[0]["function"]["parameters"]["properties"]
 

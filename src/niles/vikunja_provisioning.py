@@ -7,11 +7,11 @@ creates a persistent API token, and stores it in vikunja_credentials.
 
 import asyncio
 import base64
-import hmac
 import logging
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from cryptography.hazmat.primitives import hashes, hmac
 
 from .vikunja_store import VikunjaCredentialStore
 
@@ -95,9 +95,9 @@ class VikunjaProvisioner:
 
         Existing accounts require the same keyed HMAC-SHA256 output until sync.
         """
-        msg = f"vikunja:{user_id}:{email}".encode()
-        digest = hmac.digest(self._secret, msg, "sha256")
-        return base64.urlsafe_b64encode(digest).decode()[:24]
+        mac = hmac.HMAC(self._secret, hashes.SHA256())
+        mac.update(f"vikunja:{user_id}:{email}".encode())
+        return base64.urlsafe_b64encode(mac.finalize()).decode()[:24]
 
     @staticmethod
     def _derive_username(user_id: int, email: str) -> str:

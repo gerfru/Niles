@@ -480,7 +480,7 @@ tests/test_context_budget.py:
     TestWebBudget.test_recent_history_only_kept_for_continuation: [100, [107, 108], "?P26.C01"]
     TestWebBudget.test_unclear_or_follow_up_preserves_tools_and_limits_serialized_results: [78, [83, 84, 85, 86, 87, 88, 89], "P26.C01"]
 tests/test_core.py:
-  sha256: 415df57c0d86330175936fa6ccbde42864c76157901c41db9fe695230d3de774
+  sha256: 273853638edbfc8620a60a018eecc09c092aacbd0de8f93242d0a8fd7b661c52
   tests:
     TestFindEventGuard.test_calendar_filter_dropped_when_query_empty: [831, [840, 847], "?P01.C02"]
     TestFindEventGuard.test_calendar_filter_preserved_when_query_present: [849, [857, 864], "?P01.C02"]
