@@ -855,6 +855,11 @@ PRs trigger CI without a manual workflow approval. Before enabling the workflow:
    on the release PR. Missing app configuration fails the workflow rather than
    falling back to `GITHUB_TOKEN`. All branch protections still apply.
 
+Release Please updates `pyproject.toml` via its Python strategy and the
+`niles-core` entry in `uv.lock` via its TOML updater. The updater wraps TOML
+scalars, so the package filter uses `@.name.value`. Check that both versions
+match before merging a release PR. CI runs `uv lock --check` before mypy.
+
 ### Version Pinning & Rollback
 
 `./scripts/start.sh` reads the released version from `.github/.release-please-manifest.json` and tags the
