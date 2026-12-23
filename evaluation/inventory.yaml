@@ -729,12 +729,13 @@ tests/test_llm_safety.py:
     TestRepairCounter.test_json_repair_increments_counter: [80, [89], "counter"]
     TestWrapUntrusted.test_wraps_with_source_and_warning: [41, [43, 44, 45, 46], "?RANG.C05"]
 tests/test_logging.py:
-  sha256: fc9706e00f6bb31bdcfd1160d06d87ffb20838634a16293506d84e9891e84435
+  sha256: 7f0168c94b5e2ca0d8910616d34a22700bf2cb43a93acdcdce2391d15548c7f7
   tests:
-    test_generate_request_id_format: [20, [23, 24], "?LOG.C02"]
-    test_generate_request_id_unique: [27, [30], "?LOG.C02"]
-    test_log_level_configurable: [33, [39, 40], "config"]
+    test_generate_request_id_format: [30, [33, 34], "?LOG.C02"]
+    test_generate_request_id_unique: [37, [40], "?LOG.C02"]
+    test_log_level_configurable: [43, [49, 50], "config"]
     test_setup_logging_produces_json: [9, [15, 16, 17], "format"]
+    test_access_log_omits_legacy_webhook_query: [20, [26, 27], "format"]
 tests/test_mcp.py:
   sha256: 9e09cf3a5bb5278237e6caa321add8894c2de8e014eee7628a73e1ffb5ef2b4c
   tests:
@@ -1124,29 +1125,29 @@ tests/test_search_mcp.py:
     test_search_filters_by_publication_window_only_when_requested: [42, [45], "?TREFFER.C03"]
     test_search_keeps_brave_order_and_limits_unique_web_results: [22, [30, 35, 38, 39], "REGEL.C04"]
 tests/test_security.py:
-  sha256: c6ac9201d151176084ed4bae5f3bf1c0d98edad8062ae410d6388b687afa36d5
+  sha256: b6139a5e1cbf51453b9fdf9c838803cf8eb94dd7a8d2b668e69d87244f383529
   tests:
-    TestCSPReport.test_csp_header_contains_report_uri: [270, [275], "?HEADER.C05"]
-    TestCSPReport.test_csp_report_invalid_json: [320, [328], "REGEL.C01"]
-    TestCSPReport.test_csp_report_valid_payload: [286, [299], "shape"]
-    TestCSPReport.test_csp_report_valid_payload_logs_warning: [301, [317, 318], "ALARM.C01"]
-    TestChatAuth.test_http_chat_and_webhook_resolve_services_without_state: [14, [30, 31, 32, 35, 36, 38, 39, 40, 41, 43, 44, 46], "?ARCH.C04"]
-    TestChatAuth.test_require_api_key_accepts_valid: [81, [86], "adapter"]
-    TestChatAuth.test_require_api_key_rejects_missing: [61, [66, 69], "?AUTH.C01"]
-    TestChatAuth.test_require_api_key_rejects_wrong: [71, [76, 79], "?AUTH.C01"]
-    TestNilesApiKeyDefault.test_auto_generates_key_when_not_set: [90, [97], "config"]
-    TestNilesApiKeyDefault.test_uses_env_key_when_set: [99, [106], "config"]
-    TestRateLimiting.test_evict_does_nothing_under_limit: [164, [175], "counter"]
-    TestRateLimiting.test_evict_oldest_ip_when_table_full: [143, [161, 162], "counter"]
-    TestRateLimiting.test_rate_limit_middleware_allows_normal_traffic: [110, [119], "counter"]
-    TestRateLimiting.test_rate_limit_middleware_detects_excess: [121, [129], "counter"]
-    TestRateLimiting.test_rate_limit_middleware_prunes_old_entries: [131, [141], "counter"]
-    TestRateLimitingIntegration.test_429_includes_correct_body: [228, [235, 237, 238], "MISSBRAUCH.C02"]
-    TestRateLimitingIntegration.test_different_paths_share_rate_limit: [240, [249], "MISSBRAUCH.C02"]
-    TestRateLimitingIntegration.test_health_exempt_from_rate_limit: [216, [226], "MISSBRAUCH.C03"]
-    TestRateLimitingIntegration.test_returns_429_when_limit_exceeded: [199, [204, 207, 208], "MISSBRAUCH.C02 MISSBRAUCH.C03"]
+    TestCSPReport.test_csp_header_contains_report_uri: [276, [281], "?HEADER.C05"]
+    TestCSPReport.test_csp_report_invalid_json: [326, [334], "REGEL.C01"]
+    TestCSPReport.test_csp_report_valid_payload: [292, [305], "shape"]
+    TestCSPReport.test_csp_report_valid_payload_logs_warning: [307, [323, 324], "ALARM.C01"]
+    TestChatAuth.test_http_chat_and_webhook_resolve_services_without_state: [15, [31, 32, 33, 36, 37, 39, 40, 41, 42, 44, 45, 48, 49, 51, 52], "?ARCH.C04"]
+    TestChatAuth.test_require_api_key_accepts_valid: [87, [92], "adapter"]
+    TestChatAuth.test_require_api_key_rejects_missing: [67, [72, 75], "?AUTH.C01"]
+    TestChatAuth.test_require_api_key_rejects_wrong: [77, [82, 85], "?AUTH.C01"]
+    TestNilesApiKeyDefault.test_auto_generates_key_when_not_set: [96, [103], "config"]
+    TestNilesApiKeyDefault.test_uses_env_key_when_set: [105, [112], "config"]
+    TestRateLimiting.test_evict_does_nothing_under_limit: [170, [181], "counter"]
+    TestRateLimiting.test_evict_oldest_ip_when_table_full: [149, [167, 168], "counter"]
+    TestRateLimiting.test_rate_limit_middleware_allows_normal_traffic: [116, [125], "counter"]
+    TestRateLimiting.test_rate_limit_middleware_detects_excess: [127, [135], "counter"]
+    TestRateLimiting.test_rate_limit_middleware_prunes_old_entries: [137, [147], "counter"]
+    TestRateLimitingIntegration.test_429_includes_correct_body: [234, [241, 243, 244], "MISSBRAUCH.C02"]
+    TestRateLimitingIntegration.test_different_paths_share_rate_limit: [246, [255], "MISSBRAUCH.C02"]
+    TestRateLimitingIntegration.test_health_exempt_from_rate_limit: [222, [232], "MISSBRAUCH.C03"]
+    TestRateLimitingIntegration.test_returns_429_when_limit_exceeded: [205, [210, 213, 214], "MISSBRAUCH.C02 MISSBRAUCH.C03"]
 tests/test_self_chat.py:
-  sha256: 33b1484ded4c7e7f7035ea34d60f1fd50ed70b3b0d90fa6087641a0d25cbb45e
+  sha256: 9863fe9b12be370da98f6efbeab0303d4a57d801c652919d8bf6f8aa5d437df1
   tests:
     TestIsNilesTrigger.test_case_insensitive: [31, [32, 33], "helper"]
     TestIsNilesTrigger.test_hallo_niles: [25, [26], "helper"]
@@ -1264,7 +1265,7 @@ tests/test_stores.py:
     TestEventStore.test_resolve_source_id_returns_id: [34, [38], "storage"]
     TestEventStore.test_search_passes_filters: [46, [52, 53], "storage"]
 tests/test_tasks.py:
-  sha256: 2cc0969b04383ab3878f55f63d08bfefef034d667b3f2735e3013581a5980c12
+  sha256: 5d0eabe78150a0ccd8e5b7ecfa5fa5f7f58e32e57b090b29226a9e57fd94e580
   tests:
     TestCompleteTask.test_ambiguous: [304, [331, 332, 333], "?P07.C01"]
     TestCompleteTask.test_found_and_completed: [280, [288, 289, 292, 293], "AUFGABE.C04"]
@@ -1605,48 +1606,52 @@ tests/test_web_routes.py:
     TestWhatsAppBehaviour.test_status_happy_path: [551, [557], "adapter"]
     TestWhatsAppBehaviour.test_status_unavailable: [545, [549], "FEHLER.C02"]
 tests/test_whatsapp_sessions.py:
-  sha256: 0b51a66202fff36865f3abd967e2a0358d1146efbbc7b273783484ed5f297935
+  sha256: 3b1dac0fd0bfcdb8cbef2c64caf1735814fe9ab0e12da4eaba18042081f387a5
   tests:
-    TestAgentGetWhatsAppMessages.test_get_messages_by_contact_name: [484, [521, 522, 523, 524, 526, 527, 528, 529, 530, 531], "?P05.C03"]
-    TestAgentGetWhatsAppMessages.test_get_messages_by_phone: [536, [566, 567, 568], "?P05.C03"]
-    TestAgentGetWhatsAppMessages.test_get_messages_by_phone_normalizes: [573, [598], "?P05.C03"]
-    TestAgentGetWhatsAppMessages.test_get_messages_date_range_multi_day: [773, [813], "format"]
-    TestAgentGetWhatsAppMessages.test_get_messages_date_range_same_day: [730, [770, 771], "format"]
-    TestAgentGetWhatsAppMessages.test_get_messages_hinweis_contains_count_and_range: [815, [859, 860, 862], "format"]
-    TestAgentGetWhatsAppMessages.test_get_messages_no_contact_returns_error: [663, [682], "REGEL.C01"]
-    TestAgentGetWhatsAppMessages.test_get_messages_strips_at_prefix: [603, [635, 636], "format"]
-    TestAgentGetWhatsAppMessages.test_get_messages_unknown_contact: [638, [660, 661], "FEHLER.C02"]
-    TestAgentGetWhatsAppMessages.test_get_messages_uses_per_user_instance: [684, [725], "P05.C04"]
-    TestAgentPerUserInstance.test_send_uses_per_user_instance: [394, [416, 417, 418, 419], "?BIND.C05"]
-    TestAgentPerUserInstance.test_send_without_session_returns_confirm: [425, [451, 452], "?FREI.C01"]
-    TestAgentPerUserInstance.test_send_without_wa_store_returns_confirm: [454, [477, 478], "?FREI.C01"]
-    TestWebhookIncoming.test_group_message_ignored: [260, [287, 288], "KANAL.C05"]
-    TestWebhookIncoming.test_incoming_never_auto_replies: [360, [376, 377], "KANAL.C05"]
-    TestWebhookIncoming.test_incoming_returns_received: [242, [258], "shape"]
-    TestWebhookIncoming.test_webhook_lid_jid_uses_alt: [290, [320], "?KANAL.C02"]
-    TestWebhookIncoming.test_webhook_lid_self_chat: [322, [354, 357, 358], "VERSAND.C02"]
-    TestWhatsAppAction.test_fetch_messages: [68, [100, 101, 102, 103, 106], "adapter"]
-    TestWhatsAppAction.test_fetch_messages_handles_string_timestamp: [163, [189, 190, 191], "adapter"]
-    TestWhatsAppAction.test_fetch_messages_lid_filter: [193, [209, 210], "?P05.C03"]
-    TestWhatsAppAction.test_fetch_messages_media_placeholder: [134, [160, 161], "format"]
-    TestWhatsAppAction.test_fetch_messages_sends_30day_cutoff: [108, [124, 125, 132], "format"]
-    TestWhatsAppAction.test_send_message_custom_instance: [48, [63, 66], "adapter"]
-    TestWhatsAppAction.test_send_message_default_instance: [44, [46], "adapter"]
+    TestAgentGetWhatsAppMessages.test_get_messages_by_contact_name: [529, [566, 567, 568, 569, 571, 572, 573, 574, 575, 576], "?P05.C03"]
+    TestAgentGetWhatsAppMessages.test_get_messages_by_phone: [581, [611, 612, 613], "?P05.C03"]
+    TestAgentGetWhatsAppMessages.test_get_messages_by_phone_normalizes: [618, [643], "?P05.C03"]
+    TestAgentGetWhatsAppMessages.test_get_messages_date_range_multi_day: [818, [858], "format"]
+    TestAgentGetWhatsAppMessages.test_get_messages_date_range_same_day: [775, [815, 816], "format"]
+    TestAgentGetWhatsAppMessages.test_get_messages_hinweis_contains_count_and_range: [860, [904, 905, 907], "format"]
+    TestAgentGetWhatsAppMessages.test_get_messages_no_contact_returns_error: [708, [727], "REGEL.C01"]
+    TestAgentGetWhatsAppMessages.test_get_messages_strips_at_prefix: [648, [680, 681], "format"]
+    TestAgentGetWhatsAppMessages.test_get_messages_unknown_contact: [683, [705, 706], "FEHLER.C02"]
+    TestAgentGetWhatsAppMessages.test_get_messages_uses_per_user_instance: [729, [770], "P05.C04"]
+    TestAgentPerUserInstance.test_send_uses_per_user_instance: [439, [461, 462, 463, 464], "?BIND.C05"]
+    TestAgentPerUserInstance.test_send_without_session_returns_confirm: [470, [496, 497], "?FREI.C01"]
+    TestAgentPerUserInstance.test_send_without_wa_store_returns_confirm: [499, [522, 523], "?FREI.C01"]
+    TestWebhookIncoming.test_group_message_ignored: [305, [332, 333], "KANAL.C05"]
+    TestWebhookIncoming.test_incoming_never_auto_replies: [405, [421, 422], "KANAL.C05"]
+    TestWebhookIncoming.test_incoming_returns_received: [287, [303], "shape"]
+    TestWebhookIncoming.test_webhook_lid_jid_uses_alt: [335, [365], "?KANAL.C02"]
+    TestWebhookIncoming.test_webhook_lid_self_chat: [367, [399, 402, 403], "VERSAND.C02"]
+    TestWhatsAppAction.test_fetch_messages: [113, [145, 146, 147, 148, 151], "adapter"]
+    TestWhatsAppAction.test_fetch_messages_handles_string_timestamp: [208, [234, 235, 236], "adapter"]
+    TestWhatsAppAction.test_fetch_messages_lid_filter: [238, [254, 255], "?P05.C03"]
+    TestWhatsAppAction.test_fetch_messages_media_placeholder: [179, [205, 206], "format"]
+    TestWhatsAppAction.test_fetch_messages_sends_30day_cutoff: [153, [169, 170, 177], "format"]
+    TestWhatsAppAction.test_send_message_custom_instance: [93, [108, 111], "adapter"]
+    TestWhatsAppAction.test_send_message_default_instance: [89, [91], "adapter"]
+    TestWhatsAppAction.test_startup_migrates_only_legacy_niles_webhook_once: [39, [49, 51, 69, 70, 71, 72], "adapter"]
+    TestWhatsAppAction.test_create_instance_sends_webhook_token_only_in_headers: [80, [86, 87], "adapter"]
 tests/test_whatsapp_setup_action.py:
-  sha256: 9ffc5b6ec8cb44b8ba51bd1f3e077fabdfc714e411b24b8a69a19d33ed62c3c8
+  sha256: 753b98f2a882bb2642ebf4d5e67a0273a280708e0b23862c5cd63edce54ce0e5
   tests:
     TestConnect.test_creates_instance_and_returns_qr: [119, [127, 128, 129, 130], "adapter"]
-    TestConnect.test_fallback_qr_on_existing_instance: [132, [141, 142], "adapter"]
-    TestConnect.test_fk_violation_propagates: [169, [176], "?REGEL.C03"]
-    TestConnect.test_instance_name_uses_user_id: [144, [152], "?KANAL.C02"]
-    TestConnect.test_webhook_url_construction: [154, [167], "config"]
-    TestDisconnect.test_noop_when_no_session: [202, [210, 211, 212], "adapter"]
-    TestDisconnect.test_orchestrates_logout_delete_cleanup: [186, [198, 199, 200], "?P20.C02"]
+    TestConnect.test_fallback_qr_on_existing_instance: [132, [143, 144], "adapter"]
+    TestConnect.test_fk_violation_propagates: [195, [202], "?REGEL.C03"]
+    TestConnect.test_instance_name_uses_user_id: [170, [178], "?KANAL.C02"]
+    TestConnect.test_webhook_url_construction: [180, [191], "config"]
+    TestDisconnect.test_noop_when_no_session: [228, [236, 237, 238], "adapter"]
+    TestDisconnect.test_orchestrates_logout_delete_cleanup: [212, [224, 225, 226], "?P20.C02"]
     TestGetStatus.test_connected_with_known_phone: [41, [54, 55, 57], "adapter"]
     TestGetStatus.test_connecting_returns_qr_code: [78, [92, 93, 94], "adapter"]
     TestGetStatus.test_discovers_phone_from_owner_jid: [59, [73, 74, 75, 76], "?KANAL.C02"]
     TestGetStatus.test_no_session_returns_disconnected: [31, [38, 39], "adapter"]
     TestGetStatus.test_stale_session_returns_disconnected: [96, [110], "adapter"]
+    TestConnect.test_existing_connection_keeps_session_on_refresh: [146, [154, 155, 158, 159], "adapter"]
+    TestConnect.test_failed_refresh_does_not_start_pairing: [161, [166, 167, 168], "adapter"]
 tests/test_whatsapp_store.py:
   sha256: 83c6c9d46e2a0db5507270f1f77d0934eb93ed2101362274b2d85144c9014eba
   tests:
