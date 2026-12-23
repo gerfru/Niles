@@ -480,7 +480,7 @@ tests/test_context_budget.py:
     TestWebBudget.test_recent_history_only_kept_for_continuation: [100, [107, 108], "?P26.C01"]
     TestWebBudget.test_unclear_or_follow_up_preserves_tools_and_limits_serialized_results: [78, [83, 84, 85, 86, 87, 88, 89], "P26.C01"]
 tests/test_core.py:
-  sha256: dae4dd53be6a790d2485f6caf283c1ffe70031bbac4b067f12c751bab8de97cb
+  sha256: 273853638edbfc8620a60a018eecc09c092aacbd0de8f93242d0a8fd7b661c52
   tests:
     TestFindEventGuard.test_calendar_filter_dropped_when_query_empty: [831, [840, 847], "?P01.C02"]
     TestFindEventGuard.test_calendar_filter_preserved_when_query_present: [849, [857, 864], "?P01.C02"]
@@ -1454,7 +1454,7 @@ tests/test_weather_mcp.py:
     TestWeatherCodes.test_unknown_code: [28, [30, 31], "format"]
     TestWindDirection.test_direction: [57, [58], "format"]
 tests/test_web.py:
-  sha256: 7bcbcf521e59d09e143c8a13f6e4581157b741b7f4b7200fb47e9fdd0827d20c
+  sha256: 22ab7cd713346a4cd854c42c6601e687ecacc5782b237d7d963c56989697cefa
   tests:
     TestAdminEndpoints.test_admin_create_user_duplicate_email: [1331, [1358, 1359], "REGEL.C01"]
     TestAdminEndpoints.test_admin_create_user_rejects_non_admin: [1361, [1382], "ADMIN.C03"]
@@ -1462,7 +1462,7 @@ tests/test_web.py:
     TestAdminEndpoints.test_admin_create_user_success: [1270, [1299, 1300, 1301], "adapter"]
     TestAdminEndpoints.test_admin_deactivate_self_rejected: [1402, [1418], "REGEL.C03"]
     TestAdminEndpoints.test_admin_deactivate_user_success: [1384, [1399, 1400], "adapter"]
-    TestAdminEndpoints.test_admin_reset_password_short: [1440, [1458], "PASSWORT.C01"]
+    TestAdminEndpoints.test_admin_reset_password_short: [1440, [1458, 1459], "PASSWORT.C01"]
     TestAdminEndpoints.test_admin_reset_password_success: [1420, [1437, 1438], "adapter"]
     TestAdminEndpoints.test_require_admin_passes_for_admin: [1236, [1249, 1250, 1251], "ADMIN.C03"]
     TestAdminEndpoints.test_require_admin_rejects_non_admin: [1253, [1266, 1267, 1268], "ADMIN.C03"]
@@ -1606,7 +1606,7 @@ tests/test_web_routes.py:
     TestWhatsAppBehaviour.test_status_happy_path: [551, [557], "adapter"]
     TestWhatsAppBehaviour.test_status_unavailable: [545, [549], "FEHLER.C02"]
 tests/test_whatsapp_sessions.py:
-  sha256: 3b1dac0fd0bfcdb8cbef2c64caf1735814fe9ab0e12da4eaba18042081f387a5
+  sha256: 4f4a860df3a5a7ecb2e085a635733779a210c5c2efaed517a310bf45d76795fe
   tests:
     TestAgentGetWhatsAppMessages.test_get_messages_by_contact_name: [529, [566, 567, 568, 569, 571, 572, 573, 574, 575, 576], "?P05.C03"]
     TestAgentGetWhatsAppMessages.test_get_messages_by_phone: [581, [611, 612, 613], "?P05.C03"]
@@ -1626,7 +1626,7 @@ tests/test_whatsapp_sessions.py:
     TestWebhookIncoming.test_incoming_returns_received: [287, [303], "shape"]
     TestWebhookIncoming.test_webhook_lid_jid_uses_alt: [335, [365], "?KANAL.C02"]
     TestWebhookIncoming.test_webhook_lid_self_chat: [367, [399, 402, 403], "VERSAND.C02"]
-    TestWhatsAppAction.test_fetch_messages: [113, [145, 146, 147, 148, 151], "adapter"]
+    TestWhatsAppAction.test_fetch_messages: [113, [145, 146, 147, 148, 149, 151], "adapter"]
     TestWhatsAppAction.test_fetch_messages_handles_string_timestamp: [208, [234, 235, 236], "adapter"]
     TestWhatsAppAction.test_fetch_messages_lid_filter: [238, [254, 255], "?P05.C03"]
     TestWhatsAppAction.test_fetch_messages_media_placeholder: [179, [205, 206], "format"]

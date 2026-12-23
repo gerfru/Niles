@@ -114,10 +114,10 @@ async def admin_reset_password(
 
     try:
         await admin_action.reset_password(user_id, password)
-    except ValueError as e:
-        return Response(content=str(e), status_code=400)
-    except KeyError as e:
-        return Response(content=str(e), status_code=404)
+    except ValueError:
+        return Response(content="Passwort muss mindestens 12 Zeichen lang sein.", status_code=400)
+    except KeyError:
+        return Response(content="User nicht gefunden.", status_code=404)
 
     logger.info(  # nosemgrep: python-logger-credential-disclosure
         "Admin %s reset password for user_id=%s", admin["email"], user_id
@@ -138,10 +138,10 @@ async def admin_deactivate_user(request: Request, auth: SessionDep, admin_action
 
     try:
         await admin_action.deactivate_user(user_id, admin["uid"])
-    except ValueError as e:
-        return Response(content=str(e), status_code=400)
-    except KeyError as e:
-        return Response(content=str(e), status_code=404)
+    except ValueError:
+        return Response(content="Eigenen Account kann man nicht deaktivieren.", status_code=400)
+    except KeyError:
+        return Response(content="User nicht gefunden.", status_code=404)
 
     logger.info(
         "Admin %s deactivated user_id=%s",
@@ -164,10 +164,10 @@ async def admin_delete_user(request: Request, auth: SessionDep, admin_action: Ad
 
     try:
         await admin_action.hard_delete_user(user_id, admin["uid"])
-    except ValueError as e:
-        return Response(content=str(e), status_code=400)
-    except KeyError as e:
-        return Response(content=str(e), status_code=404)
+    except ValueError:
+        return Response(content="Eigenen Account kann man nicht löschen.", status_code=400)
+    except KeyError:
+        return Response(content="User nicht gefunden.", status_code=404)
 
     logger.info(
         "Admin %s hard-deleted user_id=%s (GDPR Art. 17)",

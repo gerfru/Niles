@@ -1063,7 +1063,7 @@ class TestSettingsEndpoints:
         body = response.body.decode()
         assert "secret123" not in body
         assert "secret456" not in body
-        assert "dav.example.org" in body and "private-path" not in body
+        assert response.context["infra"]["CalDAV-Server (Legacy)"] == "dav.example.org" and "private-path" not in body
         assert "********" in body
 
     async def test_settings_page_shows_not_set_for_empty_passwords(self):
@@ -1445,7 +1445,7 @@ class TestAdminEndpoints:
             "is_admin": True,
         }
         admin_action = AsyncMock()
-        admin_action.reset_password.side_effect = ValueError("Passwort muss mindestens 12 Zeichen lang sein.")
+        admin_action.reset_password.side_effect = ValueError("internal validation details")
         request = _make_request(
             cookies=_admin_cookies(),
             headers=_csrf_headers(),
@@ -1456,3 +1456,4 @@ class TestAdminEndpoints:
             request, request.auth, request.app.state.admin_action, user_id=5, password="short"
         )
         assert response.status_code == 400
+        assert response.body.decode() == "Passwort muss mindestens 12 Zeichen lang sein."
