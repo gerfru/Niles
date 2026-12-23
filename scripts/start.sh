@@ -72,7 +72,7 @@ echo ""
 echo "Services started."
 echo ""
 echo "Status:"
-docker compose -f docker/docker-compose.yml ps
+$COMPOSE_CMD ps
 
 echo ""
 echo "Service URLs (HTTPS via homelab-gateway):"

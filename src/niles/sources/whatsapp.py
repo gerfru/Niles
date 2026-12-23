@@ -5,7 +5,7 @@ import hmac
 import logging
 
 import structlog
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 
 from ..errors import error_response
@@ -76,18 +76,18 @@ async def whatsapp_webhook(
     settings: ActiveSettings,
     agent: Agent,
     whatsapp_action: WhatsAppService,
-    token: str = Query(default=""),
+    token: str = Header(default="", alias="X-Webhook-Token"),
 ) -> dict | JSONResponse:
     """
     Evolution API webhook handler.
 
     Receives MESSAGES_UPSERT events and forwards them to the agent.
-    Requires a valid token query parameter for authentication.
+    Requires the dedicated X-Webhook-Token header.
     Returns 401 for auth failures, 200 for all other cases to prevent
     retry-spam from Evolution.
     """
     expected = settings.webhook_token
-    if not token or len(token) > 256 or not hmac.compare_digest(token, expected):
+    if not token or not token.isascii() or not hmac.compare_digest(token, expected):
         logger.warning("Webhook request with invalid or missing token")
         return error_response(401, "Unauthorized")
 

@@ -8,6 +8,14 @@ import uuid
 import structlog
 
 
+def _strip_access_query(record: logging.LogRecord) -> bool:
+    # Uvicorn passes (client, method, path_with_query, HTTP version, status).
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+    return True
+
+
 def setup_logging(log_level: str = "INFO") -> None:
     """Configure structlog with JSON output to stdout.
 
@@ -49,6 +57,7 @@ def setup_logging(log_level: str = "INFO") -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(getattr(logging, log_level.upper(), logging.INFO))
+    logging.getLogger("uvicorn.access").addFilter(_strip_access_query)
 
     # Quiet down noisy third-party loggers
     logging.getLogger("httpx").setLevel(logging.WARNING)

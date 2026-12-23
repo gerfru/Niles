@@ -73,7 +73,7 @@ cd Niles
 cp .env.example .env
 ```
 
-Set the three **required variables**:
+Set the **required Compose variables**. Keep existing secrets when upgrading.
 
 ```bash
 # Freely chosen -- set as DB password on first start
@@ -81,6 +81,11 @@ EVOLUTION_POSTGRES_PASSWORD=a-secure-password
 
 # Freely chosen -- authenticates Niles against Evolution API
 EVOLUTION_API_KEY=a-secure-api-key
+
+# Generate each independently with openssl rand -hex 32
+NILES_API_KEY=<generated-api-key>
+SESSION_SECRET=<persistent-session-secret>
+VIKUNJA_JWT_SECRET=<vikunja-service-secret>
 
 # Fernet key for column-level credential encryption (REQUIRED in production)
 # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -251,15 +256,15 @@ Open `https://<YOUR-URL>/ui/login` -- the Google login button should appear.
 - WhatsApp sessions are persisted in `~/.evolution/instances/`
 - Webhooks are configured automatically
 
-> **Upgrade note (webhook security):** The webhook now authenticates with a
-> dedicated token derived from `SESSION_SECRET` instead of the Evolution admin
-> key, so a leaked webhook URL can no longer expose admin access. The token is
-> baked into the registered webhook URL, so **after upgrading, reconnect
-> WhatsApp once** (Settings → WhatsApp → Connect) to re-register with the new
-> token. Until then, inbound messages on an already-connected instance return
-> 401. New connections need no extra step.
-
 ### Connecting
+
+**Upgrade:** On startup Niles updates enabled webhooks for its active per-user
+instances from the legacy URL token to `X-Webhook-Token` without disconnecting.
+Custom destinations and disabled webhooks are left alone. If automatic setup
+fails, [update the webhook in place](API.md#evolution-api-webhook-configuration).
+Incoming requests return 401 until reconfigured. Old URLs can
+still appear in Evolution error logs until replaced. Restrict access to old
+logs and rotate any exposed admin keys. New connections configure the header automatically.
 
 1. Log in to the web UI: `https://localhost/ui/login`
 2. Open **Settings**
@@ -449,7 +454,11 @@ The old `CALDAV_*` variables from `.env` are automatically migrated to the datab
 
 ### Setup
 
-#### 1. Generate JWT Secret
+#### 1. Generate the Vikunja service secret
+
+Compose maps the existing `VIKUNJA_JWT_SECRET` variable to `VIKUNJA_SERVICE_SECRET`.
+Keep the existing value on upgrade. If Vikunja previously ignored the deprecated
+setting, users may need to sign in again.
 
 ```bash
 openssl rand -hex 32
@@ -911,6 +920,7 @@ docker compose -f docker/docker-compose.yml logs -f niles_core
 | 400 Bad Request | `due_date` without time | Niles normalizes automatically since v0.8. For older versions: update |
 | "tasks" tool not available | No Vikunja credentials | Check if `VIKUNJA_API_URL` is set; log in again to trigger auto-provisioning |
 | Provisioning failed | Vikunja unreachable | Check container: `docker ps`, check logs: `docker logs vikunja` |
+| `unhealthy` with `/bin/sh: no such file or directory` | The Vikunja image has no shell | Recreate the Vikunja container with the updated Compose file. Verify with `docker exec vikunja /app/vikunja/vikunja healthcheck`. |
 | Database error | `vikunja_db` doesn't exist | `docker exec niles_evolution_postgres createdb -U evolution vikunja_db` |
 
 ---
@@ -1154,7 +1164,7 @@ For the full stack, use the homelab-gateway wiring above.
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `NILES_API_KEY` | auto-generated | API key for `/chat` endpoint and fallback login |
-| `SESSION_SECRET` | auto-generated | Cookie signing (set stable for sessions across restarts) |
+| `SESSION_SECRET` | required in Compose | Cookie signing and stable webhook authentication |
 | `BASE_URL` | from request | Base URL for OAuth redirects (required behind reverse proxy) |
 | `TIMEZONE` | `Europe/Vienna` | Timezone for calendar, briefings, and prompts |
 | `LLM_MODEL` | `llama3.1:8b` | Ollama model |
@@ -1189,7 +1199,7 @@ For the full stack, use the homelab-gateway wiring above.
 | -------- | ----------- |
 | `VIKUNJA_API_URL` | API endpoint (`http://vikunja:3456/api/v1`) |
 | `VIKUNJA_PUBLIC_URL` | External URL for nav link + web UI (`https://vikunja.example.local`) |
-| `VIKUNJA_JWT_SECRET` | JWT secret for the Vikunja container |
+| `VIKUNJA_JWT_SECRET` | Required in Compose as Vikunja's service secret |
 
 **Signal (optional, configured via Settings UI):**
 

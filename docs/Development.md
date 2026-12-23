@@ -87,7 +87,10 @@ The Dockerfile automatically downloads Tailwind CLI and builds CSS (`python urll
 ## Local secret scanning
 
 Pre-commit and CI select the project configuration automatically. For a manual
-scan from the repository root, run `gitleaks git --redact --config config/security/gitleaks.toml`.
+scan of all local refs from the repository root, run
+`gitleaks git --log-opts=--all --redact --config config/security/gitleaks.toml`.
+The configuration extends the default rules and scopes exceptions to baseline
+hashes and a synthetic Notion fixture in their respective files.
 
 ---
 

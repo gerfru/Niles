@@ -52,6 +52,8 @@ services:
     environment:
       # API Authentication
       AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      # WEBHOOKS logs payloads and destination URLs, including legacy tokens.
+      LOG_LEVEL: "ERROR,WARN,INFO"
 
       # Database Configuration
       DATABASE_PROVIDER: "postgresql"
@@ -99,7 +101,7 @@ services:
 
   # Vikunja (Todo/Task Management)
   vikunja:
-    image: vikunja/vikunja@sha256:9e664c859f30c605c454aeb8712494ec20550a8e5220cb2d509e49a85d3effd4  # 1.1.0
+    image: vikunja/vikunja@sha256:9e664c859f30c605c454aeb8712494ec20550a8e5220cb2d509e49a85d3effd4  # 2.3.0
     container_name: vikunja
     # Root required: upstream vikunja image writes to /app/vikunja/files as root;
     # non-root user causes permission errors on the named volume.
@@ -120,14 +122,14 @@ services:
       VIKUNJA_DATABASE_DATABASE: vikunja_db
       VIKUNJA_SERVICE_PUBLICURL: ${VIKUNJA_PUBLIC_URL:-https://localhost:3457}
       VIKUNJA_SERVICE_ENABLEREGISTRATION: "true"  # Set to "false" after initial account setup
-      VIKUNJA_SERVICE_JWTSECRET: ${VIKUNJA_JWT_SECRET}
+      VIKUNJA_SERVICE_SECRET: ${VIKUNJA_JWT_SECRET:?Set VIKUNJA_JWT_SECRET in .env}
       VIKUNJA_CORS_ENABLE: "false"
     # No port exposed -- access via gateway-caddy reverse proxy
     volumes:
       - vikunja_files:/app/vikunja/files
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:3456/api/v1/info || exit 1"]
-      interval: 30s
+      test: ["CMD", "/app/vikunja/vikunja", "healthcheck"]
+      interval: 120s  # Each native check queries the migration history.
       timeout: 5s
       retries: 3
       start_period: 15s
@@ -242,7 +244,7 @@ services:
       - EVOLUTION_API_KEY=${EVOLUTION_API_KEY}
       - EVOLUTION_POSTGRES_PASSWORD=${EVOLUTION_POSTGRES_PASSWORD}
       - NILES_API_KEY=${NILES_API_KEY:-}
-      - SESSION_SECRET=${SESSION_SECRET:-}
+      - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET in .env for stable webhook authentication}
       - BASE_URL=${BASE_URL:-}
       - CARDDAV_URL=${CARDDAV_URL:-}
       - CARDDAV_USER=${CARDDAV_USER:-}

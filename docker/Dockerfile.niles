@@ -19,15 +19,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       uv sync --frozen --no-dev --no-install-project; \
     fi
 
-# Copy source code, install project, and build Tailwind CSS
+# Build CSS before packaging: StaticFiles serves the installed Python package.
 COPY config/tailwind.config.js .
 COPY src/ ./src/
-RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ "$INSTALL_TRACING" = "true" ]; then \
-      uv sync --frozen --no-dev --no-editable --extra tracing; \
-    else \
-      uv sync --frozen --no-dev --no-editable; \
-    fi
 RUN python -c "\
 import urllib.request, hashlib; \
 urllib.request.urlretrieve('https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.17/tailwindcss-linux-x64', '/usr/local/bin/tailwindcss'); \
@@ -38,6 +32,13 @@ assert digest == expected, f'SHA256 mismatch: {digest} != {expected}'" \
     && tailwindcss --minify \
        -i src/niles/static/css/input.css \
        -o src/niles/static/css/style.css
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ "$INSTALL_TRACING" = "true" ]; then \
+      uv sync --frozen --no-dev --no-editable --extra tracing; \
+    else \
+      uv sync --frozen --no-dev --no-editable; \
+    fi && \
+    /app/.venv/bin/python -c "from pathlib import Path; import niles; assert (Path(niles.__file__).parent / 'static/css/style.css').stat().st_size > 0"
 
 # --- Stage 1b: Download gws (Google Workspace CLI) ---
 FROM python:3.14-slim@sha256:d7a925f9eb9639a93e455b9f12c167569358818c0f62b51b88edbc8fcf34c421 AS gws-downloader

@@ -46,15 +46,8 @@ class Settings(BaseSettings):
 
     @property
     def webhook_token(self) -> str:
-        """Dedicated WhatsApp webhook auth token, decoupled from the Evolution
-        admin key (CWE-598).
-
-        Evolution API only supports the token as a URL query parameter (not a
-        header), so it can leak into reverse-proxy/access logs. Deriving it from
-        session_secret via one-way HMAC means a leaked webhook URL grants at
-        most webhook spoofing — never the Evolution admin key or session_secret.
-        """
-        return hmac.new(self.session_secret.encode(), b"whatsapp-webhook", hashlib.sha256).hexdigest()
+        """Use a separate purpose so legacy URL tokens cannot authenticate as headers."""
+        return hmac.new(self.session_secret.encode(), b"whatsapp-webhook-header", hashlib.sha256).hexdigest()
 
     # Niles API authentication
     niles_api_key: str = Field(

@@ -131,8 +131,10 @@ class TestConnect:
 
     async def test_fallback_qr_on_existing_instance(self):
         store = AsyncMock()
+        store.get_session.return_value = None
         wa = AsyncMock()
         wa.create_instance.return_value = {"error": "instance already exists"}
+        wa.refresh_webhook.return_value = True
         wa.get_qr_code.return_value = {"base64": "FALLBACK_QR"}
         action = _make_action(wa_store=store, whatsapp_action=wa)
 
@@ -140,6 +142,30 @@ class TestConnect:
 
         assert ctx["wa_qr"] == "FALLBACK_QR"
         wa.get_qr_code.assert_awaited_once_with("niles-wa-2")
+
+    async def test_existing_connection_keeps_session_on_refresh(self):
+        store = AsyncMock()
+        store.get_session.return_value = {"instance_name": "niles-wa-2", "status": "connected", "phone_number": "123"}
+        wa = AsyncMock()
+        wa.create_instance.return_value = {"error": "instance already exists"}
+        wa.refresh_webhook.return_value = True
+        wa.get_connection_state.return_value = "open"
+        ctx = await _make_action(store, wa).connect(2)
+        assert ctx["wa_status"] == "connected"
+        wa.refresh_webhook.assert_awaited_once_with(
+            "niles-wa-2", "http://niles_core:8000/webhook/whatsapp", "test-api-key"
+        )
+        wa.get_qr_code.assert_not_called()
+        store.upsert_session.assert_not_called()
+
+    async def test_failed_refresh_does_not_start_pairing(self):
+        store, wa = AsyncMock(), AsyncMock()
+        wa.create_instance.return_value = {"error": "instance already exists"}
+        wa.refresh_webhook.return_value = False
+        ctx = await _make_action(store, wa).connect(2)
+        assert ctx["wa_status"] == "error"
+        wa.get_qr_code.assert_not_called()
+        store.upsert_session.assert_not_called()
 
     async def test_instance_name_uses_user_id(self):
         wa = AsyncMock()
@@ -162,9 +188,9 @@ class TestConnect:
 
         await action.connect(1)
 
-        args = wa.create_instance.call_args
-        webhook_url = args[0][1]
-        assert webhook_url == ("http://niles_core:8000/webhook/whatsapp?token=my-secret")
+        wa.create_instance.assert_awaited_once_with(
+            "niles-wa-1", "http://niles_core:8000/webhook/whatsapp", "my-secret"
+        )
 
     async def test_fk_violation_propagates(self):
         store = AsyncMock()

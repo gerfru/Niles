@@ -214,6 +214,8 @@ async def _start(
         agent=actions["agent"],
     )
     app.state.ctx = ctx
+    if ctx.wa_setup_action:
+        jobs.start(ctx.wa_setup_action.refresh_webhooks())
     signal_setup = ctx.signal_setup_action
     if signal_setup and settings.signal_phone_number and not signal_setup.disabled:
         signal_setup.listener = jobs.start(signal_listener(ctx, shutdown_event))
