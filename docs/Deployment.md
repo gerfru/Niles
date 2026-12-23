@@ -839,6 +839,22 @@ Then: `./scripts/start.sh`
 
 All code changes to `src/` require rebuilding the Docker image (`./scripts/build.sh && ./scripts/start.sh`). For local development with auto-reload, use `./scripts/dev.sh` instead.
 
+### Release Please (repository maintainers only)
+
+Release Please uses a short-lived GitHub App installation token so that release
+PRs trigger CI without a manual workflow approval. Before enabling the workflow:
+
+1. Register a private GitHub App with webhooks disabled. Grant **Read and write**
+   for **Contents**, **Issues** and **Pull requests** only, plus GitHub's mandatory
+   metadata access. Install it only on `gerfru/Niles`. Do not grant a ruleset bypass.
+2. Under **Settings → Secrets and variables → Actions**, set the repository
+   variable `RELEASE_APP_CLIENT_ID` to the app's **Client ID** (not the App ID).
+3. Generate a private key for the app. Store the complete PEM as the Actions
+   secret `RELEASE_APP_PRIVATE_KEY`, never in the repository or application `.env`.
+4. After the next push to `main`, verify the Release Please run and the checks
+   on the release PR. Missing app configuration fails the workflow rather than
+   falling back to `GITHUB_TOKEN`. All branch protections still apply.
+
 ### Version Pinning & Rollback
 
 `./scripts/start.sh` reads the released version from `.github/.release-please-manifest.json` and tags the
