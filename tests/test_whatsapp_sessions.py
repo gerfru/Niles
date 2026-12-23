@@ -110,8 +110,8 @@ class TestWhatsAppAction:
         call_url = mock_client.post.call_args[0][0]
         assert "niles-wa-5" in call_url
 
-    async def test_fetch_messages(self, action):
-        """fetch_messages calls Evolution API findMessages endpoint."""
+    async def test_fetch_messages(self, action, caplog):
+        caplog.set_level("DEBUG", logger="niles.actions.whatsapp")
         recent_ts = int(time.time()) - 3600  # 1 hour ago
         mock_response = MagicMock()
         mock_response.json.return_value = {
@@ -146,7 +146,7 @@ class TestWhatsAppAction:
         assert result[0]["text"] == "Hallo!"
         assert result[0]["from_me"] is False
         assert result[0]["push_name"] == "Max"
-        # Verify correct URL
+        assert "435000000000" not in caplog.text
         call_url = mock_client.post.call_args[0][0]
         assert "/chat/findMessages/niles-wa-1" in call_url
 

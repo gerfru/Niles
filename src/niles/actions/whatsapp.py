@@ -153,15 +153,7 @@ class WhatsAppAction:
             resp.raise_for_status()
             data = resp.json()
             records = data.get("messages", {}).get("records", [])
-            if logger.isEnabledFor(logging.DEBUG):
-                msgs = data.get("messages")
-                keys_info = list(msgs.keys()) if isinstance(msgs, dict) else type(msgs)
-                logger.debug(
-                    "findMessages %s: %d records (keys: %s)",
-                    remote_jid,
-                    len(records),
-                    keys_info,
-                )
+            logger.debug("findMessages: %d records", len(records))
         except (httpx.HTTPError, ValueError) as e:
             logger.error("Failed to fetch messages from %s: %s", inst, e)
             return []
