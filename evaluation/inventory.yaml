@@ -258,7 +258,7 @@ tests/test_briefing.py:
     test_briefing_does_not_forward_another_users_data_to_signal: [800, [815, 816, 817], "P14.C01 P14.C03"]
     test_briefing_stops_when_destination_changes: [785, [795, 796, 797], "P14.C03 BIND.C03"]
 tests/test_caldav.py:
-  sha256: ba25bea0c5bf4747daf4dafefab37a3eeb68b89fde2d55627898cf0fa6154dae
+  sha256: c2365d8647582c2e71edb1440f3b61407f9a9b9c554b4da755985dc53f53b1f0
   tests:
     TestCreateEvent.test_creates_event_on_server: [336, [352, 353, 354, 359, 360, 361, 362, 365], "?P02.C04"]
     TestCreateEvent.test_default_end_time: [367, [382], "format"]

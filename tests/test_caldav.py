@@ -228,7 +228,7 @@ class TestUpsertEvent:
 
         pool.execute.assert_called_once()
         sql = pool.execute.call_args[0][0]
-        assert "ON CONFLICT (caldav_uid) DO UPDATE" in sql
+        assert "ON CONFLICT (source_id, caldav_uid)" in sql
         args = pool.execute.call_args[0][1:]
         assert "Test Event" in args
         assert "uid-123" in args
