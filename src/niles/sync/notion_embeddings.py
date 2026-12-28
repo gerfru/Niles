@@ -49,6 +49,8 @@ class NotionEmbeddingPipeline:
         chunk_overlap: int = 100,
         summarizer: NotionSummarizer | None = None,
     ):
+        if not 0 <= chunk_overlap < chunk_size:
+            raise ValueError("Chunk overlap must be nonnegative and smaller than chunk size")
         self._store = store
         self._embedder = embedder
         self._chunk_size = chunk_size
@@ -332,28 +334,17 @@ class NotionEmbeddingPipeline:
 
         Uses paragraph-aware splitting with overlap within a section.
         """
-        paragraphs = text.split("\n")
         chunks: list[str] = []
-        current_chunk = ""
-
-        for para in paragraphs:
-            para = para.strip()
-            if not para:
-                continue
-
-            if len(current_chunk) + len(para) + 1 > self._chunk_size:
-                if current_chunk:
-                    chunks.append(current_chunk.strip())
-                if self._chunk_overlap > 0 and current_chunk:
-                    current_chunk = current_chunk[-self._chunk_overlap :] + "\n" + para
-                else:
-                    current_chunk = para
-            else:
-                current_chunk = current_chunk + "\n" + para if current_chunk else para
-
-        if current_chunk.strip():
-            chunks.append(current_chunk.strip())
-
+        start = 0
+        while start + self._chunk_size < len(text):
+            end = start + self._chunk_size
+            boundary = text.rfind("\n", start + self._chunk_overlap, end)
+            if boundary >= 0:
+                end = boundary + 1
+            chunks.append(text[start:end])
+            start = end - self._chunk_overlap
+        if start < len(text):
+            chunks.append(text[start:])
         return chunks
 
     @staticmethod

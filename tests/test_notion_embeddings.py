@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
+import pytest
 
 from niles.notion_store import NotionStore
 from niles.sync.notion_embeddings import (
@@ -45,22 +46,31 @@ def _fake_embedding(dim=768):
 
 
 def _setup_embed_pending(pool, pending_rows, breadcrumb_rows=None):
-    """Set up pool.fetch side_effect for embed_pending.
-
-    embed_pending calls pool.fetch twice:
-    1. _build_breadcrumbs(): SELECT id, title, parent_id
-    2. Main query: SELECT id, title, content_text
-    """
     if breadcrumb_rows is None:
         # Auto-generate breadcrumb rows from pending rows
         breadcrumb_rows = [{"id": r["id"], "title": r["title"], "parent_id": None} for r in pending_rows]
     pool.fetch.side_effect = [breadcrumb_rows, pending_rows]
+    pool.acquire = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = pool
+    pool.transaction = MagicMock()
+    pool.executemany = AsyncMock()
 
 
 # ---------- _chunk_text (pure function) --------------------------------------
 
 
 class TestChunkText:
+    @pytest.mark.parametrize(
+        ("text", "overlap"),
+        [("a" * 1400, 100), ("a" * 550 + "\n" + "b" * 550, 100), ("a" * 599 + "\n" + "bc", 599)],
+    )
+    def test_body_budget_includes_overlap_not_prefix(self, text, overlap):
+        pipe, _, _ = _pipeline(chunk_overlap=overlap)
+        chunks = pipe._chunk_text("# Setup\n" + text, "Docs")
+        bodies = [chunk.text.removeprefix("[Docs > # Setup] ") for chunk in chunks]
+        assert all(overlap < len(body) <= 600 for body in bodies)
+        assert bodies[0] + "".join(body[overlap:] for body in bodies[1:]) == text
+
     def test_short_text_single_chunk(self):
         pipe, _, _ = _pipeline()
         chunks = pipe._chunk_text("Hello world", "Title")
