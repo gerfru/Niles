@@ -34,6 +34,7 @@ def _page(
     return {
         "id": page_id,
         "object": object_type,
+        "archived": False,
         "url": url,
         "last_edited_time": last_edited,
         "parent": parent,
@@ -59,6 +60,10 @@ def _block(block_type, text, has_children=False, block_id="blk1"):
 def _sync(pool=None):
     """Create a NotionSync with mocked pool and client."""
     p = pool or AsyncMock()
+    p.fetch.return_value = []
+    p.acquire = MagicMock()
+    p.acquire.return_value.__aenter__.return_value = p
+    p.transaction = MagicMock()
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
             "niles.sync.notion.AsyncClient",
@@ -67,6 +72,20 @@ def _sync(pool=None):
         sync = NotionSync(NotionStore(p), "ntn_test_token")
     sync._client = AsyncMock()
     return sync, p
+
+
+def _version():
+    return {
+        "last_edited": datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc),
+        "content_md5": hashlib.md5(b"Hello").hexdigest(),  # noqa: S324
+        "title": "Test Page",
+        "parent_id": None,
+        "url": "https://notion.so/test",
+    }
+
+
+def _api_error(status, code):
+    return APIResponseError(code=code, status=status, message="error", headers=httpx.Headers({}), raw_body_text="")
 
 
 # ---------- _block_to_text ---------------------------------------------------
@@ -252,17 +271,13 @@ class TestSyncPage:
         page = _page()
         await sync._sync_page(page)
 
-        pool.execute.assert_called_once()
-        sql = pool.execute.call_args[0][0]
+        sql = pool.execute.call_args_list[0].args[0]
         assert "INSERT INTO notion_pages" in sql
         assert sync._stats["pages_synced"] == 1
 
     async def test_skip_unchanged_last_edited(self):
         sync, pool = _sync()
-        pool.fetchrow.return_value = {
-            "last_edited": datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc),
-            "content_md5": "abc",
-        }
+        pool.fetchrow.return_value = _version()
         page = _page(last_edited="2026-01-15T10:00:00.000Z")
         await sync._sync_page(page)
 
@@ -272,11 +287,7 @@ class TestSyncPage:
     async def test_skip_unchanged_md5(self):
         sync, pool = _sync()
         content = "Hello"
-        md5 = hashlib.md5(content.encode()).hexdigest()  # noqa: S324
-        pool.fetchrow.return_value = {
-            "last_edited": "2026-01-14T10:00:00.000Z",
-            "content_md5": md5,
-        }
+        pool.fetchrow.return_value = {**_version(), "last_edited": None}
         sync._client.blocks.children.list = AsyncMock(
             return_value={
                 "results": [_block("paragraph", content)],
@@ -292,6 +303,31 @@ class TestSyncPage:
         assert "UPDATE notion_pages SET last_edited" in sql
         assert "synced_at" not in sql
         assert sync._stats["pages_unchanged"] == 1
+
+    @pytest.mark.parametrize(
+        ("page", "path"),
+        [
+            (_page(title="Renamed"), ("Renamed", None)),
+            (_page(parent_type="page_id", parent_id="new-id"), ("Test Page", "newid")),
+        ],
+    )
+    async def test_path_change_with_same_timestamp_and_text(self, page, path):
+        sync, pool = _sync()
+        pool.fetchrow.return_value = _version()
+        sync._client.blocks.children.list.return_value = {"results": [_block("paragraph", "Hello")], "has_more": False}
+        await sync._sync_page(page)
+        assert pool.execute.call_args_list[0].args[2:4] == path
+        assert sync._stats["pages_synced"] == 1
+
+    async def test_url_change_without_reindex(self):
+        sync, pool = _sync()
+        pool.fetchrow.return_value = _version()
+        await sync._sync_page(_page(url="/new"))
+        sync._client.blocks.children.list.assert_not_awaited()
+        pool.execute.assert_awaited_once()
+        sql, page_id, _, url = pool.execute.call_args.args
+        assert (page_id, url) == ("abc123", "/new")
+        assert "synced_at" not in sql and "embedded_at" not in sql
 
     async def test_database_object_has_no_content_fetch(self):
         sync, pool = _sync()
@@ -377,6 +413,60 @@ class TestTestConnection:
 
 
 class TestSyncAll:
+    @pytest.mark.parametrize(
+        "responses",
+        [
+            [{"results": [], "has_more": True}],
+            [{"results": [], "has_more": True, "next_cursor": "same"}] * 2,
+            [{"results": [_page()], "has_more": True, "next_cursor": "more"}],
+            [{"results": [], "has_more": True, "next_cursor": "more"}, OSError()],
+            [{"has_more": False}],
+        ],
+    )
+    async def test_incomplete_search_never_reconciles(self, responses, monkeypatch):
+        monkeypatch.setattr("niles.sync.notion._MAX_PAGES", 1)
+        sync, pool = _sync()
+        sync._client.search.side_effect = responses
+        with pytest.raises((ValueError, RuntimeError, OSError, KeyError)):
+            await sync.sync_all()
+        pool.execute.assert_not_awaited()
+        sync._client.pages.retrieve.assert_not_awaited()
+
+    async def test_only_confirmed_removals_deleted(self):
+        sync, pool = _sync()
+        sync._client.search.return_value = {"results": [{**_page("old"), "archived": True}], "has_more": False}
+        pool.fetch.return_value = [
+            {"id": "old", "object_type": "page"},
+            {"id": "keep", "object_type": "page"},
+            {"id": "gone", "object_type": "page"},
+            {"id": "db", "object_type": "database"},
+        ]
+        sync._client.pages.retrieve.side_effect = [_page("keep"), _api_error(404, APIErrorCode.ObjectNotFound)]
+        sync._client.databases.retrieve.return_value = {"object": "database", "id": "db", "in_trash": True}
+        await sync.sync_all()
+        sql, ids = pool.execute.call_args_list[0].args
+        assert "DELETE FROM notion_pages" in sql
+        assert set(ids) == {"old", "gone", "db"}
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            _api_error(401, APIErrorCode.Unauthorized),
+            _api_error(403, APIErrorCode.RestrictedResource),
+            _api_error(429, APIErrorCode.RateLimited),
+            _page("other"),
+            {"id": "unknown", "object": "page"},
+        ],
+    )
+    async def test_uncertain_retrieval_aborts_all_removals(self, failure):
+        sync, pool = _sync()
+        sync._client.search.return_value = {"results": [], "has_more": False}
+        pool.fetch.return_value = [{"id": "gone", "object_type": "page"}, {"id": "unknown", "object_type": "page"}]
+        sync._client.pages.retrieve.side_effect = [_api_error(404, APIErrorCode.ObjectNotFound), failure]
+        with pytest.raises((APIResponseError, ValueError)):
+            await sync.sync_all()
+        pool.execute.assert_not_awaited()
+
     async def test_counts_errors(self):
         sync, pool = _sync()
         sync._client.search = AsyncMock(return_value={"results": [_page()], "has_more": False})

@@ -8,6 +8,8 @@ import asyncpg
 
 logger = logging.getLogger(__name__)
 
+EmbeddingRow = tuple[int, int, str, list[float], str, str]
+
 
 class NotionStore:
     """Persist Notion pages and embeddings and retrieve vector search candidates."""
@@ -15,13 +17,42 @@ class NotionStore:
     def __init__(self, pool: asyncpg.Pool):
         self.pool = pool
 
+    async def page_objects(self) -> dict[str, str]:
+        rows = await self.pool.fetch("SELECT id, object_type FROM notion_pages")
+        return {row["id"]: row["object_type"] for row in rows}
+
     async def page_version(self, page_id: str) -> dict | None:
-        row = await self.pool.fetchrow("SELECT last_edited, content_md5 FROM notion_pages WHERE id = $1", page_id)
+        row = await self.pool.fetchrow(
+            "SELECT last_edited, content_md5, title, parent_id, url FROM notion_pages WHERE id = $1", page_id
+        )
         return dict(row) if row else None
 
-    async def update_last_edited(self, page_id: str, last_edited: datetime | None) -> None:
+    async def update_last_edited(self, page_id: str, last_edited: datetime | None, url: str | None = None) -> None:
         """Keep synced_at unchanged so an unchanged page is not re-embedded."""
-        await self.pool.execute("UPDATE notion_pages SET last_edited = $2 WHERE id = $1", page_id, last_edited)
+        await self.pool.execute(
+            "UPDATE notion_pages SET last_edited = $2, url = COALESCE($3, url) WHERE id = $1", page_id, last_edited, url
+        )
+
+    @staticmethod
+    async def _invalidate_descendants(conn: asyncpg.Connection, page_ids: list[str]) -> None:
+        # UNION also terminates if a partial hierarchy temporarily contains a cycle.
+        await conn.execute(
+            """
+            WITH RECURSIVE descendants(id) AS (
+                SELECT id FROM notion_pages WHERE parent_id = ANY($1::text[])
+                UNION
+                SELECT p.id FROM notion_pages p JOIN descendants d ON p.parent_id = d.id
+            )
+            UPDATE notion_pages SET embedded_at = NULL, synced_at = clock_timestamp()
+            WHERE id IN (SELECT id FROM descendants) AND content_text != ''
+            """,
+            page_ids,
+        )
+
+    async def delete_pages(self, page_ids: list[str]) -> None:
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("DELETE FROM notion_pages WHERE id = ANY($1::text[])", page_ids)
+            await self._invalidate_descendants(conn, page_ids)
 
     async def upsert_page(
         self,
@@ -33,27 +64,34 @@ class NotionStore:
         content_md5: str,
         url: str,
         last_edited: datetime | None,
+        *,
+        path_changed: bool = True,
     ) -> None:
-        await self.pool.execute(
-            """
-            INSERT INTO notion_pages (id, title, parent_id, object_type,
-                                      content_text, content_md5, url,
-                                      last_edited, synced_at, embedded_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NULL)
-            ON CONFLICT (id) DO UPDATE SET
-                title = $2, parent_id = $3, object_type = $4,
-                content_text = $5, content_md5 = $6, url = $7,
-                last_edited = $8, synced_at = NOW(), embedded_at = NULL
-            """,
-            page_id,
-            title,
-            parent_id,
-            object_type,
-            content,
-            content_md5,
-            url,
-            last_edited,
-        )
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                """
+                INSERT INTO notion_pages (id, title, parent_id, object_type,
+                                          content_text, content_md5, url,
+                                          last_edited, synced_at, embedded_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp(), NULL)
+                ON CONFLICT (id) DO UPDATE SET
+                    title = $2, parent_id = $3, object_type = $4,
+                    content_text = $5, content_md5 = $6, url = $7,
+                    last_edited = $8, synced_at = clock_timestamp(), embedded_at = NULL
+                """,
+                page_id,
+                title,
+                parent_id,
+                object_type,
+                content,
+                content_md5,
+                url,
+                last_edited,
+            )
+            if not content.strip():
+                await conn.execute("DELETE FROM notion_embeddings WHERE page_id = $1", page_id)
+            if path_changed:
+                await self._invalidate_descendants(conn, [page_id])
 
     async def reset_embedded_at(self) -> int:
         result = await self.pool.execute("UPDATE notion_pages SET embedded_at = NULL WHERE embedded_at IS NOT NULL")
