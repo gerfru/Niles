@@ -972,7 +972,7 @@ tests/test_notion_summarizer.py:
     TestURLHandling.test_url_strips_trailing_slash: [108, [113], "adapter"]
     TestURLHandling.test_url_strips_v1_suffix: [101, [106], "adapter"]
 tests/test_notion_sync.py:
-  sha256: 8a5c5f0ecc092c7474aeb960505b2c8c46af44ee92d68a5b96a57b77941a5b7c
+  sha256: 394acfe4ac836702140b41548254cf163a47bca0241b82aff38129f7cb74e100
   tests:
     TestBlockToText.test_all_text_types_produce_output: [166, [170], "format"]
     TestBlockToText.test_bulleted_list: [111, [113], "format"]
@@ -1002,7 +1002,10 @@ tests/test_notion_sync.py:
     TestFetchPageContent.test_max_depth_stops_recursion: [378, [381, 382], "P26.C01"]
     TestFetchPageContent.test_recursive_children: [363, [375, 376], "format"]
     TestFetchPageContent.test_simple_content: [348, [360, 361], "format"]
-    TestSyncAll.test_counts_errors: [416, [422, 423], "counter"]
+    TestSyncAll.test_counts_errors: [470, [476, 477], "counter"]
+    TestSyncAll.test_incomplete_search_never_reconciles: [426, [430, 432, 433], "FEHLER.C01"]
+    TestSyncAll.test_only_confirmed_removals_deleted: [435, [448, 449], "?ENTZUG.C04"]
+    TestSyncAll.test_uncertain_retrieval_aborts_all_removals: [461, [466, 468], "FEHLER.C01"]
     TestSyncPage.test_database_object_has_no_content_fetch: [332, [341], "storage"]
     TestSyncPage.test_path_change_with_same_timestamp_and_text: [314, [319, 320], "?INDEX.C04"]
     TestSyncPage.test_skip_unchanged_last_edited: [278, [284, 285], "storage"]

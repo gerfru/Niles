@@ -385,6 +385,8 @@ in the same transaction as the indexed data.
 
 **Change detection:** Niles checks the body hash and metadata separately. A rename or move invalidates the page and its descendants so their breadcrumbs are rebuilt. A URL-only change updates the citation without calling the model.
 
+**Removal:** A missing search result alone does not delete a page. After complete discovery, Niles checks missing objects directly. Archived, trashed or confirmed unavailable (`404 object_not_found`) objects are removed with their vectors. Incomplete pagination, more than 2,000 objects, ambiguous permissions or sync errors prevent reconciliation. Check the job logs before retrying.
+
 **Storage:** `notion_pages` table with columns:
 - `id` (Notion page UUID), `title`, `parent_id` (for hierarchy)
 - `content_text` (extracted plain text with markdown structure)

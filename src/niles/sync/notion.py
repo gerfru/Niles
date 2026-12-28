@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 
 from notion_client import AsyncClient
-from notion_client.errors import APIResponseError
+from notion_client.errors import APIErrorCode, APIResponseError
 
 from ..notion_store import NotionStore
 
@@ -34,6 +34,25 @@ _MAX_PAGES = 2000
 _MAX_DEPTH = 5
 
 
+def _next_cursor(response: dict, seen: set[str]) -> str | None:
+    if not isinstance(response["results"], list):
+        raise ValueError("Invalid Notion results")
+    if response["has_more"] is False:
+        return None
+    cursor = response.get("next_cursor")
+    if response["has_more"] is not True or not isinstance(cursor, str) or not cursor or cursor in seen:
+        raise ValueError("Invalid Notion pagination")
+    seen.add(cursor)
+    return cursor
+
+
+def _archived(page: dict) -> bool:
+    flags = [page[key] for key in ("archived", "in_trash") if key in page]
+    if not all(isinstance(flag, bool) for flag in flags):
+        raise ValueError("Invalid Notion archive status")
+    return any(flags)
+
+
 class NotionSync:
     """Synchronizes Notion workspace content into PostgreSQL."""
 
@@ -52,16 +71,33 @@ class NotionSync:
         """
         self._stats = {"pages_synced": 0, "pages_unchanged": 0, "errors": 0}
 
-        # 1. Search for all pages accessible to the integration
         pages = await self._discover_pages()
+        stored = await self._store.page_objects()
+        removed = []
+        seen: set[str] = set()
 
-        # 2. For each page: fetch content, compute MD5, upsert if changed
         for page in pages:
+            page_id = page["id"].replace("-", "")
+            if not page_id or page_id in seen or page.get("object") not in {"page", "database", "data_source"}:
+                raise ValueError("Invalid Notion search result")
+            seen.add(page_id)
+            stored.pop(page_id, None)
+            if _archived(page):
+                removed.append(page_id)
+                continue
             try:
                 await self._sync_page(page)
             except Exception:
                 logger.exception("Failed to sync page %s", page.get("id", "?"))
                 self._stats["errors"] += 1
+
+        # Search is eventually consistent. Stage all removals until every check succeeds.
+        if not self._stats["errors"]:
+            for page_id, object_type in stored.items():
+                if await self._confirmed_removed(page_id, object_type):
+                    removed.append(page_id)
+            if removed:
+                await self._store.delete_pages(removed)
 
         logger.info(
             "Notion sync complete: %d synced, %d unchanged, %d errors",
@@ -71,19 +107,43 @@ class NotionSync:
         )
         return self._stats
 
+    async def _confirmed_removed(self, page_id: str, object_type: str) -> bool:
+        try:
+            if object_type == "page":
+                obj = await self._client.pages.retrieve(page_id=page_id)
+            elif object_type == "database":
+                obj = await self._client.databases.retrieve(database_id=page_id)
+            elif object_type == "data_source":
+                obj = await self._client.data_sources.retrieve(data_source_id=page_id)
+            else:
+                raise ValueError("Unknown stored Notion object type")
+        except APIResponseError as exc:
+            # A 403 may indicate a missing integration capability, not a page-level removal.
+            if exc.status == 404 and exc.code == APIErrorCode.ObjectNotFound:
+                return True
+            raise
+        if obj["id"].replace("-", "") != page_id or obj["object"] != object_type:
+            raise ValueError("Mismatched Notion retrieval result")
+        if "archived" not in obj and "in_trash" not in obj:
+            raise ValueError("Missing Notion archive status")
+        return _archived(obj)
+
     async def _discover_pages(self) -> list[dict]:
         """Search Notion for all accessible pages and databases."""
         results: list[dict] = []
         cursor = None
-        while len(results) < _MAX_PAGES:
+        seen: set[str] = set()
+        while True:
             kwargs: dict = {"page_size": 100}
             if cursor:
                 kwargs["start_cursor"] = cursor
             response = await self._client.search(**kwargs)
-            results.extend(response.get("results", []))
-            if not response.get("has_more"):
+            cursor = _next_cursor(response, seen)
+            results.extend(response["results"])
+            if len(results) > _MAX_PAGES or (cursor and len(results) == _MAX_PAGES):
+                raise RuntimeError("Notion search exceeded page limit")
+            if not cursor:
                 break
-            cursor = response.get("next_cursor")
         logger.info("Discovered %d Notion objects", len(results))
         return results
 
@@ -138,15 +198,16 @@ class NotionSync:
 
         blocks: list[dict] = []
         cursor = None
+        seen: set[str] = set()
         while True:
             kwargs: dict = {"block_id": page_id, "page_size": 100}
             if cursor:
                 kwargs["start_cursor"] = cursor
             response = await self._client.blocks.children.list(**kwargs)
-            blocks.extend(response.get("results", []))
-            if not response.get("has_more"):
+            cursor = _next_cursor(response, seen)
+            blocks.extend(response["results"])
+            if not cursor:
                 break
-            cursor = response.get("next_cursor")
 
         lines: list[str] = []
         for block in blocks:
@@ -196,7 +257,7 @@ class NotionSync:
     def _extract_title(page: dict) -> str:
         """Extract title from page or database properties."""
         # Database title
-        if page.get("object") == "database":
+        if page.get("object") in {"database", "data_source"}:
             title_parts = page.get("title", [])
             return "".join(t.get("plain_text", "") for t in title_parts)
         # Page title (property named "title" or "Name")
@@ -212,10 +273,8 @@ class NotionSync:
         """Extract parent page/database ID."""
         parent = page.get("parent", {})
         parent_type = parent.get("type", "")
-        if parent_type == "page_id":
-            return parent["page_id"].replace("-", "")
-        if parent_type == "database_id":
-            return parent["database_id"].replace("-", "")
+        if parent_type in {"page_id", "database_id", "data_source_id"}:
+            return parent[parent_type].replace("-", "")
         return None
 
     async def test_connection(self) -> tuple[bool, str]:

@@ -413,6 +413,60 @@ class TestTestConnection:
 
 
 class TestSyncAll:
+    @pytest.mark.parametrize(
+        "responses",
+        [
+            [{"results": [], "has_more": True}],
+            [{"results": [], "has_more": True, "next_cursor": "same"}] * 2,
+            [{"results": [_page()], "has_more": True, "next_cursor": "more"}],
+            [{"results": [], "has_more": True, "next_cursor": "more"}, OSError()],
+            [{"has_more": False}],
+        ],
+    )
+    async def test_incomplete_search_never_reconciles(self, responses, monkeypatch):
+        monkeypatch.setattr("niles.sync.notion._MAX_PAGES", 1)
+        sync, pool = _sync()
+        sync._client.search.side_effect = responses
+        with pytest.raises((ValueError, RuntimeError, OSError, KeyError)):
+            await sync.sync_all()
+        pool.execute.assert_not_awaited()
+        sync._client.pages.retrieve.assert_not_awaited()
+
+    async def test_only_confirmed_removals_deleted(self):
+        sync, pool = _sync()
+        sync._client.search.return_value = {"results": [{**_page("old"), "archived": True}], "has_more": False}
+        pool.fetch.return_value = [
+            {"id": "old", "object_type": "page"},
+            {"id": "keep", "object_type": "page"},
+            {"id": "gone", "object_type": "page"},
+            {"id": "db", "object_type": "database"},
+        ]
+        sync._client.pages.retrieve.side_effect = [_page("keep"), _api_error(404, APIErrorCode.ObjectNotFound)]
+        sync._client.databases.retrieve.return_value = {"object": "database", "id": "db", "in_trash": True}
+        await sync.sync_all()
+        sql, ids = pool.execute.call_args_list[0].args
+        assert "DELETE FROM notion_pages" in sql
+        assert set(ids) == {"old", "gone", "db"}
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            _api_error(401, APIErrorCode.Unauthorized),
+            _api_error(403, APIErrorCode.RestrictedResource),
+            _api_error(429, APIErrorCode.RateLimited),
+            _page("other"),
+            {"id": "unknown", "object": "page"},
+        ],
+    )
+    async def test_uncertain_retrieval_aborts_all_removals(self, failure):
+        sync, pool = _sync()
+        sync._client.search.return_value = {"results": [], "has_more": False}
+        pool.fetch.return_value = [{"id": "gone", "object_type": "page"}, {"id": "unknown", "object_type": "page"}]
+        sync._client.pages.retrieve.side_effect = [_api_error(404, APIErrorCode.ObjectNotFound), failure]
+        with pytest.raises((APIResponseError, ValueError)):
+            await sync.sync_all()
+        pool.execute.assert_not_awaited()
+
     async def test_counts_errors(self):
         sync, pool = _sync()
         sync._client.search = AsyncMock(return_value={"results": [_page()], "has_more": False})
