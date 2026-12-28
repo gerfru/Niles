@@ -137,14 +137,15 @@ tests/integration/test_memory_integration.py:
     TestMemorySet.test_set_and_get_string: [20, [24], "storage"]
     TestMemorySet.test_upsert_overwrites: [33, [38], "storage"]
 tests/integration/test_notion_integration.py:
-  sha256: 8940276f7368a5d51cb70f8fd2e11c4b5ad06d02abaa74d9d62629d1d95f2131
+  sha256: 33dee6d3c2312ba5282a5f971017bb5d2e722dd5cd1d1c9e8797ee1a69d2343e
   tests:
-    TestNotionRetriever.test_search_empty_db: [68, [71], "?TREFFER.C01"]
-    TestNotionRetriever.test_search_with_seeded_data: [73, [109, 110, 127, 129], "TREFFER.C01"]
-    TestNotionStore.test_version_and_vector_lifecycle: [25, [31, 32, 37, 39, 42, 44, 46], "ENTZUG.C02 P10.C03"]
-    TestOllamaEmbedder.test_embed_returns_vector: [50, [52, 53, 54], "shape"]
-    TestOllamaEmbedder.test_embed_with_document_prefix: [61, [63, 64], "shape"]
-    TestOllamaEmbedder.test_embed_with_query_prefix: [56, [58, 59], "shape"]
+    TestNotionRetriever.test_search_empty_db: [98, [101], "?TREFFER.C01"]
+    TestNotionRetriever.test_search_with_seeded_data: [103, [139, 140, 157, 159], "TREFFER.C01"]
+    TestNotionStore.test_rebuild_renamed_path_and_clear_unusable_content: [57, [65, 67, 69, 70, 72, 73, 75, 76], "INDEX.C04 ?ENTZUG.C02"]
+    TestNotionStore.test_version_and_vector_lifecycle: [29, [35, 38, 40, 42, 45, 48, 49, 51, 52, 54, 55], "ATOM.C01 ENTZUG.C04 ?P10.C03"]
+    TestOllamaEmbedder.test_embed_returns_vector: [80, [82, 83, 84], "shape"]
+    TestOllamaEmbedder.test_embed_with_document_prefix: [91, [93, 94], "shape"]
+    TestOllamaEmbedder.test_embed_with_query_prefix: [86, [88, 89], "shape"]
 tests/integration/test_signal_integration.py:
   sha256: 157e8df8a37cd291bf1010e3a1c3fb965ca595e72f919e8cfa9ee0acb65242ca
   tests:
@@ -864,7 +865,7 @@ tests/test_network.py:
     TestResolvePublicIp.test_returns_none_on_private: [30, [32], "ZIELE.C02"]
     TestResolvePublicIp.test_returns_public_ip: [16, [18], "ZIELE.C02"]
 tests/test_notion_embeddings.py:
-  sha256: 84b74d887e3dcc637553b04411532bf27c04fb5718a87a2e4501c29b5146dc4d
+  sha256: 89326dbf5cafc572c786b6538bb1f91972868eb94cc8e64dd0add2e1adbde4cb
   tests:
     TestBuildBreadcrumbs.test_child_with_parent: [289, [296, 297], "?INDEX.C03"]
     TestBuildBreadcrumbs.test_max_depth_limits_ancestors: [299, [308, 309], "?INDEX.C03"]
@@ -900,8 +901,9 @@ tests/test_notion_embeddings.py:
     TestEmbedPendingWithSummarizer.test_summary_generated_and_inserted: [547, [560, 561, 562, 565, 566, 567], "adapter"]
     TestEmbedPendingWithSummarizer.test_summary_has_breadcrumb_prefix: [638, [656], "?INDEX.C03"]
     TestEmbedPendingWithSummarizer.test_summary_insert_includes_metadata: [622, [636], "?INDEX.C03"]
-    TestForceReembed.test_marks_all_pages: [663, [669, 671], "storage"]
-    TestForceReembed.test_zero_pages: [673, [679], "storage"]
+    TestForceReembed.test_failed_first_page_does_not_starve_later_batches: [664, [677, 678, 679, 680], "FEHLER.C01 LIMIT.C05"]
+    TestForceReembed.test_marks_all_pages: [684, [690, 692], "storage"]
+    TestForceReembed.test_zero_pages: [694, [700], "storage"]
     TestHeadingAwareChunking.test_fallback_without_headings: [260, [266], "format"]
     TestHeadingAwareChunking.test_heading_provides_context_in_prefix: [233, [237, 238, 239, 240, 241], "format"]
     TestHeadingAwareChunking.test_multiple_sections_get_separate_chunks: [243, [247, 248, 249], "format"]
@@ -1027,23 +1029,25 @@ tests/test_notion_tool.py:
     TestSearchNotionTool.test_result_format: [86, [101, 102, 104, 105, 106], "?ZITAT.C04"]
     TestSearchNotionTool.test_success: [22, [36, 37, 38, 39], "?TREFFER.C01"]
 tests/test_notion_web.py:
-  sha256: 270373d7644dc5883ea7b403de3332843e8f853ab246a2aee2cbf4d8ff71e3f6
+  sha256: e7d7b9150ff4adf11ae3b29bae53f675b547e392646aa11479c9e748952ed808
   tests:
-    TestNotionConnect.test_active_connection_must_be_disconnected_before_replacement: [222, [231, 232], "REGEL.C03"]
-    TestNotionConnect.test_empty_token_rejected: [148, [158, 159], "REGEL.C01"]
-    TestNotionConnect.test_failed_connection_shows_error: [161, [177, 178], "FEHLER.C02"]
-    TestNotionConnect.test_requires_csrf: [234, [239], "HERKUNFT.C02"]
-    TestNotionConnect.test_successful_connect: [180, [211, 212, 213, 214, 215, 216, 219, 220], "P20.C05"]
-    TestNotionDisconnect.test_cleanup_failure_blocks_reconnect_across_restart_until_retry: [314, [318, 319, 324, 325, 327, 328], "ATOM.C01"]
-    TestNotionDisconnect.test_disconnect_clears_data: [279, [301, 302, 305, 308, 310, 312], "P10.C02"]
-    TestNotionDisconnect.test_disconnect_drains_sync_before_clearing: [246, [267, 268, 273, 274, 275, 276, 277], "P15.C01 P15.C02"]
-    TestNotionSearch.test_no_retriever_returns_404: [381, [389], "shape"]
-    TestNotionSearch.test_returns_results: [391, [409, 410], "?TREFFER.C01"]
-    TestNotionStatus.test_authenticated_returns_html: [112, [117], "shape"]
-    TestNotionStatus.test_connected_shows_page_count: [119, [138, 139, 140, 141], "shape"]
-    TestNotionStatus.test_unauthenticated_returns_401: [107, [110], "ZUGRIFF.C01"]
-    TestNotionSyncTrigger.test_no_sync_available: [335, [346], "FEHLER.C02"]
-    TestNotionSyncTrigger.test_sync_creates_background_task: [348, [374], "adapter"]
+    TestNotionConnect.test_active_connection_must_be_disconnected_before_replacement: [224, [233, 234], "REGEL.C03"]
+    TestNotionConnect.test_empty_token_rejected: [150, [160, 161], "REGEL.C01"]
+    TestNotionConnect.test_failed_connection_shows_error: [163, [179, 180], "FEHLER.C02"]
+    TestNotionConnect.test_requires_csrf: [236, [241], "HERKUNFT.C02"]
+    TestNotionConnect.test_successful_connect: [182, [213, 214, 215, 216, 217, 218, 221, 222], "P20.C05"]
+    TestNotionDisconnect.test_cleanup_failure_blocks_reconnect_across_restart_until_retry: [316, [320, 321, 326, 327, 329, 330], "ATOM.C01"]
+    TestNotionDisconnect.test_disconnect_clears_data: [281, [303, 304, 307, 310, 312, 314], "P10.C02"]
+    TestNotionDisconnect.test_disconnect_drains_sync_before_clearing: [248, [269, 270, 275, 276, 277, 278, 279], "P15.C01 P15.C02"]
+    TestNotionSearch.test_no_retriever_returns_404: [418, [426], "shape"]
+    TestNotionSearch.test_returns_results: [428, [446, 447], "?TREFFER.C01"]
+    TestNotionStatus.test_authenticated_returns_html: [114, [119], "shape"]
+    TestNotionStatus.test_connected_shows_page_count: [121, [140, 141, 142, 143], "shape"]
+    TestNotionStatus.test_unauthenticated_returns_401: [109, [112], "ZUGRIFF.C01"]
+    TestNotionSyncTrigger.test_incomplete_rebuild_reports_failure: [337, [341], "ALARM.C01"]
+    TestNotionSyncTrigger.test_manual_rebuild_without_schedule_can_be_cancelled: [344, [365, 367, 368, 369, 370], "?ATOM.C02"]
+    TestNotionSyncTrigger.test_no_sync_available: [372, [383], "FEHLER.C02"]
+    TestNotionSyncTrigger.test_sync_creates_background_task: [385, [411], "adapter"]
 tests/test_oauth.py:
   sha256: b0defa40db4d84f90212d65c42cbe1518f2e2a55578b88b7974bbbb541c346e6
   tests:

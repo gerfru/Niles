@@ -38,7 +38,6 @@ dependencies = [
 
     # Web UI (templates + static files)
     "jinja2>=3.1.0",
-    "aiofiles>=24.0.0",
 
     # Signed session cookies (Google OAuth)
     "itsdangerous>=2.0",

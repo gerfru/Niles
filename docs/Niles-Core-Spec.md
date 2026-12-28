@@ -1550,7 +1550,6 @@ pydantic-settings>=2.13.0 # Config Management
 pyyaml>=6.0.3             # YAML Parsing
 apscheduler>=3.11.2       # Scheduling (CardDAV/CalDAV Sync)
 jinja2>=3.1.0             # HTML Templates (Web UI)
-aiofiles>=24.0.0          # Static File Serving
 itsdangerous>=2.0         # Signed Session Cookies
 argon2-cffi>=25.1.0       # Password hashing (Argon2id)
 python-dateutil>=2.8.0    # RRULE Expansion (recurring calendar events)

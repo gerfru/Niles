@@ -154,44 +154,6 @@ class NotionStore:
                 )
             return True
 
-    async def clear_page_embeddings(self, page_id: str) -> None:
-        await self.pool.execute("DELETE FROM notion_embeddings WHERE page_id = $1", page_id)
-
-    async def upsert_embedding(
-        self,
-        page_id: str,
-        level: int,
-        index: int,
-        chunk_text: str,
-        embedding: list[float],
-        page_title: str,
-        heading_context: str,
-    ) -> None:
-        await self.pool.execute(
-            """
-            INSERT INTO notion_embeddings
-                (page_id, chunk_level, chunk_index, chunk_text, embedding, page_title, heading_context)
-            VALUES ($1, $2, $3, $4, $5::vector, $6, $7)
-            ON CONFLICT (page_id, chunk_level, chunk_index)
-            DO UPDATE SET
-                chunk_text = EXCLUDED.chunk_text,
-                embedding = EXCLUDED.embedding,
-                page_title = EXCLUDED.page_title,
-                heading_context = EXCLUDED.heading_context,
-                created_at = NOW()
-            """,
-            page_id,
-            level,
-            index,
-            chunk_text,
-            str(embedding),
-            page_title,
-            heading_context,
-        )
-
-    async def mark_embedded(self, page_id: str) -> None:
-        await self.pool.execute("UPDATE notion_pages SET embedded_at = NOW() WHERE id = $1", page_id)
-
     async def search_candidates(self, embedding: list[float], threshold: float, limit: int) -> list[dict]:
         rows = await self.pool.fetch(
             """
