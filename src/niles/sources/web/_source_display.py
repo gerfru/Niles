@@ -2,6 +2,7 @@
 """Display-only fields shared by calendar and contact fragments."""
 
 import logging
+import re
 from collections import Counter
 from urllib.parse import urlsplit
 
@@ -53,7 +54,25 @@ def display_sources(rows: list[dict]) -> list[dict]:
         report = None
         code, _, payload = raw.partition(":")
         partial = kind == "ics" and code == ICS_PARTIAL
-        if partial:
+        contact_help = []
+        if kind == "carddav" and raw:
+            match = re.fullmatch(
+                r"CardDAV: (\d{1,9}) von (\d{1,9}) Kontakten synchronisiert\.(?: Ohne Namen: (\d{1,9})\.)?", raw
+            )
+            if match and int(match[1]) < int(match[2]):
+                imported, total = int(match[1]), int(match[2])
+                unnamed = int(match[3] or 0)
+                partial = imported > 0
+                error = f"{imported} von {total} Kontakten synchronisiert."
+                if unnamed:
+                    contact_help.append(
+                        f"Ohne Namen: {unnamed}. Ergänze im Adressbuch einen Namen oder eine Organisation."
+                    )
+                if total - imported > unnamed:
+                    contact_help.append("Prüfe, ob sich die Kontaktkarten beim Anbieter öffnen lassen.")
+            else:
+                contact_help.append("Prüfe die CardDAV-Adresse, den Benutzernamen und das App-Passwort beim Anbieter.")
+        elif partial:
             error = "Teilweise synchronisiert. Keine Termine gelöscht."
             if payload:
                 try:
@@ -70,6 +89,7 @@ def display_sources(rows: list[dict]) -> list[dict]:
                 "last_synced": row.get("last_synced"),
                 "last_error": error,
                 "partial": partial,
+                "contact_help": contact_help,
                 "report": report,
                 "issues": [
                     (

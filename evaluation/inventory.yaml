@@ -362,7 +362,7 @@ tests/test_calendar_manager.py:
     test_ics_imports_detached_occurrence_and_explains_it_to_owner: [578, [596, 598, 600, 601, 605, 606, 607, 608], "FEHLER.C01 ?ALARM.C01"]
     test_partial_ics_preserves_existing_events_until_complete: [552, [562, 563, 564, 566, 567, 569, 570, 571, 574], "FEHLER.C01 ?ALARM.C01"]
 tests/test_carddav.py:
-  sha256: f0aaf7bd9869f1964a5ed3ece9f1d7489ae6a1a1dbda28076c30abeef4d69998
+  sha256: ecd901552c2af7b85a64ea07d9fc27b3c3c0487d6517b29427410588da484309
   tests:
     TestCardDAVSourceManager.test_default_name_uses_only_hostname: [85, [91], "?DATEN.C01"]
     TestCardDAVSourceManager.test_migrate_legacy_password: [94, [101, 102], "SCHUTZ.C01"]
@@ -377,6 +377,8 @@ tests/test_carddav.py:
     TestPropfind.test_returns_empty_on_short_response: [0, [], "missing"]
     TestSyncContacts.test_discovery_failure_records_error_not_success: [264, [270, 272], "ALARM.C01"]
     TestSyncContacts.test_full_sync_flow: [224, [237, 238, 239], "adapter"]
+    TestSyncContacts.test_legacy_partial_status: [301, [306], "FEHLER.C01"]
+    TestSyncContacts.test_organization_card_and_partial_status: [280, [288, 292, 293, 298, 299], "FEHLER.C01 ?ALARM.C01"]
     TestSyncContacts.test_sync_reports_partial_failure: [241, [260, 262], "ATOM.C01 FEHLER.C01"]
     TestSyncContacts.test_sync_returns_zero_on_propfind_failure: [0, [], "missing"]
     TestSyncContacts.test_sync_returns_zero_when_no_urls: [274, [278], "shape"]

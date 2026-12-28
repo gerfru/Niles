@@ -128,8 +128,8 @@ async def contacts_sync(
         count = None
 
     ctx = await _contacts_status_ctx(manager, contacts_action, user["uid"])
-    if count is None:
-        ctx["carddav_error"] = "Kontakte konnten nicht synchronisiert werden. Bitte Verbindung prüfen."
+    if count is None and not any(src["id"] == source_id and src["last_error"] for src in ctx["sources"]):
+        ctx["carddav_error"] = "Kontaktabgleich nicht möglich. Lade die Seite neu und versuche es erneut."
     return templates.TemplateResponse(
         request,
         "fragments/carddav_status.html",
