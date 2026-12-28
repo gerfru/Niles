@@ -94,24 +94,28 @@ class NotionStore:
                 await self._invalidate_descendants(conn, [page_id])
 
     async def reset_embedded_at(self) -> int:
-        result = await self.pool.execute("UPDATE notion_pages SET embedded_at = NULL WHERE embedded_at IS NOT NULL")
+        result = await self.pool.execute(
+            "UPDATE notion_pages SET embedded_at = NULL WHERE embedded_at IS NOT NULL AND content_text != ''"
+        )
         return int(result.split()[-1])
 
     async def page_hierarchy(self) -> list[dict]:
         rows = await self.pool.fetch("SELECT id, title, parent_id FROM notion_pages WHERE title != ''")
         return [dict(row) for row in rows]
 
-    async def pending_pages(self, limit: int) -> list[dict]:
+    async def pending_pages(self, limit: int, after_id: str | None = None) -> list[dict]:
         rows = await self.pool.fetch(
             """
-            SELECT id, title, content_text
+            SELECT id, title, content_text, synced_at
             FROM notion_pages
             WHERE content_text != ''
               AND (embedded_at IS NULL OR embedded_at < synced_at)
-            ORDER BY synced_at DESC
+              AND ($2::text IS NULL OR id > $2)
+            ORDER BY CASE WHEN $2 IS NULL THEN synced_at END DESC, id
             LIMIT $1
             """,
             limit,
+            after_id,
         )
         return [dict(row) for row in rows]
 
@@ -123,6 +127,32 @@ class NotionStore:
               AND (embedded_at IS NULL OR embedded_at < synced_at)
         """)
         )
+
+    async def replace_embeddings(self, page_id: str, synced_at: datetime, rows: list[EmbeddingRow]) -> bool:
+        """Lock and finish only the page version used to generate these vectors."""
+        async with self.pool.acquire() as conn, conn.transaction():
+            updated = await conn.fetchval(
+                """
+                UPDATE notion_pages SET embedded_at = clock_timestamp()
+                WHERE id = $1 AND synced_at = $2 AND (embedded_at IS NULL OR embedded_at < synced_at)
+                RETURNING id
+                """,
+                page_id,
+                synced_at,
+            )
+            if updated is None:
+                return False
+            await conn.execute("DELETE FROM notion_embeddings WHERE page_id = $1", page_id)
+            if rows:
+                await conn.executemany(
+                    """
+                    INSERT INTO notion_embeddings
+                        (page_id, chunk_level, chunk_index, chunk_text, embedding, page_title, heading_context)
+                    VALUES ($1, $2, $3, $4, $5::vector, $6, $7)
+                    """,
+                    [(page_id, lvl, idx, text, str(vec), title, ctx) for lvl, idx, text, vec, title, ctx in rows],
+                )
+            return True
 
     async def clear_page_embeddings(self, page_id: str) -> None:
         await self.pool.execute("DELETE FROM notion_embeddings WHERE page_id = $1", page_id)

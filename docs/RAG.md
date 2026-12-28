@@ -406,7 +406,7 @@ Niles uses **document-structure-aware chunking** because Notion pages are inhere
 
 1. **`_split_by_headings(text)`** -- Split on `# / ## / ###` lines into sections. Track heading hierarchy so `## Sub` under `# Main` gets context `"# Main > ## Sub"`. Code blocks are masked (`_mask_code_blocks`) so bash comments like `# install deps` don't trigger false splits.
 
-2. **`_split_section(body)`** -- Within each section, split by paragraph boundaries respecting `chunk_size` with `chunk_overlap`. These are configurable via the `notion_chunk_size` (default: 600 chars) and `notion_chunk_overlap` (default: 100 chars) settings; the `NotionEmbeddingPipeline.__init__` only supplies the fallback defaults. No overlap across section boundaries.
+2. **`_split_section(body)`** -- Split long paragraphs as needed. The body limit (`notion_chunk_size`, default 600 characters) includes overlap (`notion_chunk_overlap`, default 100), but excludes the breadcrumb prefix. Sections do not overlap.
 
 3. **Prefix each chunk** with breadcrumb context: `[Wiki > Setup > # Installation] actual content here`
 
