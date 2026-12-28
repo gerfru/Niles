@@ -660,6 +660,27 @@ class TestEmbedPendingWithSummarizer:
 
 
 class TestForceReembed:
+    @pytest.mark.parametrize(("count", "all_batches"), [(201, True), (401, True), (401, False)])
+    async def test_failed_first_page_does_not_starve_later_batches(self, count, all_batches):
+        pages = [{"id": f"{i:03d}", "title": "", "content_text": f"page {i}", "synced_at": i} for i in range(count)]
+        store = AsyncMock(spec=NotionStore)
+        store.page_hierarchy.return_value = []
+        store.pending_pages.side_effect = lambda limit, after: [p for p in pages if p["id"] > (after or "")][:limit]
+        store.pending_count.return_value = 1
+        embedder = AsyncMock(spec=OllamaEmbedder)
+        embedder.embed.side_effect = [None] + [[0.1]] * (count - 1)
+        pipeline = NotionEmbeddingPipeline(store, embedder)
+
+        stats = await pipeline.embed_pending(all_batches=all_batches)
+
+        attempted = count if all_batches else 200
+        assert stats["errors"] == 1
+        assert stats["pages_embedded"] == attempted - 1
+        assert [call.args[0] for call in embedder.embed.await_args_list] == [f"page {i}" for i in range(attempted)]
+        assert [call.args[0] for call in store.replace_embeddings.await_args_list] == [
+            p["id"] for p in pages[1:attempted]
+        ]
+
     async def test_marks_all_pages(self):
         pipe, pool, _ = _pipeline()
         pool.execute = AsyncMock(return_value="UPDATE 378")

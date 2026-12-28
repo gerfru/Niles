@@ -137,14 +137,15 @@ tests/integration/test_memory_integration.py:
     TestMemorySet.test_set_and_get_string: [20, [24], "storage"]
     TestMemorySet.test_upsert_overwrites: [33, [38], "storage"]
 tests/integration/test_notion_integration.py:
-  sha256: 8940276f7368a5d51cb70f8fd2e11c4b5ad06d02abaa74d9d62629d1d95f2131
+  sha256: 33dee6d3c2312ba5282a5f971017bb5d2e722dd5cd1d1c9e8797ee1a69d2343e
   tests:
-    TestNotionRetriever.test_search_empty_db: [68, [71], "?TREFFER.C01"]
-    TestNotionRetriever.test_search_with_seeded_data: [73, [109, 110, 127, 129], "TREFFER.C01"]
-    TestNotionStore.test_version_and_vector_lifecycle: [25, [31, 32, 37, 39, 42, 44, 46], "ENTZUG.C02 P10.C03"]
-    TestOllamaEmbedder.test_embed_returns_vector: [50, [52, 53, 54], "shape"]
-    TestOllamaEmbedder.test_embed_with_document_prefix: [61, [63, 64], "shape"]
-    TestOllamaEmbedder.test_embed_with_query_prefix: [56, [58, 59], "shape"]
+    TestNotionRetriever.test_search_empty_db: [98, [101], "?TREFFER.C01"]
+    TestNotionRetriever.test_search_with_seeded_data: [103, [139, 140, 157, 159], "TREFFER.C01"]
+    TestNotionStore.test_rebuild_renamed_path_and_clear_unusable_content: [57, [65, 67, 69, 70, 72, 73, 75, 76], "INDEX.C04 ?ENTZUG.C02"]
+    TestNotionStore.test_version_and_vector_lifecycle: [29, [35, 38, 40, 42, 45, 48, 49, 51, 52, 54, 55], "ATOM.C01 ENTZUG.C04 ?P10.C03"]
+    TestOllamaEmbedder.test_embed_returns_vector: [80, [82, 83, 84], "shape"]
+    TestOllamaEmbedder.test_embed_with_document_prefix: [91, [93, 94], "shape"]
+    TestOllamaEmbedder.test_embed_with_query_prefix: [86, [88, 89], "shape"]
 tests/integration/test_signal_integration.py:
   sha256: 157e8df8a37cd291bf1010e3a1c3fb965ca595e72f919e8cfa9ee0acb65242ca
   tests:
@@ -864,7 +865,7 @@ tests/test_network.py:
     TestResolvePublicIp.test_returns_none_on_private: [30, [32], "ZIELE.C02"]
     TestResolvePublicIp.test_returns_public_ip: [16, [18], "ZIELE.C02"]
 tests/test_notion_embeddings.py:
-  sha256: 84b74d887e3dcc637553b04411532bf27c04fb5718a87a2e4501c29b5146dc4d
+  sha256: 89326dbf5cafc572c786b6538bb1f91972868eb94cc8e64dd0add2e1adbde4cb
   tests:
     TestBuildBreadcrumbs.test_child_with_parent: [289, [296, 297], "?INDEX.C03"]
     TestBuildBreadcrumbs.test_max_depth_limits_ancestors: [299, [308, 309], "?INDEX.C03"]
@@ -900,8 +901,9 @@ tests/test_notion_embeddings.py:
     TestEmbedPendingWithSummarizer.test_summary_generated_and_inserted: [547, [560, 561, 562, 565, 566, 567], "adapter"]
     TestEmbedPendingWithSummarizer.test_summary_has_breadcrumb_prefix: [638, [656], "?INDEX.C03"]
     TestEmbedPendingWithSummarizer.test_summary_insert_includes_metadata: [622, [636], "?INDEX.C03"]
-    TestForceReembed.test_marks_all_pages: [663, [669, 671], "storage"]
-    TestForceReembed.test_zero_pages: [673, [679], "storage"]
+    TestForceReembed.test_failed_first_page_does_not_starve_later_batches: [664, [677, 678, 679, 680], "FEHLER.C01 LIMIT.C05"]
+    TestForceReembed.test_marks_all_pages: [684, [690, 692], "storage"]
+    TestForceReembed.test_zero_pages: [694, [700], "storage"]
     TestHeadingAwareChunking.test_fallback_without_headings: [260, [266], "format"]
     TestHeadingAwareChunking.test_heading_provides_context_in_prefix: [233, [237, 238, 239, 240, 241], "format"]
     TestHeadingAwareChunking.test_multiple_sections_get_separate_chunks: [243, [247, 248, 249], "format"]
