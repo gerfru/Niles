@@ -508,6 +508,8 @@ Maximum per page: 1 summary + 2 detail chunks. Prevents one long page from domin
 
 ### 3.7 Context Injection
 
+In ordinary tool chat, a single successful Notion search starts an answer-only round. Niles repeats the current question after the excerpts in the model input, not in saved history. No further tools are offered in that round. Mixed tool calls and the dedicated Notion web mode keep their existing flow.
+
 **Module:** `src/niles/sources/web/_chat.py`
 
 When Notion search returns results, the chat handler:

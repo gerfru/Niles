@@ -6,7 +6,7 @@ import re
 
 from ..answer_sources import safe_sources
 from ..types import AnswerSource
-from .context import WEB_SEARCH
+from .context import NOTION_QUESTION_REPEAT, WEB_SEARCH
 
 _REFERENCE = re.compile(r"\[(\d+)\](?!\()")
 _RESULT = re.compile(r"^\[(\d+)\] [^\n]*\n(https?://[^\s<>]+)\n", re.MULTILINE)
@@ -21,8 +21,11 @@ def _unique_links(pattern: re.Pattern[str], text: str) -> dict[str, str]:
 
 
 def _turn(messages: list[dict]) -> list[dict]:
-    start = next((i for i in reversed(range(len(messages))) if messages[i]["role"] == "user"), 0)
-    return messages[start:]
+    # The answer-only reminder belongs to the same turn as its retrieved sources.
+    for i in reversed(range(len(messages))):
+        if messages[i]["role"] == "user" and messages[i].get("name") != NOTION_QUESTION_REPEAT:
+            return messages[i:]
+    return messages
 
 
 def _sources(messages: list[dict], *, previous: bool = False) -> dict[str, str]:
