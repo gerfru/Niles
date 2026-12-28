@@ -132,6 +132,10 @@ Use PostgreSQL 15 or later. Back up the database and verify that the backup rest
 
 Check event counts and source assignments, then sync each calendar. This can recover previously overwritten meetings only if they still exist upstream. Once different sources store the same UID, a downgrade to 016 fails rather than dropping meetings. Fix forward or restore the matching pre-upgrade backup and application together.
 
+For calendar or contact sync errors, check the source status and retry after correcting the connection or invalid data. Partial runs are not successful refreshes. For Notion index maintenance see [RAG](docs/RAG.md).
+
+Calendar sync reconciles missing and cancelled events only in the requested window (30 days back to 365 days ahead), for the source and collections actually read. A failed collection, invalid event or series exceeding 500 occurrences prevents replacement. Correct the feed before retrying. Run a single application process: the scheduler and per-source locks are process-local.
+
 ## Documentation
 
 | | |

@@ -136,26 +136,6 @@ class EventStore:
     async def upsert_event(self, event: dict, source_id: int | None) -> None:
         await self.pool.execute(_UPSERT_EVENT_SQL, *self._event_args(event, source_id))
 
-    async def save_occurrences(self, event: dict, expanded: list[dict], source_id: int | None) -> None:
-        """Replace a recurring series atomically, including an empty window."""
-        try:
-            if not event.get("rrule"):
-                await self.upsert_event(expanded[0], source_id)
-                return
-            async with self.pool.acquire() as conn, conn.transaction():
-                await conn.execute(
-                    """
-                    DELETE FROM events WHERE source_id IS NOT DISTINCT FROM $1
-                      AND (caldav_uid = $2 OR starts_with(caldav_uid, $2 || '@'))
-                    """,
-                    source_id,
-                    event["caldav_uid"],
-                )
-                if expanded:
-                    await conn.executemany(_UPSERT_EVENT_SQL, [self._event_args(occ, source_id) for occ in expanded])
-        except asyncpg.PostgresError as exc:
-            raise EventWriteError("Could not persist calendar events") from exc
-
     async def save_snapshot(
         self,
         events: list[dict],

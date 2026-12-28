@@ -4,6 +4,7 @@
 import logging
 import re
 
+import defusedxml.ElementTree as ET
 import httpx
 
 from niles.contact_store import ContactStore
@@ -14,11 +15,8 @@ logger = logging.getLogger(__name__)
 
 # PROPFIND body to list vCard resources
 _PROPFIND_BODY = (
-    '<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>'
+    '<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/></D:prop></D:propfind>'
 )
-
-# Namespace-agnostic regex for href elements containing .vcf paths
-_HREF_REGEX = re.compile(r"<(?:[dD]:)?href[^>]*>\s*([^<]*\.vcf)\s*</(?:[dD]:)?href>", re.IGNORECASE)
 
 
 class CardDAVSync:
@@ -55,21 +53,19 @@ class CardDAVSync:
             if exc.response.status_code == 401:
                 return False, "Authentifizierung fehlgeschlagen (401)."
             return False, f"Server-Fehler: HTTP {exc.response.status_code}"
+        except ValueError, ET.ParseError:
+            return False, "Ungültige oder unvollständige CardDAV-Antwort."
         except (httpx.HTTPError, OSError) as exc:
             return False, f"Verbindung fehlgeschlagen: {exc}"
 
     async def sync_contacts(self) -> int:
         """Run a full CardDAV sync. Returns number of synced contacts."""
         if not self.carddav_url:
-            return 0
+            raise ValueError("Keine CardDAV URL konfiguriert.")
 
         logger.info("Starting CardDAV contact sync...")
 
-        try:
-            vcf_urls = await self._propfind()
-        except Exception:
-            logger.exception("PROPFIND failed")
-            return 0
+        vcf_urls = await self._propfind()
 
         if not vcf_urls:
             logger.warning("No vCard URLs found")
@@ -81,10 +77,7 @@ class CardDAVSync:
         for url in vcf_urls:
             try:
                 vcard_text = await self._fetch_vcard(url)
-                if not vcard_text:
-                    continue
-
-                contact = self._parse_vcard(vcard_text, url)
+                contact = self._parse_vcard(vcard_text, url) if vcard_text else None
                 if not contact:
                     continue
 
@@ -93,6 +86,8 @@ class CardDAVSync:
             except Exception:
                 logger.exception("Failed to sync vCard: %s", url)
 
+        if count != len(vcf_urls):
+            raise ValueError(f"CardDAV: {count} von {len(vcf_urls)} Kontakten synchronisiert.")
         logger.info("Synced %d contacts", count)
         return count
 
@@ -116,13 +111,17 @@ class CardDAVSync:
         )
         response.raise_for_status()
 
-        xml = response.text
-        if not xml or len(xml) < 100:
-            logger.warning("Empty or too short PROPFIND response")
-            return []
-
-        urls = _HREF_REGEX.findall(xml)
-        return [u.strip() for u in urls if u.strip()]
+        root = ET.fromstring(response.text)
+        if root.tag != "{DAV:}multistatus":
+            raise ValueError("Ungültige CardDAV-Antwort.")
+        urls = []
+        for item in root.findall("{DAV:}response"):
+            href = item.findtext("{DAV:}href", "").strip()
+            if not href or any(not re.match(r"^HTTP/\S+ 2\d\d\b", s.text or "") for s in item.iter("{DAV:}status")):
+                raise ValueError("Unvollständige CardDAV-Antwort.")
+            if href.lower().endswith(".vcf"):
+                urls.append(href)
+        return urls
 
     @retry_http
     async def _fetch_vcard(self, url: str) -> str | None:
