@@ -143,11 +143,13 @@ class EventStore:
         start: datetime,
         end: datetime,
         collections: list[str] | None = None,
+        *,
+        complete: bool = True,
     ) -> None:
-        """Reconcile a complete ICS feed or only the CalDAV collections actually queried."""
+        """Only a complete snapshot can prove that an event was removed."""
         try:
             async with self.pool.acquire() as conn, conn.transaction():
-                if source_id is not None:
+                if complete and source_id is not None:
                     await conn.execute(
                         """
                         DELETE FROM events WHERE source_id = $1 AND dtstart >= $2 AND dtstart < $3

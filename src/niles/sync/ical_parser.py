@@ -6,11 +6,41 @@ Used by both CalDAV sync and ICS subscription sync.
 
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from pydantic import BaseModel, Field, field_validator
+
 logger = logging.getLogger(__name__)
+
+ICS_PARTIAL = "ics_partial"
+_MAX_DETAILS = 10
+
+
+class IcsIssue(BaseModel):
+    reason: str
+    title: str = Field(max_length=100)
+    day: date | None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def display_title(cls, title: object) -> str:
+        if not isinstance(title, str):
+            raise ValueError("Invalid calendar title")
+        return "Titel ausgeblendet" if "://" in title else title[:100]
+
+
+class IcsReport(BaseModel):
+    imported: int = Field(default=0, ge=0)
+    skipped: int = Field(default=0, ge=0)
+    detached: int = Field(default=0, ge=0)
+    details: list[IcsIssue] = Field(default_factory=list, max_length=_MAX_DETAILS)
+
+    def note(self, reason: str, title: str, start: datetime | None) -> None:
+        if len(self.details) < _MAX_DETAILS:
+            self.details.append(IcsIssue(reason=reason, title=title, day=start.date() if start else None))
+
 
 # Regex to parse DTSTART/DTEND lines with optional parameters
 _DT_LINE_REGEX = re.compile(r"(DTSTART|DTEND)([^:]*):(.+)")
@@ -63,7 +93,7 @@ def parse_dt(line: str) -> tuple[datetime | None, bool]:
     value = match.group(3).strip()
 
     # All-day event: VALUE=DATE
-    if "VALUE=DATE" in params.upper():
+    if "VALUE=DATE" in params.upper().split(";"):
         try:
             dt = datetime.strptime(value, "%Y%m%d").replace(tzinfo=timezone.utc)
             return dt, True
@@ -81,7 +111,7 @@ def parse_dt(line: str) -> tuple[datetime | None, bool]:
             dt = datetime.strptime(value, "%Y%m%dT%H%M%S").replace(tzinfo=tz)
             return dt, False
         except ValueError, KeyError:
-            logger.warning("Failed to parse datetime with TZID=%s: %s", tz_name, value)
+            logger.warning("Failed to parse calendar datetime with timezone")
             return None, False
 
     # UTC (trailing Z)
@@ -109,7 +139,7 @@ def _parse_exdate_line(line: str) -> list[datetime]:
     params = line[:colon_idx]
     values_str = line[colon_idx + 1 :].strip()
 
-    is_date = "VALUE=DATE" in params.upper()
+    is_date = "VALUE=DATE" in params.upper().split(";")
 
     tzid = None
     tzid_match = re.search(r"TZID=([^;:]+)", params)
@@ -137,7 +167,7 @@ def _parse_exdate_line(line: str) -> list[datetime]:
                 dt = datetime.strptime(val, "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
             results.append(dt)
         except ValueError:
-            logger.warning("Failed to parse EXDATE value: %s", val)
+            logger.warning("Failed to parse EXDATE value")
     return results
 
 
@@ -179,10 +209,10 @@ def _apply_vevent_line(event: dict, line: str) -> None:
         try:
             event["exdates"].extend(_parse_exdate_line(line))
         except ValueError, IndexError:
-            logger.warning("Failed to parse EXDATE line: %s", line)
+            logger.warning("Failed to parse EXDATE line")
 
 
-def parse_icalendar(ics_text: str, url: str) -> dict | None:
+def parse_icalendar(ics_text: str, url: str, *, allow_untitled: bool = False) -> dict | None:
     """Parse iCalendar text into an event dict. Returns None if invalid.
 
     Extracts the first VEVENT from the given iCalendar text.
@@ -217,9 +247,10 @@ def parse_icalendar(ics_text: str, url: str) -> dict | None:
         if in_vevent:
             _apply_vevent_line(event, line)
 
-    # Skip events without summary
     if not event["summary"]:
-        return None
+        if not allow_untitled:
+            return None
+        event["summary"] = "Ohne Titel"
 
     # Skip events without start time
     if not event["dtstart"]:
@@ -253,7 +284,7 @@ def _exdate_lookup(event: dict) -> set:
     return {d.astimezone(timezone.utc).replace(microsecond=0) for d in exdates}
 
 
-def _parse_rrule(rrule_str: str, dtstart: datetime, summary: str) -> Any:
+def _parse_rrule(rrule_str: str, dtstart: datetime) -> Any:
     """Parse an RRULE string to a dateutil rule, or None on failure/missing dep."""
     try:
         from dateutil.rrule import rrulestr
@@ -264,7 +295,7 @@ def _parse_rrule(rrule_str: str, dtstart: datetime, summary: str) -> Any:
     try:
         return rrulestr(rule_value, dtstart=dtstart)
     except ValueError, TypeError:
-        logger.warning("Failed to parse RRULE for '%s': %s", summary, rrule_str)
+        logger.warning("Failed to parse calendar recurrence rule")
         return None
 
 
@@ -304,10 +335,10 @@ def expand_recurring_event(
     if not rrule_str:
         return [_strip_recurrence_fields(event)]
 
-    rule = _parse_rrule(rrule_str, event["dtstart"], event.get("summary", ""))
+    rule = _parse_rrule(rrule_str, event["dtstart"])
     if rule is None:
         if strict:
-            raise ValueError("Invalid calendar recurrence")
+            raise _SeriesError("Invalid calendar recurrence")
         return [_strip_recurrence_fields(event)]
 
     duration = _occurrence_duration(event)
@@ -325,14 +356,11 @@ def expand_recurring_event(
             continue
         if len(results) >= _MAX_OCCURRENCES:
             if strict:
-                raise ValueError("Calendar recurrence exceeds the occurrence limit")
+                raise _SeriesError("Calendar recurrence exceeds the occurrence limit")
             logger.warning("Capped RRULE expansion at %d", _MAX_OCCURRENCES)
             break
 
         results.append(_build_occurrence(event, occ_start, duration, original_uid))
-
-    if not results:
-        logger.debug("No occurrences in window for recurring event '%s'", event.get("summary", ""))
 
     return results
 
@@ -364,46 +392,84 @@ def _split_vevents(ics_text: str) -> list[str]:
     return blocks
 
 
-def calendar_events(text: str, url: str, start: datetime, end: datetime, prefix: str = "") -> list[dict]:
-    """Validate a full resource before allowing absence to mean deletion."""
-    masters: dict[str, dict] = {}
-    exceptions: dict[str, list[datetime]] = {}
-    overrides = []
+def calendar_events(
+    text: str, url: str, start: datetime, end: datetime, prefix: str = "", *, report: IcsReport | None = None
+) -> list[dict]:
+    """Keep CalDAV strict. ICS callers collecting errors must not reconcile deletions."""
+    groups: dict[str, list[str]] = {}
     for block in _split_vevents(text):
         uid = re.search(r"^UID:(.+)$", block, re.MULTILINE)
-        if not uid or not uid[1].strip():
-            raise ValueError("Missing calendar UID")
-        key = prefix + uid[1].strip()
+        groups.setdefault(uid[1].strip() if uid else "", []).append(block)
+
+    events = []
+    for key, blocks in groups.items():
+        try:
+            if not key:
+                raise _SeriesError("Missing calendar UID")
+            events.extend(_series_events(blocks, prefix + key, url, start, end, report))
+        except (ValueError, OverflowError) as exc:
+            if report is None:
+                raise
+            report.skipped += 1
+            lines = blocks[0].splitlines()
+            title = next((_extract_value(line) for line in lines if line.startswith("SUMMARY")), "")
+            dt = next((parse_dt(line)[0] for line in lines if line.startswith("DTSTART")), None)
+            report.note(str(exc) if isinstance(exc, _SeriesError) else "Invalid calendar recurrence", title, dt)
+    if report is not None:
+        report.imported = len(events)
+    return events
+
+
+class _SeriesError(ValueError):
+    """A fixed reason without feed contents, safe for the owner's sync report."""
+
+
+def _series_events(
+    blocks: list[str], key: str, url: str, start: datetime, end: datetime, report: IcsReport | None
+) -> list[dict]:
+    """An invalid override must not cause the original occurrence to reappear."""
+    master = None
+    exceptions = []
+    overrides = []
+    for block in blocks:
         recurrence = re.search(r"^RECURRENCE-ID([;:].*)$", block, re.MULTILINE)
         cancelled = "STATUS:CANCELLED" in block.upper().splitlines()
         if recurrence:
-            original, _ = parse_dt("DTSTART" + recurrence[1])
+            original, original_all_day = parse_dt("DTSTART" + recurrence[1])
             if original is None or "RANGE=" in recurrence[1]:
-                raise ValueError("Unsupported recurrence exception")
-            exceptions.setdefault(key, []).append(original)
+                raise _SeriesError("Unsupported recurrence exception")
+            exceptions.append(original)
         if cancelled:
             continue
-        event = parse_icalendar(block, url)
+        event = parse_icalendar(block, url, allow_untitled=report is not None)
         if not event:
-            raise ValueError("Invalid calendar event")
+            raise _SeriesError("Invalid calendar event")
         if any(line.startswith("RDATE") for line in block.splitlines()):
-            raise ValueError("Unsupported calendar recurrence dates")
+            raise _SeriesError("Unsupported calendar recurrence dates")
         if any(line.startswith("DTEND") for line in block.splitlines()) and event["dtend"] is None:
-            raise ValueError("Invalid calendar end date")
+            raise _SeriesError("Invalid calendar end date")
         event["caldav_uid"] = key
         if recurrence:
-            overrides.append((key, exceptions[key][-1], event))
-        elif key in masters:
-            raise ValueError("Duplicate calendar UID")
+            overrides.append((exceptions[-1], original_all_day, event))
+        elif master is not None:
+            raise _SeriesError("Duplicate calendar UID")
         else:
-            masters[key] = event
-    for key, dates in exceptions.items():
-        if key not in masters or not masters[key]["rrule"]:
-            raise ValueError("Missing recurrence master")
-        masters[key]["exdates"].extend(dates)
-    events = [occ for event in masters.values() for occ in expand_recurring_event(event, start, end, strict=True)]
-    for key, original, event in overrides:
-        master = masters[key]
+            master = event
+    if exceptions and master is None and report is not None and len(exceptions) == len(blocks) and overrides:
+        if any(event["rrule"] for _, _, event in overrides) or len(set(exceptions)) != len(exceptions):
+            raise _SeriesError("Unsupported recurrence exception")
+        for original, all_day, event in overrides:
+            event["caldav_uid"] = _occurrence_uid(key, original, all_day)
+            report.note("Detached occurrence", event["summary"], event["dtstart"])
+        report.detached += len(overrides)
+        return [_strip_recurrence_fields(event) for _, _, event in overrides]
+    if exceptions and (master is None or not master["rrule"]):
+        raise _SeriesError("Missing recurrence master")
+    if master is None:
+        return []
+    master["exdates"].extend(exceptions)
+    events = expand_recurring_event(master, start, end, strict=True)
+    for original, _, event in overrides:
         local = original.astimezone(master["dtstart"].tzinfo)
         event["caldav_uid"] = _occurrence_uid(key, local, master["all_day"])
         events.append(event)

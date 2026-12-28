@@ -27,7 +27,7 @@ from .caldav import (
     _SYNC_DAYS_FUTURE,
     _SYNC_DAYS_PAST,
 )
-from .ical_parser import calendar_events
+from .ical_parser import ICS_PARTIAL, IcsReport, calendar_events
 
 logger = logging.getLogger(__name__)
 
@@ -214,12 +214,24 @@ class CalendarSourceManager:
             now = datetime.now(timezone.utc)
             start = now - timedelta(days=_SYNC_DAYS_PAST)
             end = now + timedelta(days=_SYNC_DAYS_FUTURE)
-            events = calendar_events(ics_text, url, start, end, f"ics-{source_id}-")
-            await self._events.save_snapshot(events, source_id, start, end)
+            report = IcsReport()
+            events = calendar_events(ics_text, url, start, end, f"ics-{source_id}-", report=report)
+            complete = not (report.skipped or report.detached)
+            await self._events.save_snapshot(events, source_id, start, end, complete=complete)
         except Exception as exc:
             await self._events.set_error(source_id, redact_credentials(str(exc))[:500])
             raise
-        await self._events.set_synced(source_id)
+        if not complete:
+            logger.warning(
+                "Partial ICS sync for source %d: imported %d, detached %d, skipped %d groups",
+                source_id,
+                report.imported,
+                report.detached,
+                report.skipped,
+            )
+            await self._events.set_error(source_id, f"{ICS_PARTIAL}:{report.model_dump_json()}")
+        else:
+            await self._events.set_synced(source_id)
         return len(events)
 
     async def _sync_caldav(self, source: dict) -> int:

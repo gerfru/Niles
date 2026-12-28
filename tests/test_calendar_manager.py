@@ -538,3 +538,71 @@ class TestClaimOrphanSources:
         pool.execute.return_value = "UPDATE 0"
         count = await manager.claim_orphan_sources(user_id=1)
         assert count == 0
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "UID:orphan\nRECURRENCE-ID:20260102T090000Z\nSTATUS:CANCELLED",
+        "UID:broken\nSUMMARY:Missing start",
+        "UID:series\nSUMMARY:Daily\nDTSTART:20260101T090000Z\nRRULE:FREQ=DAILY\nEND:VEVENT\n"
+        "BEGIN:VEVENT\nUID:series\nRECURRENCE-ID:20260102T090000Z\nSUMMARY:Missing start",
+    ],
+)
+async def test_partial_ics_preserves_existing_events_until_complete(manager, pool, invalid):
+    from niles.sources.web._source_display import display_sources
+    from niles.sync.ical_parser import calendar_events
+
+    source = {"id": 5, "name": "Work", "source_type": "ics", "url": "https://example.org/feed"}
+    valid = "BEGIN:VEVENT\nUID:valid\nSUMMARY:Meeting\nDTSTART;VALUE=DATE-TIME:20260101T090000Z\nEND:VEVENT"
+    partial = f"BEGIN:VCALENDAR\nBEGIN:VEVENT\n{invalid}\nEND:VEVENT\n{valid}\nEND:VCALENDAR"
+    complete = f"BEGIN:VCALENDAR\n{valid}\nEND:VCALENDAR"
+    conn = pool.acquire.return_value.__aenter__.return_value
+    with patch.object(manager, "_fetch_ics", side_effect=[partial, complete]):
+        assert await manager._sync_ics(source) == 1
+        assert [row[6] for row in conn.executemany.await_args.args[1]] == ["ics-5-valid"]
+        conn.execute.assert_not_awaited()
+        error = pool.execute.await_args.args[1]
+        assert "Teilweise synchronisiert" in display_sources([dict(source, last_error=error)])[0]["last_error"]
+        assert "last_synced" not in pool.execute.await_args.args[0]
+
+        assert await manager._sync_ics(source) == 1
+        assert "DELETE FROM events" in conn.execute.await_args.args[0]
+        assert "last_error = NULL" in pool.execute.await_args.args[0]
+
+    start, end = conn.execute.await_args.args[2:4]
+    with pytest.raises(ValueError):
+        calendar_events(partial, source["url"], start, end)
+
+
+async def test_ics_imports_detached_occurrence_and_explains_it_to_owner(manager, pool):
+    from niles.sources.web._core import templates
+    from niles.sources.web._source_display import display_sources
+
+    source = {"id": 9, "name": "Work", "source_type": "ics", "url": "https://example.org/private.ics"}
+    feed = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:private-series
+RECURRENCE-ID:20270101T090000Z
+DTSTART:20270102T100000Z
+SUMMARY:Team <script>
+END:VEVENT
+BEGIN:VEVENT
+UID:empty
+DTSTART:20270103T090000Z
+END:VEVENT
+END:VCALENDAR"""
+    with patch.object(manager, "_fetch_ics", return_value=feed):
+        assert await manager._sync_ics(source) == 2
+    conn = pool.acquire.return_value.__aenter__.return_value
+    conn.execute.assert_not_awaited()
+    rows = conn.executemany.await_args.args[1]
+    assert rows[0][6] == "ics-9-private-series@20270101T090000"
+    assert rows[1][0] == "Ohne Titel"
+    error = pool.execute.await_args.args[1]
+    sources = display_sources([dict(source, last_error=error)])
+    html = templates.get_template("fragments/calendar_sources.html").render(sources=sources)
+    assert "Importiert: 2" in html and "Als Einzeltermin importiert" in html
+    assert "Team &lt;script&gt;" in html and "02.01.2027" in html
+    assert "private" not in html and "übersprungen" not in html
+    assert "Hauptserie" in html and "Sync" in html
