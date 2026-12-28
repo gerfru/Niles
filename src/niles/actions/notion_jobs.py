@@ -47,9 +47,12 @@ class NotionJobs:
     async def _run(self, reembed: bool) -> None:
         if reembed:
             await self._pipeline.force_reembed()
+            stats = await self._pipeline.embed_pending(all_batches=True)
+            if stats["errors"]:
+                raise RuntimeError(f"Notion rebuild failed for {stats['errors']} pages")
         else:
             await self._sync.sync_all()
-        await self._pipeline.embed_pending()
+            await self._pipeline.embed_pending()
 
     @staticmethod
     def _completed(task: asyncio.Task[None]) -> None:

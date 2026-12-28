@@ -4,11 +4,13 @@ import asyncio
 from contextlib import AsyncExitStack
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from itsdangerous import URLSafeTimedSerializer
 
 from niles.actions.notion_jobs import NotionJobs, NotionSetupAction
 from niles.config import Settings
 from niles.sources.web._deps import SessionAuth
+from niles.sources.web._notion import notion_force_reembed
 from niles.sources.web import (
     CSRF_COOKIE_NAME,
     SESSION_COOKIE_NAME,
@@ -332,6 +334,41 @@ class TestNotionDisconnect:
 
 
 class TestNotionSyncTrigger:
+    async def test_incomplete_rebuild_reports_failure(self):
+        pipeline = AsyncMock()
+        pipeline.embed_pending.return_value = {"errors": 2}
+        jobs = NotionJobs(AsyncMock(), pipeline, AsyncExitStack())
+        with pytest.raises(RuntimeError, match="failed for 2 pages"):
+            await jobs._run(reembed=True)
+
+    async def test_manual_rebuild_without_schedule_can_be_cancelled(self):
+        pipeline = AsyncMock()
+        started = asyncio.Event()
+
+        async def blocked(**kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        pipeline.embed_pending.side_effect = blocked
+        sync = AsyncMock()
+        request = _make_request(
+            cookies=_auth_cookies(),
+            headers=_csrf_headers(),
+            settings=_make_settings(feature_notion=True, notion_token="ntn_tok", notion_sync_interval=0),
+            notion_sync=sync,
+            notion_embedder=pipeline,
+        )
+        with patch("niles.sources.web._notion.templates"):
+            await notion_force_reembed(request, request.auth, request.setup)
+        await asyncio.wait_for(started.wait(), timeout=1)
+        jobs = request.setup.jobs
+        assert not jobs.start()
+        await jobs.close()
+        assert jobs._task.cancelled()
+        sync.sync_all.assert_not_awaited()
+        pipeline.force_reembed.assert_awaited_once()
+        pipeline.embed_pending.assert_awaited_once_with(all_batches=True)
+
     async def test_no_sync_available(self):
         request = _make_request(
             cookies=_auth_cookies(),

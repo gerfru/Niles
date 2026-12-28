@@ -71,7 +71,6 @@ No license conflicts detected.
 | APScheduler | MIT | [github.com/agronholm/apscheduler](https://github.com/agronholm/apscheduler) |
 | argon2-cffi | MIT | [github.com/hynek/argon2-cffi](https://github.com/hynek/argon2-cffi) |
 | itsdangerous | BSD | [github.com/pallets/itsdangerous](https://github.com/pallets/itsdangerous) |
-| aiofiles | Apache-2.0 | [github.com/Tinche/aiofiles](https://github.com/Tinche/aiofiles) |
 | websockets | BSD-3-Clause | [github.com/python-websockets/websockets](https://github.com/python-websockets/websockets) |
 | python-dateutil | Apache-2.0 / BSD | [github.com/dateutil/dateutil](https://github.com/dateutil/dateutil) |
 | PyYAML | MIT | [github.com/yaml/pyyaml](https://github.com/yaml/pyyaml) |

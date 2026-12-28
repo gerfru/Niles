@@ -424,6 +424,8 @@ Niles uses **document-structure-aware chunking** because Notion pages are inhere
 
 **Module:** `src/niles/sync/ollama_embedder.py` -- `OllamaEmbedder`
 
+Normal jobs process up to 200 pending pages. An explicit rebuild walks all batches once, even with scheduling disabled. A failed page stays pending. The previous index remains searchable until the replacement for that page version commits. Empty or fully filtered pages lose their old vectors. Run one rebuild after upgrading to apply the new split rules to unchanged pages.
+
 - **Model:** `nomic-embed-text-v2-moe` running locally via Ollama
 - **Dimensions:** 768
 - **Connection:** Persistent `httpx.AsyncClient` for connection pooling. The embedder reuses the `llm_base_url` setting (there is no separate `OLLAMA_BASE_URL`) and calls the `/api/embed` endpoint, e.g. `http://host.docker.internal:11434/api/embed`

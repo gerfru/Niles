@@ -1,10 +1,14 @@
 """Integration tests for NotionRetriever (pgvector + Ollama)."""
 
+from unittest.mock import AsyncMock
+
+import asyncpg
 import pytest
 import pytest_asyncio
 
 from niles.actions.notion import NotionRetriever
 from niles.notion_store import NotionStore
+from niles.sync.notion_embeddings import NotionEmbeddingPipeline
 from niles.sync.ollama_embedder import OllamaEmbedder
 
 from .conftest import OLLAMA_BASE_URL, SingleConnectionPool
@@ -29,21 +33,47 @@ class TestNotionStore:
         vector = [1.0] + [0.0] * 767
         await store.upsert_page(page_id, "Manual", None, "page", "First", "one", "/manual", None)
         assert (await store.page_version(page_id))["content_md5"] == "one"
-        assert page_id in {row["id"] for row in await store.pending_pages(200)}
-        await store.upsert_embedding(page_id, 1, 0, "First", vector, "Manual", "# Intro")
-        await store.upsert_embedding(page_id, 1, 0, "Updated", vector, "Manual", "# Setup")
-        await store.mark_embedded(page_id)
-        await store.update_last_edited(page_id, None)
+        version = next(row["synced_at"] for row in await store.pending_pages(200) if row["id"] == page_id)
+        rows = [(1, 0, "First", vector, "Manual", "# Setup")]
+        assert await store.replace_embeddings(page_id, version, rows)
+        await store.update_last_edited(page_id, None, "/new")
         assert page_id not in {row["id"] for row in await store.pending_pages(200)}
         matches = await store.search_candidates(vector, 0.9, 5)
-        assert [(r["chunk_text"], r["heading_context"]) for r in matches if r["page_id"] == page_id] == [
-            ("Updated", "# Setup")
+        assert [(r["chunk_text"], r["heading_context"], r["page_url"]) for r in matches if r["page_id"] == page_id] == [
+            ("First", "# Setup", "/new")
         ]
         assert not await store.search_candidates(vector, 1.0, 5)
         await store.upsert_page(page_id, "Manual", None, "page", "Second", "two", "/manual", None)
-        assert page_id in {row["id"] for row in await store.pending_pages(200)}
-        await store.clear_page_embeddings(page_id)
+        newer = next(row["synced_at"] for row in await store.pending_pages(200) if row["id"] == page_id)
+        assert not await store.replace_embeddings(page_id, version, [])
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await store.replace_embeddings(page_id, newer, rows * 2)
+        assert any(r["page_id"] == page_id for r in await store.search_candidates(vector, 0.9, 5))
+        assert await store.replace_embeddings(page_id, newer, rows)
+        await store.delete_pages([page_id])
+        assert not await db_conn.fetchval("SELECT COUNT(*) FROM notion_embeddings WHERE page_id = $1", page_id)
         assert not any(r["page_id"] == page_id for r in await store.search_candidates(vector, 0.9, 5))
+
+    async def test_rebuild_renamed_path_and_clear_unusable_content(self, pool_in_tx, db_conn):
+        await db_conn.execute("DELETE FROM notion_pages")
+        store = NotionStore(pool_in_tx)
+        await store.upsert_page("root", "Old", None, "page", "", "", "/", None)
+        await store.upsert_page("child", "Guide", "root", "page", "a" * 1400, "one", "/child", None)
+        embedder = AsyncMock()
+        embedder.embed.return_value = [1.0] + [0.0] * 767
+        pipeline = NotionEmbeddingPipeline(store, embedder)
+        assert (await pipeline.embed_pending())["chunks_created"] == 3
+        await store.upsert_page("root", "New", None, "page", "", "", "/", None, path_changed=True)
+        assert [r["id"] for r in await store.pending_pages(10)] == ["child"]
+        await pipeline.force_reembed()
+        assert (await pipeline.embed_pending(all_batches=True))["chunks_created"] == 3
+        assert await db_conn.fetchval("SELECT bool_and(page_title = 'New > Guide') FROM notion_embeddings")
+        await store.upsert_page("child", "Guide", "root", "page", "", "", "/child", None)
+        assert not await db_conn.fetchval("SELECT COUNT(*) FROM notion_embeddings")
+        assert await store.pending_count() == 0
+        await store.upsert_page("child", "Guide", "root", "page", "!!!", "two", "/child", None)
+        assert (await pipeline.embed_pending())["pages_embedded"] == 1
+        assert (await pipeline.embed_pending())["pages_embedded"] == 0
 
 
 class TestOllamaEmbedder:
@@ -162,13 +192,13 @@ async def _rank_s6(case, pool_in_tx, db_conn, embedder):
         vec = await embedder.embed(body, prefix="search_document: ")
         assert vec and len(vec) == 768
         await store.upsert_page(key, key, None, "page", body, key, f"/{key}", None)
-        await store.upsert_embedding(key, 1, 0, body, vec, key, "")
-        await store.mark_embedded(key)
+        version = (await store.pending_pages(1))[0]["synced_at"]
+        assert await store.replace_embeddings(key, version, [(1, 0, body, vec, key, "")])
     retriever = NotionRetriever(store, embedder)
     query = corpus[case][1]
     hits = await retriever.search(query)
     assert hits and hits[0]["page_title"] == case
-    await store.clear_page_embeddings(case)
+    await store.delete_pages([case])
     assert all(r["page_title"] != case for r in await retriever.search(query))
     control = next(k for k in corpus if k != case)
     assert any(r["page_title"] == control for r in await retriever.search(corpus[control][1]))
