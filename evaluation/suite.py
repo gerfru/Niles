@@ -10,6 +10,7 @@ import local
 import methods
 import pairs
 import probes
+import progress
 import run
 import traceability
 
@@ -34,9 +35,9 @@ def measure(folder, prefix, env, targets):
         *targets,
     ]
     with (folder / "pytest.log").open("x") as log:
-        proc = local.command(args, env=env, stdout=log, stderr=subprocess.STDOUT)
+        code = progress.run_pytest(args, cwd=local.ROOT, env=env, log=log)
     raw = run.read(path)
-    run.require(proc.returncode in (0, 1) and proc.returncode == raw["exitcode"])
+    run.require(code in (0, 1) and code == raw["exitcode"])
     return raw
 
 

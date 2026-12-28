@@ -185,3 +185,29 @@ class TestMcpTokenCap:
         assert "[truncated]" in out["result"]
         body = out["result"].split("\n...[truncated]")[0]
         assert count_tokens(body) <= 5
+
+
+def test_notion_answer_repeats_only_current_question_without_offering_tools():
+    from niles.agent.citations import answer_sources
+
+    ctx = _ctx(_settings(llm_num_ctx=4096))
+    question = {"role": "user", "content": "Welche Messung gilt für Dienstag?"}
+    result = {"source": "Bericht", "url": "https://example.org/report", "content": "Dienstag: 18"}
+    messages = [
+        {"role": "system", "content": "Niles"},
+        {"role": "user", "content": "Alt " * 5000},
+        question,
+        {"role": "assistant", "tool_calls": [{"id": "n", "function": {"name": "search_notion"}}]},
+        {"role": "tool", "tool_call_id": "n", "content": json.dumps({"results": [result]})},
+    ]
+    tools = [{"function": {"name": "remember"}}]
+    prompt, offered, _ = ctx.prepare_web_round(messages, tools)
+    assert prompt[1:-1] == [question, messages[3], messages[4]]
+    assert prompt[-1]["role"] == "user" and prompt[-1]["content"] == question["content"]
+    assert [source["url"] for source in answer_sources(prompt, [])] == [result["url"]]
+    assert not answer_sources([*prompt, question], [])
+    assert not offered
+    assert len(messages) == 5 and messages[-1]["role"] == "tool"
+    messages[-1]["content"] = json.dumps({"results": ["Text " * 5000]})
+    with pytest.raises(WebContextFull):
+        ctx.prepare_web_round(messages, tools)
