@@ -49,7 +49,7 @@ def _setup_embed_pending(pool, pending_rows, breadcrumb_rows=None):
     if breadcrumb_rows is None:
         # Auto-generate breadcrumb rows from pending rows
         breadcrumb_rows = [{"id": r["id"], "title": r["title"], "parent_id": None} for r in pending_rows]
-    pool.fetch.side_effect = [breadcrumb_rows, pending_rows]
+    pool.fetch.side_effect = [[dict(r, synced_at="version") for r in pending_rows], breadcrumb_rows]
     pool.acquire = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = pool
     pool.transaction = MagicMock()
@@ -429,20 +429,22 @@ class TestEmbedPending:
 
         assert stats["errors"] == 1
         assert stats["pages_embedded"] == 0
-        # embedded_at should NOT have been updated
-        update_calls = [c[0][0] for c in pool.execute.call_args_list if "embedded_at" in c[0][0]]
-        assert len(update_calls) == 0
+        assert stats["chunks_created"] == 0
+        pool.acquire.assert_not_called()
 
-    async def test_empty_content_skipped(self):
-        pipe, pool, _ = _pipeline()
-        pending = [{"id": "p1", "title": "Empty", "content_text": "   "}]
+    @pytest.mark.parametrize("body", ["   ", "┌──┐│──│└──┘" * 20])
+    async def test_unusable_content_finishes_with_empty_index(self, body):
+        pipe, pool, embedder = _pipeline()
+        pending = [{"id": "p1", "title": "Empty", "content_text": body}]
         _setup_embed_pending(pool, pending)
         pool.fetchval = AsyncMock(return_value=0)
 
         stats = await pipe.embed_pending()
 
-        # _chunk_text returns [] for whitespace, so page is skipped
-        assert stats["pages_embedded"] == 0
+        assert stats["pages_embedded"] == 1
+        assert "DELETE FROM notion_embeddings" in pool.execute.call_args.args[0]
+        pool.executemany.assert_not_awaited()
+        embedder.embed.assert_not_awaited()
 
     async def test_marks_page_embedded(self):
         pipe, pool, embedder = _pipeline(chunk_size=2000)
@@ -454,9 +456,7 @@ class TestEmbedPending:
 
         await pipe.embed_pending()
 
-        # Last execute call should update embedded_at
-        last_call = pool.execute.call_args_list[-1]
-        assert "embedded_at" in last_call[0][0]
+        assert pool.fetchval.call_args_list[0].args[1:] == ("p1", "version")
 
     async def test_embed_uses_document_prefix(self):
         pipe, pool, embedder = _pipeline(chunk_size=2000)
@@ -482,11 +482,8 @@ class TestEmbedPending:
 
         await pipe.embed_pending()
 
-        # Find INSERT calls
-        insert_calls = [c for c in pool.execute.call_args_list if "INSERT" in c[0][0]]
-        assert len(insert_calls) == 1
-        # $2 = chunk_level (LEVEL_DETAIL = 1)
-        assert insert_calls[0][0][2] == LEVEL_DETAIL
+        (detail,) = pool.executemany.call_args.args[1]
+        assert detail[1] == LEVEL_DETAIL
 
     async def test_insert_includes_metadata_columns(self):
         """Detail INSERT passes page_title and heading_context as $6, $7."""
@@ -505,11 +502,8 @@ class TestEmbedPending:
 
         await pipe.embed_pending()
 
-        insert_calls = [c for c in pool.execute.call_args_list if "INSERT" in c[0][0]]
-        assert len(insert_calls) == 1
-        # $6 = page_title (breadcrumb), $7 = heading_context
-        assert insert_calls[0][0][6] == "My Page"
-        assert insert_calls[0][0][7] == "# Setup"
+        (detail,) = pool.executemany.call_args.args[1]
+        assert detail[5:] == ("My Page", "# Setup")
 
     async def test_no_summarizer_skips_summaries(self):
         """Without summarizer, only detail chunks are generated."""
@@ -567,20 +561,10 @@ class TestEmbedPendingWithSummarizer:
         assert stats["chunks_created"] >= 1
         assert stats["pages_embedded"] == 1
 
-        # Find INSERT calls
-        insert_calls = [c for c in pool.execute.call_args_list if "INSERT" in c[0][0]]
-        # Should have at least 2 inserts: 1 summary + 1+ detail
-        assert len(insert_calls) >= 2
-
-        # First insert should be summary (level 0)
-        summary_insert = insert_calls[0]
-        assert summary_insert[0][2] == LEVEL_SUMMARY  # $2 = chunk_level
-        assert summary_insert[0][3] == 0  # $3 = chunk_index
-        assert "This page is about testing." in summary_insert[0][4]  # $4 = text
-
-        # Second insert should be detail (level 1)
-        detail_insert = insert_calls[1]
-        assert detail_insert[0][2] == LEVEL_DETAIL
+        summary, detail = pool.executemany.call_args.args[1]
+        assert summary[1:3] == (LEVEL_SUMMARY, 0)
+        assert "This page is about testing." in summary[3]
+        assert detail[1] == LEVEL_DETAIL
 
     async def test_summary_failure_does_not_block_page(self):
         """If summary generation fails, page is still marked as embedded."""
@@ -648,11 +632,8 @@ class TestEmbedPendingWithSummarizer:
 
         await pipe.embed_pending()
 
-        insert_calls = [c for c in pool.execute.call_args_list if "INSERT" in c[0][0]]
-        summary_insert = insert_calls[0]
-        # $6 = page_title (breadcrumb), $7 = heading_context (empty for summaries)
-        assert summary_insert[0][6] == "Test"
-        assert summary_insert[0][7] == ""
+        summary = pool.executemany.call_args.args[1][0]
+        assert summary[5:] == ("Test", "")
 
     async def test_summary_has_breadcrumb_prefix(self):
         """Summary text includes [Breadcrumb] prefix."""
@@ -671,8 +652,7 @@ class TestEmbedPendingWithSummarizer:
 
         await pipe.embed_pending()
 
-        insert_calls = [c for c in pool.execute.call_args_list if "INSERT" in c[0][0]]
-        summary_text = insert_calls[0][0][4]  # $4 = chunk_text
+        summary_text = pool.executemany.call_args.args[1][0][3]
         assert summary_text.startswith("[Wiki > My Page] ")
 
 

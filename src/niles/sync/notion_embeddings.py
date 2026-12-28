@@ -7,7 +7,7 @@ import logging
 import re
 from typing import NamedTuple
 
-from ..notion_store import NotionStore
+from ..notion_store import EmbeddingRow, NotionStore
 from .notion_summarizer import NotionSummarizer
 from .ollama_embedder import OllamaEmbedder
 
@@ -98,78 +98,51 @@ class NotionEmbeddingPipeline:
 
     async def _embed_summary(
         self,
-        page_id: str,
         content_text: str,
         title: str,
         breadcrumb: str,
-        stats: dict,
-    ) -> None:
-        """Generate and store a level-0 summary embedding for *page_id*."""
-        if not self._summarizer or len(content_text.strip()) < _MIN_CONTENT_FOR_SUMMARY:
-            return
+    ) -> EmbeddingRow | None:
+        """Prepare an optional level-0 summary."""
+        if not self._summarizer:
+            return None
         summary = await self._summarizer.summarize(content_text, title)
         if not summary:
-            stats["summaries_failed"] += 1
-            return
+            return None
         prefix = f"[{breadcrumb}] " if breadcrumb else ""
         summary_text = prefix + summary
         embedding = await self._embedder.embed(summary_text, prefix="search_document: ")
         if embedding is not None:
-            await self._store.upsert_embedding(page_id, LEVEL_SUMMARY, 0, summary_text, embedding, breadcrumb, "")
-            stats["summaries_created"] += 1
-        else:
-            stats["summaries_failed"] += 1
+            return LEVEL_SUMMARY, 0, summary_text, embedding, breadcrumb, ""
+        return None
 
-    async def _embed_detail_chunks(
-        self,
-        page_id: str,
-        chunks: list,
-        stats: dict,
-    ) -> int:
-        """Embed level-1 detail chunks. Returns the number of errors."""
-        errors = 0
-        for idx, chunk_info in enumerate(chunks):
-            embedding = await self._embedder.embed(chunk_info.text, prefix="search_document: ")
+    async def _embed_page(self, page: dict, breadcrumb: str, stats: dict) -> None:
+        content = page["content_text"]
+        chunks = self._chunk_text(content, breadcrumb)
+        rows: list[EmbeddingRow] = []
+        if chunks and self._summarizer and len(content.strip()) >= _MIN_CONTENT_FOR_SUMMARY:
+            try:
+                summary = await self._embed_summary(content, page["title"], breadcrumb)
+                if summary:
+                    rows.append(summary)
+            except Exception:
+                logger.exception("Summary failed for page %s", page["id"])
+            if not rows:
+                stats["summaries_failed"] += 1
+
+        for idx, chunk in enumerate(chunks):
+            embedding = await self._embedder.embed(chunk.text, prefix="search_document: ")
             if embedding is None:
-                errors += 1
-                stats["errors"] += 1
-                continue
-            await self._store.upsert_embedding(
-                page_id,
-                LEVEL_DETAIL,
-                idx,
-                chunk_info.text,
-                embedding,
-                chunk_info.page_title,
-                chunk_info.heading_context,
-            )
-            stats["chunks_created"] += 1
-        return errors
+                raise RuntimeError("Missing detail embedding")
+            rows.append((LEVEL_DETAIL, idx, chunk.text, embedding, chunk.page_title, chunk.heading_context))
 
-    async def _embed_page(
-        self,
-        page_id: str,
-        content_text: str,
-        title: str,
-        breadcrumb: str,
-        stats: dict,
-    ) -> None:
-        """Embed a single page: generate summary + detail chunks."""
-        chunks = self._chunk_text(content_text, breadcrumb)
-        if not chunks:
-            return
+        if not await self._store.replace_embeddings(page["id"], page["synced_at"], rows):
+            raise RuntimeError("Page changed during embedding")
+        stats["pages_embedded"] += 1
+        stats["chunks_created"] += len(chunks)
+        stats["summaries_created"] += len(rows) - len(chunks)
 
-        await self._store.clear_page_embeddings(page_id)
-
-        await self._embed_summary(page_id, content_text, title, breadcrumb, stats)
-        detail_errors = await self._embed_detail_chunks(page_id, chunks, stats)
-
-        if detail_errors == 0:
-            await self._store.mark_embedded(page_id)
-            stats["pages_embedded"] += 1
-
-    async def embed_pending(self) -> dict:
-        """Process all pages that need (re-)embedding.
+    async def embed_pending(self, *, all_batches: bool = False) -> dict:
+        """Process one batch, or visit each pending ID once for a full rebuild.
 
         Returns stats dict with pages_embedded, chunks_created,
         summaries_created, errors.
@@ -186,24 +159,19 @@ class NotionEmbeddingPipeline:
             self._embedder.model,
         )
 
-        breadcrumbs = await self._build_breadcrumbs()
-
-        rows = await self._store.pending_pages(_BATCH_SIZE)
-
-        for row in rows:
-            page_id = row["id"]
-            try:
-                breadcrumb = breadcrumbs.get(page_id, row["title"])
-                await self._embed_page(
-                    page_id,
-                    row["content_text"],
-                    row["title"],
-                    breadcrumb,
-                    stats,
-                )
-            except Exception:
-                logger.exception("Embedding failed for page %s", page_id)
-                stats["errors"] += 1
+        after_id = "" if all_batches else None
+        while rows := await self._store.pending_pages(_BATCH_SIZE, after_id):
+            breadcrumbs = await self._build_breadcrumbs()
+            for row in rows:
+                page_id = row["id"]
+                try:
+                    await self._embed_page(row, breadcrumbs.get(page_id, row["title"]), stats)
+                except Exception:
+                    logger.exception("Embedding failed for page %s", page_id)
+                    stats["errors"] += 1
+            if not all_batches or len(rows) < _BATCH_SIZE:
+                break
+            after_id = rows[-1]["id"]
 
         total_pending = await self._store.pending_count()
         if total_pending:
