@@ -36,7 +36,8 @@ async def test_today_orders_before_paging_and_marks_parallel_starts(
 class TestCalendarWrites:
     async def test_series_rollback_and_empty_window(self, db_conn, pool_in_tx, seed_calendar_source):
         store = EventStore(pool_in_tx)
-        master = {"caldav_uid": "a%_b", "rrule": "FREQ=DAILY"}
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        end = start + timedelta(days=2)
         occurrence = {
             "caldav_uid": "a%_b@20260101",
             "caldav_url": "/event.ics",
@@ -47,18 +48,25 @@ class TestCalendarWrites:
             "description": "",
             "location": "",
         }
-        await store.save_occurrences(master, [occurrence], seed_calendar_source)
-        await store.upsert_event(dict(occurrence, caldav_uid="axyb@20260101"), seed_calendar_source)
+        await store.save_snapshot([occurrence], seed_calendar_source, start, end)
+        await store.upsert_event(
+            dict(occurrence, caldav_uid="axyb@20260101", caldav_url="/other/a.ics"), seed_calendar_source
+        )
+        await store.upsert_event(dict(occurrence, caldav_uid="later", dtstart=end), seed_calendar_source)
         invalid = dict(occurrence, caldav_uid="a%_b@20260102", summary=None)
         with pytest.raises(EventWriteError):
-            await store.save_occurrences(master, [dict(occurrence, summary="Changed"), invalid], seed_calendar_source)
+            await store.save_snapshot([dict(occurrence, summary="Changed"), invalid], seed_calendar_source, start, end)
         query = "SELECT caldav_uid, summary FROM events WHERE source_id = $1"
         assert dict(await db_conn.fetch(query, seed_calendar_source)) == {
             "a%_b@20260101": "Original",
             "axyb@20260101": "Original",
+            "later": "Original",
         }
-        await store.save_occurrences(master, [], seed_calendar_source)
-        assert dict(await db_conn.fetch(query, seed_calendar_source)) == {"axyb@20260101": "Original"}
+        await store.save_snapshot([], seed_calendar_source, start, end, ["/"])
+        assert dict(await db_conn.fetch(query, seed_calendar_source)) == {
+            "axyb@20260101": "Original",
+            "later": "Original",
+        }
 
 
 class TestFindEvent:

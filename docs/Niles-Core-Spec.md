@@ -1153,7 +1153,7 @@ CREATE TABLE IF NOT EXISTS events (
     description TEXT,
     location TEXT,
     transp TEXT DEFAULT 'OPAQUE',
-    caldav_uid TEXT UNIQUE,
+    caldav_uid TEXT,
     caldav_url TEXT,
     source_id INTEGER REFERENCES calendar_sources(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1163,6 +1163,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_dtstart ON events (dtstart);
 CREATE INDEX IF NOT EXISTS idx_events_summary ON events (summary);
 CREATE INDEX IF NOT EXISTS idx_events_source_id ON events (source_id);
+CREATE UNIQUE INDEX events_source_uid ON events (source_id, caldav_uid)
+    NULLS NOT DISTINCT WHERE caldav_uid IS NOT NULL;
 ```
 
 `source_id` links events to their calendar source (NULL = legacy). `ON DELETE CASCADE` automatically removes all events of a source when deleted.
