@@ -11,11 +11,11 @@ _UPSERT_EVENT_SQL = """
         summary, dtstart, dtend, all_day, description, location, caldav_uid,
         caldav_url, source_id, transp, updated_at
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-    ON CONFLICT (caldav_uid) DO UPDATE SET
+    ON CONFLICT (source_id, caldav_uid) WHERE caldav_uid IS NOT NULL DO UPDATE SET
         summary = EXCLUDED.summary, dtstart = EXCLUDED.dtstart, dtend = EXCLUDED.dtend,
         all_day = EXCLUDED.all_day, description = EXCLUDED.description,
         location = EXCLUDED.location, caldav_url = EXCLUDED.caldav_url,
-        source_id = EXCLUDED.source_id, transp = EXCLUDED.transp, updated_at = NOW()
+        transp = EXCLUDED.transp, updated_at = NOW()
 """
 
 
@@ -153,6 +153,35 @@ class EventStore:
                 )
                 if expanded:
                     await conn.executemany(_UPSERT_EVENT_SQL, [self._event_args(occ, source_id) for occ in expanded])
+        except asyncpg.PostgresError as exc:
+            raise EventWriteError("Could not persist calendar events") from exc
+
+    async def save_snapshot(
+        self,
+        events: list[dict],
+        source_id: int | None,
+        start: datetime,
+        end: datetime,
+        collections: list[str] | None = None,
+    ) -> None:
+        """Reconcile a complete ICS feed or only the CalDAV collections actually queried."""
+        try:
+            async with self.pool.acquire() as conn, conn.transaction():
+                if source_id is not None:
+                    await conn.execute(
+                        """
+                        DELETE FROM events WHERE source_id = $1 AND dtstart >= $2 AND dtstart < $3
+                          AND caldav_uid <> ALL($4::text[])
+                          AND ($5::text[] IS NULL OR regexp_replace(caldav_url, '[^/]+$', '') = ANY($5))
+                        """,
+                        source_id,
+                        start,
+                        end,
+                        [e["caldav_uid"] for e in events],
+                        collections,
+                    )
+                if events:
+                    await conn.executemany(_UPSERT_EVENT_SQL, [self._event_args(e, source_id) for e in events])
         except asyncpg.PostgresError as exc:
             raise EventWriteError("Could not persist calendar events") from exc
 

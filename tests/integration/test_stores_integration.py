@@ -1,7 +1,10 @@
 """Integration tests for DB-backed stores."""
 
+from datetime import UTC, datetime
+
 import pytest
 
+from niles.event_store import EventStore
 from niles.memory.history import ConversationHistory
 from niles.notion_store import NotionStore
 from niles.settings_store import SettingsStore
@@ -10,6 +13,33 @@ from niles.vikunja_store import VikunjaCredentialStore
 from niles.whatsapp_store import WhatsAppSessionStore
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")]
+
+
+async def test_shared_invitation_stays_in_both_calendars(pool_in_tx, seed_calendar_source):
+    owner = await pool_in_tx.fetchval(
+        "INSERT INTO users (email, display_name) VALUES ('guest@example.org', 'Guest') RETURNING id"
+    )
+    other = await pool_in_tx.fetchval(
+        """INSERT INTO calendar_sources (name, url, source_type, user_id)
+           VALUES ('Other', 'https://example.org/other', 'caldav', $1) RETURNING id""",
+        owner,
+    )
+    store = EventStore(pool_in_tx)
+    event = dict(
+        caldav_uid="shared-invitation",
+        dtstart=datetime.now(UTC),
+        dtend=None,
+        summary="Meeting",
+        description="",
+        location="",
+        caldav_url="",
+        all_day=False,
+    )
+    await store.upsert_event(event, seed_calendar_source)
+    await store.upsert_event(event, other)
+    await store.upsert_event(dict(event, summary="Changed"), seed_calendar_source)
+    rows = await pool_in_tx.fetch("SELECT source_id, summary FROM events WHERE caldav_uid = $1", event["caldav_uid"])
+    assert dict(rows) == {seed_calendar_source: "Changed", other: "Meeting"}
 
 
 class TestConversationHistory:

@@ -126,6 +126,12 @@ and accepts only the `X-Webhook-Token` header.
 
 ---
 
+### Upgrading to database revision 017
+
+Use PostgreSQL 15 or later. Back up the database and verify that the backup restores before upgrading. Stop old writers, then start the new application with its automatic Alembic migration. The old calendar writer is incompatible with the new per-source event key. The migration also clears obsolete vectors for empty Notion pages.
+
+Check event counts and source assignments, then sync each calendar. This can recover previously overwritten meetings only if they still exist upstream. Once different sources store the same UID, a downgrade to 016 fails rather than dropping meetings. Fix forward or restore the matching pre-upgrade backup and application together.
+
 ## Documentation
 
 | | |

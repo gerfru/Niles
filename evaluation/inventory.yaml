@@ -84,18 +84,18 @@ tests/evals/test_llm_evals.py:
     TestGoldenDataset.test_whatsapp_send_contact: [86, [87], "routing"]
     TestGoldenDataset.test_whatsapp_to_explicit_number: [119, [120], "routing"]
 tests/integration/test_calendar_integration.py:
-  sha256: c31c4733025a9af3eee71f732896f313ba08ca2291e62204386e74ddc415f4be
+  sha256: a3bad395dee1721d17a9c75e24d48acaa20e8201e1e943f7e0d5cdf5d162df92
   tests:
-    TestCalendarWrites.test_series_rollback_and_empty_window: [37, [53, 56, 61], "ATOM.C01"]
-    TestCrossUserIsolation.test_other_user_date_range_isolated: [154, [164], "KONTO.C01 KALENDER.C02"]
-    TestCrossUserIsolation.test_other_user_sees_no_events: [142, [148, 152], "KONTO.C01 KALENDER.C02"]
-    TestCrossUserIsolation.test_source_scope_and_scheduler: [125, [129, 130, 132, 133, 134, 135, 137, 138, 139, 140], "KONTO.C01 P20.C05"]
-    TestFindEvent.test_find_by_date_range: [71, [79], "?KALENDER.C01"]
-    TestFindEvent.test_find_by_keyword: [65, [68, 69], "?KALENDER.C01"]
-    TestFindEvent.test_find_no_match: [81, [84], "?KALENDER.C02"]
-    TestFindEvent.test_relative_date_heute: [95, [98], "shape"]
-    TestFindEvent.test_relative_date_morgen: [100, [107, 108], "?KALENDER.C01"]
-    TestFindEvent.test_result_has_expected_keys: [86, [89, 91, 92, 93], "shape"]
+    TestCalendarWrites.test_series_rollback_and_empty_window: [37, [57, 60, 66], "ATOM.C01"]
+    TestCrossUserIsolation.test_other_user_date_range_isolated: [162, [172], "KONTO.C01 KALENDER.C02"]
+    TestCrossUserIsolation.test_other_user_sees_no_events: [150, [156, 160], "KONTO.C01 KALENDER.C02"]
+    TestCrossUserIsolation.test_source_scope_and_scheduler: [133, [137, 138, 140, 141, 142, 143, 145, 146, 147, 148], "KONTO.C01 P20.C05"]
+    TestFindEvent.test_find_by_date_range: [79, [87], "?KALENDER.C01"]
+    TestFindEvent.test_find_by_keyword: [73, [76, 77], "?KALENDER.C01"]
+    TestFindEvent.test_find_no_match: [89, [92], "?KALENDER.C02"]
+    TestFindEvent.test_relative_date_heute: [103, [106], "shape"]
+    TestFindEvent.test_relative_date_morgen: [108, [115, 116], "?KALENDER.C01"]
+    TestFindEvent.test_result_has_expected_keys: [94, [97, 99, 100, 101], "shape"]
     test_today_orders_before_paging_and_marks_parallel_starts: [14, [32, 33], "?KALENDER.C03"]
 tests/integration/test_contacts_integration.py:
   sha256: 9e0f007fb86d9a34ef9b60b46c82772d9679e3e7a590ec225b90cf9ad64d4952
@@ -151,25 +151,26 @@ tests/integration/test_signal_integration.py:
     TestSignalReadOperations.test_get_accounts: [33, [36], "shape"]
     TestSignalReadOperations.test_get_status: [28, [30, 31], "shape"]
 tests/integration/test_stores_integration.py:
-  sha256: 9b59600a81d510edf51a54af45878e918b21173952e373e6af8feaefaa468b40
+  sha256: 55fa6ce3d79d918fb0fd26300c7e920bf0e8f3b8723fc115e210ef1ec4edbabe
   tests:
-    TestConversationHistory.test_add_and_get_messages: [32, [37, 39], "storage"]
-    TestConversationHistory.test_clear: [41, [46, 48], "storage"]
-    TestConversationHistory.test_pagination: [50, [55], "storage"]
-    TestConversationHistory.test_sources_belong_to_one_answer_and_owner: [16, [23, 24, 27, 28, 30], "KONTO.C01"]
-    TestSettingsStore.test_delete: [87, [92], "storage"]
-    TestSettingsStore.test_invalid_key_raises: [94, [96], "REGEL.C01"]
-    TestSettingsStore.test_invalid_timezone_raises: [99, [101], "REGEL.C01"]
-    TestSettingsStore.test_notion_cleanup_marker_survives_failed_delete_until_retry: [59, [69, 71, 74, 75, 76, 78, 79], "ATOM.C01"]
-    TestSettingsStore.test_set_and_get_all: [81, [85], "storage"]
-    TestSignalMessageStore.test_store_and_retrieve: [173, [182, 183, 184], "storage"]
-    TestVikunjaCredentialStore.test_delete_credentials: [162, [169], "storage"]
-    TestVikunjaCredentialStore.test_upsert_and_get: [151, [159, 160], "storage"]
-    TestWhatsAppSessionStore.test_briefing_requires_connected_number: [106, [109, 111, 113], "?BRIEF.C04"]
-    TestWhatsAppSessionStore.test_delete_session: [139, [147], "storage"]
-    TestWhatsAppSessionStore.test_get_by_instance: [128, [136, 137], "?KANAL.C02"]
-    TestWhatsAppSessionStore.test_upsert_and_get: [115, [124, 125, 126], "storage"]
-    test_memory_lifecycle_postgres: [227, [244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 256, 257, 258, 259], "P08.C01 P08.C03 MERKEN.C06 KONTO.C02"]
+    TestConversationHistory.test_add_and_get_messages: [62, [67, 69], "storage"]
+    TestConversationHistory.test_clear: [71, [76, 78], "storage"]
+    TestConversationHistory.test_pagination: [80, [85], "storage"]
+    TestConversationHistory.test_sources_belong_to_one_answer_and_owner: [46, [53, 54, 57, 58, 60], "KONTO.C01"]
+    TestSettingsStore.test_delete: [117, [122], "storage"]
+    TestSettingsStore.test_invalid_key_raises: [124, [126], "REGEL.C01"]
+    TestSettingsStore.test_invalid_timezone_raises: [129, [131], "REGEL.C01"]
+    TestSettingsStore.test_notion_cleanup_marker_survives_failed_delete_until_retry: [89, [99, 101, 104, 105, 106, 108, 109], "ATOM.C01"]
+    TestSettingsStore.test_set_and_get_all: [111, [115], "storage"]
+    TestSignalMessageStore.test_store_and_retrieve: [203, [212, 213, 214], "storage"]
+    TestVikunjaCredentialStore.test_delete_credentials: [192, [199], "storage"]
+    TestVikunjaCredentialStore.test_upsert_and_get: [181, [189, 190], "storage"]
+    TestWhatsAppSessionStore.test_briefing_requires_connected_number: [136, [139, 141, 143], "?BRIEF.C04"]
+    TestWhatsAppSessionStore.test_delete_session: [169, [177], "storage"]
+    TestWhatsAppSessionStore.test_get_by_instance: [158, [166, 167], "?KANAL.C02"]
+    TestWhatsAppSessionStore.test_upsert_and_get: [145, [154, 155, 156], "storage"]
+    test_memory_lifecycle_postgres: [257, [274, 275, 277, 278, 279, 280, 281, 282, 283, 284, 286, 287, 288, 289], "P08.C01 P08.C03 MERKEN.C06 KONTO.C02"]
+    test_shared_invitation_stays_in_both_calendars: [18, [42], "INDEX.C02"]
 tests/integration/test_tasks_integration.py:
   sha256: 026ba6c7bd9ec8a1bf830683611dcf14ce37a4ded8698ae6b06e5862012d27cf
   tests:
@@ -257,7 +258,7 @@ tests/test_briefing.py:
     test_briefing_does_not_forward_another_users_data_to_signal: [800, [815, 816, 817], "P14.C01 P14.C03"]
     test_briefing_stops_when_destination_changes: [785, [795, 796, 797], "P14.C03 BIND.C03"]
 tests/test_caldav.py:
-  sha256: ba25bea0c5bf4747daf4dafefab37a3eeb68b89fde2d55627898cf0fa6154dae
+  sha256: c2365d8647582c2e71edb1440f3b61407f9a9b9c554b4da755985dc53f53b1f0
   tests:
     TestCreateEvent.test_creates_event_on_server: [336, [352, 353, 354, 359, 360, 361, 362, 365], "?P02.C04"]
     TestCreateEvent.test_default_end_time: [367, [382], "format"]
