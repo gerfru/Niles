@@ -73,21 +73,24 @@ class CardDAVSync:
 
         logger.info("Found %d vCard URLs", len(vcf_urls))
 
-        count = 0
+        count = unnamed = 0
         for url in vcf_urls:
             try:
                 vcard_text = await self._fetch_vcard(url)
-                contact = self._parse_vcard(vcard_text, url) if vcard_text else None
+                if not vcard_text:
+                    continue
+                contact = self._parse_vcard(vcard_text, url)
                 if not contact:
+                    unnamed += 1
                     continue
 
                 await self._contacts.upsert_with_phones(contact, user_id=self.user_id, source_id=self.source_id)
                 count += 1
-            except Exception:
-                logger.exception("Failed to sync vCard: %s", url)
+            except Exception as exc:
+                logger.warning("CardDAV contact sync failed: %s", type(exc).__name__)
 
         if count != len(vcf_urls):
-            raise ValueError(f"CardDAV: {count} von {len(vcf_urls)} Kontakten synchronisiert.")
+            raise ValueError(f"CardDAV: {count} von {len(vcf_urls)} Kontakten synchronisiert. Ohne Namen: {unnamed}.")
         logger.info("Synced %d contacts", count)
         return count
 
@@ -151,7 +154,8 @@ class CardDAVSync:
 
     def _parse_vcard(self, vcard_text: str, url: str) -> dict | None:
         """Parse vCard text into a contact dict. Returns None if invalid."""
-        lines = vcard_text.split("\n")
+        lines = re.sub(r"\r?\n[ \t]", "", vcard_text).splitlines()
+        organization = ""
         contact: dict = {
             "full_name": "",
             "first_name": "",
@@ -165,13 +169,22 @@ class CardDAVSync:
         for raw_line in lines:
             line = raw_line.strip()
 
-            if line.startswith("FN:"):
-                contact["full_name"] = line[3:].strip()
+            field, separator, value = line.partition(":")
+            prop = field.split(";", 1)[0].rsplit(".", 1)[-1].upper()
+            if not separator:
+                continue
+            if prop == "FN":
+                contact["full_name"] = value.strip()
 
-            elif line.startswith("N:"):
-                parts = line[2:].split(";")
+            elif prop == "N":
+                parts = value.split(";")
                 contact["last_name"] = (parts[0] if parts else "").strip()
                 contact["first_name"] = (parts[1] if len(parts) > 1 else "").strip()
+
+            elif prop == "ORG":
+                organization = (
+                    re.split(r"(?<!\\);", value, maxsplit=1)[0].strip().replace(r"\;", ";").replace(r"\,", ",")
+                )
 
             elif line.startswith("TEL"):
                 tel_match = re.match(r"TEL[^:]*:(.+)", line)
@@ -200,12 +213,7 @@ class CardDAVSync:
         if not contact["cardav_uid"]:
             contact["cardav_uid"] = url.rsplit("/", 1)[-1].replace(".vcf", "")
 
-        # Skip contacts without any name
-        if not contact["full_name"] and not contact["first_name"]:
-            return None
-
-        # Build full_name from parts if missing
         if not contact["full_name"]:
-            contact["full_name"] = f"{contact['first_name']} {contact['last_name']}".strip()
+            contact["full_name"] = f"{contact['first_name']} {contact['last_name']}".strip() or organization
 
-        return contact
+        return contact if contact["full_name"] else None

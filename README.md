@@ -73,6 +73,7 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 - Multi-source calendar sync (CalDAV + ICS, incl. read-only Google Calendar via ICS) with event search and creation
 - Task management via Vikunja (list, create, complete) with auto-provisioned per-user accounts
 - Contact sync via CardDAV with multi-phone support
+  - Cards without a display name use the personal name, then the organization. Partial syncs show the number imported separately from the total stored in Niles. Expand **Details und Lösung anzeigen** for recovery steps.
 - Creating tasks, saving memory and sending WhatsApp or Signal messages (including to yourself) require confirmation; pending confirmations expire after five minutes. A change to the recipient, channel or message invalidates the preview. If task creation returns “Ausgang unklar.”, check Vikunja before trying again.
 
 ### Web UI

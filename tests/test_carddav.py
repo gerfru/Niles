@@ -276,3 +276,31 @@ class TestSyncContacts:
             count = await sync.sync_contacts()
 
         assert count == 0
+
+    async def test_organization_card_and_partial_status(self, sync, pool):
+        from niles.sources.web._core import templates
+        from niles.sources.web._source_display import display_sources
+
+        company = SAMPLE_VCARD_EMPTY.replace("TEL:", "ORG;LANGUAGE=de:Testfirma;Büro\r\nTEL:")
+        with (
+            patch.object(sync, "_propfind", return_value=["/office.vcf", "/empty.vcf"]),
+            patch.object(sync, "_fetch_vcard", side_effect=[company, SAMPLE_VCARD_EMPTY]),
+            pytest.raises(ValueError) as exc,
+        ):
+            await sync.sync_contacts()
+        conn = pool.acquire.return_value.__aenter__.return_value
+        assert conn.fetchval.await_args.args[1] == "Testfirma"
+        assert conn.executemany.await_args.args[1][0][1:] == ("other", "+43 660 0000000")
+        source = dict(id=1, name="Work", last_error=str(exc.value))
+        html = templates.get_template("fragments/carddav_status.html").render(
+            sources=display_sources([source]), contact_count=5
+        )
+        assert "1 von 2" in html and "text-amber-600" in html and "Verbindung prüfen" not in html
+        assert "Ohne Namen: 1" in html and "Organisation" in html and "5 Kontakte in Niles gespeichert" in html
+
+    def test_legacy_partial_status(self):
+        from niles.sources.web._source_display import display_sources
+
+        source = dict(id=1, name="Work", last_error="CardDAV: 108 von 109 Kontakten synchronisiert.")
+        status = display_sources([source])[0]
+        assert status["partial"] and "108 von 109" in status["last_error"]
