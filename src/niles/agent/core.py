@@ -43,7 +43,7 @@ from .tools import TOOL_REGISTRY, ToolContext
 from .tools.mcp import handle_mcp_tool
 
 logger = logging.getLogger(__name__)
-_WEB_CONTEXT_ERROR = "Die Websuche passt nicht ins Kontextfenster. Bitte grenze die Frage ein."
+_WEB_CONTEXT_ERROR = "Die Suchergebnisse passen nicht ins Kontextfenster. Bitte grenze die Frage ein."
 _WEB_TOOL_ERROR = "Ich konnte aus den Suchergebnissen keine abschließende Antwort erstellen."
 
 

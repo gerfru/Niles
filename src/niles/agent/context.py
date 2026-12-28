@@ -87,6 +87,7 @@ def _history_for_date(history: list[ConversationMessage], question: str) -> list
 WEB_TOOL_PREFIXES = ("mcp__search__", "mcp__fetch__")
 WEB_SEARCH = "mcp__search__web_search"
 _WEB_REPLY_TOKENS = 512
+NOTION_QUESTION_REPEAT = "notion_question_repeat"
 
 
 class WebContextFull(Exception):
@@ -495,7 +496,7 @@ class ContextBuilder:
             return "Fehler bei der Ausführung."
 
     def prepare_web_round(self, messages: list[dict], tools: list) -> tuple[list[dict], list, int]:
-        """Budget web results for this request without modifying the conversation."""
+        """Prepare search results for this round without modifying the conversation."""
         default = (messages, tools, self.config.llm_max_tokens)
         if not messages or messages[-1]["role"] != "tool":
             return default
@@ -504,6 +505,27 @@ class ContextBuilder:
             return default
         turn = deepcopy(messages[start:])
         calls = [call for msg in turn for call in msg.get("tool_calls") or [] if isinstance(call, dict)]
+        if (
+            len(calls) == 1
+            and calls[0]["function"]["name"] == "search_notion"
+            and turn[-1].get("tool_call_id") == calls[0]["id"]
+            and isinstance((result := json.loads(turn[-1]["content"])), dict)
+            and isinstance(result.get("results"), list)
+        ):
+            # Refocus on the requested date and subject after potentially conflicting excerpts.
+            turn.append({**turn[0], "name": NOTION_QUESTION_REPEAT})
+            system = {
+                **messages[0],
+                "content": messages[0]["content"]
+                + "\nBeantworte jeden Teil der Frage aus den passenden Auszügen mit Quellenkennung. "
+                "Fehlt ein passender Beleg, sage „nicht belegt“, nicht „nicht geschehen“.",
+            }
+            limit = min(self.config.llm_max_tokens, _WEB_REPLY_TOKENS)
+            remaining = self.config.llm_num_ctx - limit - _CONTEXT_SAFETY
+            remaining -= count_tokens(json.dumps([system, *turn], ensure_ascii=False))
+            if remaining < 0:
+                raise WebContextFull
+            return [system, *fit_history(messages[1:start], remaining), *turn], [], limit
         web_ids = {c["id"] for c in calls if c["function"]["name"].startswith(WEB_TOOL_PREFIXES)}
         results = {}
         for i, msg in enumerate(turn):

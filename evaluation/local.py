@@ -6,6 +6,8 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
+import secrets
 import shutil
 import socket
 import stat
@@ -103,7 +105,7 @@ def save(path, data):
     return sha(path)
 
 
-def context(folder, model, ollama):
+def context(folder, model, ollama, database=None):
     import run
 
     def files(*paths):
@@ -133,6 +135,8 @@ def context(folder, model, ollama):
         cloud=False,
         cl100k_base=ENCODING_HASH,
     )
+    if database:
+        config["database"] = database
     tools = files(*git("ls-files", "src/niles/agent/tool_defs.py", "src/niles/agent/tools").splitlines())
     ensure(tools, "Tooldefinitionen fehlen")
     data = files("tests/evals/s6_cases.json", "evaluation/catalog.yaml")
@@ -199,7 +203,65 @@ def sandbox(port=None, *, offline=False):
 
 
 @contextmanager
-def isolated(folder):
+def postgres(image, env):
+    docker = shutil.which("docker")
+    ensure(docker, "Docker fehlt im PATH")
+    password = secrets.token_hex(24)
+    start = [
+        docker,
+        "run",
+        "--rm",
+        "-d",
+        "--pull=never",
+        "--tmpfs",
+        "/var/lib/postgresql/data",
+        "-p",
+        "127.0.0.1::5432",
+        "-e",
+        "POSTGRES_DB=niles_eval",
+        "-e",
+        "POSTGRES_USER=evolution",
+        "-e",
+        "POSTGRES_PASSWORD",
+        image,
+    ]
+    cid = command(
+        start, env=dict(os.environ, POSTGRES_PASSWORD=password), stdout=subprocess.PIPE, check=True
+    ).stdout.strip()
+    try:
+        address = command([docker, "port", cid, "5432/tcp"], capture_output=True, check=True).stdout.strip()
+        match = re.fullmatch(r"127\.0\.0\.1:([0-9]+)", address)
+        ensure(match and 1024 <= int(match[1]) <= 65535 and int(match[1]) not in (5432, 11434), "Ungültiger Testport")
+        port = match[1]
+        db = dict(
+            env,
+            POSTGRES_HOST="127.0.0.1",
+            POSTGRES_USER="evolution",
+            POSTGRES_DB="niles_eval",
+            POSTGRES_HOST_PORT=port,
+            EVOLUTION_POSTGRES_PASSWORD=password,
+        )
+        for _ in range(100):
+            if not command(
+                [docker, "exec", cid, "pg_isready", "-qh", "127.0.0.1", "-U", "evolution", "-d", "niles_eval"]
+            ).returncode:
+                break
+            time.sleep(0.2)
+        else:
+            raise ValueError("Testdatenbank nicht bereit")
+        command([*sandbox(port), *PY, "-m", "alembic", "upgrade", "head"], env=dict(db, POSTGRES_PORT=port), check=True)
+        import run
+
+        prefix = sandbox(run.local_port(env["LLM_BASE_URL"]))
+        prefix[-1] += f'\n(allow network-outbound (remote tcp "localhost:{port}"))'
+        command([*prefix, *PY, "-c", PROBE, port], env=db, check=True)
+        yield prefix, db
+    finally:
+        command([docker, "rm", "-f", cid], check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
+def isolated(folder, *, image=None):
     ensure(
         sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file(),
         "Automatische Isolation benötigt macOS und sandbox-exec.",
@@ -243,7 +305,7 @@ def isolated(folder):
         OLLAMA_MODELS=str(models),
         OLLAMA_NO_CLOUD="1",
         OLLAMA_NUM_PARALLEL="1",
-        OLLAMA_MAX_LOADED_MODELS="1",
+        OLLAMA_MAX_LOADED_MODELS="2" if image else "1",
     )
     with (folder / "ollama.log").open("x") as log:
         proc = subprocess.Popen(  # noqa: S603
@@ -264,10 +326,15 @@ def isolated(folder):
             else:
                 raise ValueError(f"Ollama nicht bereit. Siehe {log.name}")
             command([*prefix, *PY, "-c", PROBE, str(port)], env=env, check=True)
+            database = None
+            if image:
+                api(port, "embed", {"model": "nomic-embed-text", "input": "Niles"})
+                (embedding,) = [m for m in api(port, "ps")["models"] if m["name"] == "nomic-embed-text:latest"]
+                database = dict(image=image, embedding=embedding["digest"], sandbox="localhost:dynamic-db-port")
             api(port, "generate", {"model": name, "prompt": "", "stream": False, "keep_alive": "30m"})
             (model,) = [m for m in api(port, "ps")["models"] if m["name"] == name]
             ensure(proc.poll() is None, "Ollama wurde beendet")
-            path = context(folder, model, ollama)
+            path = context(folder, model, ollama, database)
             print("Modell", name, model["digest"], "Kontext", path, flush=True)
             yield prefix, dict(env, NILES_ISOLATED="1", LLM_BASE_URL=f"http://{host}/v1"), path
         finally:
@@ -346,13 +413,17 @@ def report(record, old=None, *, pending=False):
     return max(result.returncode, suite.status(stages))
 
 
-def execute(mode, folder, pin, prefix=(), env=None, path=None, targets=()):
+def execute(mode, folder, pin, prefix=(), env=None, path=None, targets=(), image=None):
     out = folder / "run"
-    args = [*prefix, *RUNNER, mode, str(out), "--commit", pin]
+    args = [*RUNNER, mode, str(out), "--commit", pin]
     if path:
         args += ["--context", str(path)]
     print("RUN=" + str(out), flush=True)
-    result = command(args, env=env, stdout=subprocess.PIPE)
+    if mode == "full":
+        with postgres(image, env) as (db_prefix, db_env):
+            result = command([*db_prefix, *args], env=db_env, stdout=subprocess.PIPE)
+    else:
+        result = command([*prefix, *args], env=env, stdout=subprocess.PIPE)
     print(result.stdout, end="")
     lines = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("receipt ")]
     ensure(result.returncode in (0, 1) and len(lines) == 1, f"Lauf unvollständig. Lokale Protokolle unter {folder}")
@@ -397,7 +468,13 @@ def main(mode, targets=()):
     folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
     if mode == "quick":
         return execute(mode, folder, pin)
-    with isolated(folder) as (prefix, env, path):
+    image = None
+    if mode == "full":
+        import field11
+
+        image = field11.load_unique(field11.COMPOSE.read_text())["services"]["evolution_postgres"]["image"]
+        ensure(re.fullmatch(r"pgvector/pgvector:pg15@sha256:[0-9a-f]{64}", image), "pgvector-Pin fehlt")
+    with isolated(folder, image=image) as (prefix, env, path):
         if mode == "check":
             print("Vorprüfung erfolgreich. Kein Testlauf gestartet.")
             return 0
@@ -409,7 +486,7 @@ def main(mode, targets=()):
             )
             ensure(sha(source) == os.environ["HOLDOUT_SHA"], "Holdout-Prüfsumme falsch")
             env.update(NILES_HOLDOUT=str(source), NILES_HOLDOUT_SHA=os.environ["HOLDOUT_SHA"])
-        return execute(mode, folder, pin, prefix, env, path, targets)
+        return execute(mode, folder, pin, prefix, env, path, targets, image)
 
 
 if __name__ == "__main__":

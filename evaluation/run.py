@@ -200,9 +200,15 @@ def execute(mode, out, wanted):
         if not synthetic:
             args.extend(["-k", "test_s6_"])
         with (out / "pytest.log").open("xb") as log:
-            code = subprocess.run(  # noqa: S603 - fixed interpreter and pytest arguments, no shell
-                args, cwd=base if synthetic else ROOT, env=env, stdout=log, stderr=subprocess.STDOUT
-            ).returncode
+            if mode == "full":
+                from progress import run_pytest
+
+                print("Prüfe Kernlauf …", file=sys.stderr, flush=True)
+                code = run_pytest(args, cwd=ROOT, env=env, log=log)
+            else:
+                code = subprocess.run(  # noqa: S603 - fixed interpreter and pytest arguments, no shell
+                    args, cwd=base if synthetic else ROOT, env=env, stdout=log, stderr=subprocess.STDOUT
+                ).returncode
         data = read(raw)
         if synthetic:
             require(code == 0 and all(t["outcome"] == "passed" for t in data["tests"]))

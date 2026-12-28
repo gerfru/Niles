@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import field11
 import local
+import progress
 import run
 import suite
 
@@ -29,6 +30,59 @@ class Workflow(unittest.TestCase):
         targets = ["a.py", "a.py::test_sub", "b.py::test_s6_p02_event", "c.py::test_key", "a.py"]
         self.assertEqual(suite.selectors(targets), ["a.py", "c.py::test_key"])
         self.assertNotIn("(allow network-outbound", local.sandbox(offline=True)[-1])
+
+    def test_progress_counts_finished_tests_and_limits_log_output(self):
+        with (
+            patch.object(progress.os, "isatty", return_value=False),
+            patch.object(progress.os, "write") as write,
+            patch.object(progress.time, "monotonic", side_effect=[0, 1, 65, 66]),
+        ):
+            counter = progress.Progress(3, 2)
+            for _ in range(3):
+                counter.pytest_runtest_logfinish()
+            self.assertEqual(
+                [call.args[1].decode() for call in write.call_args_list],
+                ["Tests: 0/3 (0 %) · 00:00\n", "Tests: 2/3 (66 %) · 01:05\n", "Tests: 3/3 (100 %) · 01:06\n"],
+            )
+
+    def test_database_cleanup_on_setup_failure(self):
+        for address in ("127.0.0.1:5432", "0.0.0.0:60453", "127.0.0.1:60453"):
+            with (
+                self.subTest(address=address),
+                patch.object(local.shutil, "which", return_value="/docker"),
+                patch.object(local, "command") as command,
+            ):
+                started = subprocess.CompletedProcess([], 0, stdout="owned\n")
+                port = subprocess.CompletedProcess([], 0, stdout=address)
+                command.side_effect = [started, port, started, ValueError("migration"), started]
+                expected = "migration" if address == "127.0.0.1:60453" else "Testport"
+                with self.assertRaisesRegex(ValueError, expected), local.postgres("image", {}):
+                    self.fail("database not isolated")
+                self.assertEqual(command.call_args.args[0], ["/docker", "rm", "-f", "owned"])
+
+    def test_database_access_only_for_core(self):
+        env = {"LLM_BASE_URL": "http://127.0.0.1:21434/v1"}
+        prefix = local.sandbox(21434)
+        with (
+            patch.object(local.shutil, "which", return_value="/docker"),
+            patch.object(local, "command") as command,
+            patch.object(local, "report", return_value=0),
+            patch.object(suite, "collect", return_value={}) as collect,
+        ):
+            command.side_effect = [
+                subprocess.CompletedProcess([], 0, stdout=text)
+                for text in ("owned", "127.0.0.1:60453", "", "", "", "receipt abc", "")
+            ]
+            local.execute("full", self.base, "pin", prefix, env, targets=["a.py"], image="image")
+            migration, _, core, cleanup = command.call_args_list[-4:]
+            self.assertEqual(migration.kwargs["env"]["POSTGRES_PORT"], "60453")
+            self.assertEqual(core.kwargs["env"]["POSTGRES_HOST_PORT"], "60453")
+            self.assertIn("localhost:60453", core.args[0][4])
+            self.assertIn("localhost:21434", core.args[0][4])
+            self.assertEqual(cleanup.args[0][-1], "owned")
+            self.assertEqual(collect.call_args.args[2:4], (prefix, env))
+            self.assertNotIn("EVOLUTION_POSTGRES_PASSWORD", env)
+            self.assertNotIn("60453", prefix[-1])
 
     def test_full_collection_and_integrity(self):
         import verify

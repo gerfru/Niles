@@ -478,7 +478,7 @@ tests/test_contacts_action_setup.py:
     TestContactsConnect.test_success_creates_source_and_syncs: [12, [24, 25, 26, 27], "adapter"]
     TestContactsDisconnect.test_removes_source: [43, [50, 51], "adapter"]
 tests/test_context_budget.py:
-  sha256: ef93dfe06b0b2d547ea7e5079c728185d2707df6b844879173d06053bf4acfc8
+  sha256: eb3b3976963f13a2749c517d55f80ee264a9cdfaf0f531644c2a77413c7c7088
   tests:
     TestHistoryBudget.test_keeps_history_when_budget_large: [53, [63], "P26.C01"]
     TestHistoryBudget.test_trims_history_to_token_budget: [38, [49, 50, 51], "P26.C01"]
@@ -491,6 +491,7 @@ tests/test_context_budget.py:
     TestWebBudget.test_no_space_for_evidence_stops_instead_of_dropping_the_question: [110, [114], "FEHLER.C01"]
     TestWebBudget.test_recent_history_only_kept_for_continuation: [100, [107, 108], "?P26.C01"]
     TestWebBudget.test_unclear_or_follow_up_preserves_tools_and_limits_serialized_results: [78, [83, 84, 85, 86, 87, 88, 89], "P26.C01"]
+    test_notion_answer_repeats_only_current_question_without_offering_tools: [190, [205, 206, 207, 208, 209, 210, 212], "P26.C01 FEHLER.C01 ?INDEX.C03"]
 tests/test_core.py:
   sha256: 273853638edbfc8620a60a018eecc09c092aacbd0de8f93242d0a8fd7b661c52
   tests:

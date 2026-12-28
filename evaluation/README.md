@@ -65,6 +65,12 @@ Den Modellordner kannst du mit OLLAMA_MODELS angeben. Es gibt keinen automatisch
    Erstelle den geführten Laborplan mit den vorliegenden Labormessungen
    und Referenzfällen. Die Pläne allein erfüllen keine Anforderung.
 
+`make eval` zeigt im Kernlauf und für `lab`, `lab_dialog` und `technical`
+jeweils erledigte Tests, Gesamtzahl, Prozent und Laufzeit (Minuten:Sekunden).
+Der Zähler steigt nach jedem Test, auch bei Fehlern und übersprungenen Tests.
+100 % bedeutet daher nicht, dass alle Tests bestanden sind. Bei umgeleiteter
+Ausgabe erscheinen Zwischenstände höchstens alle zehn Sekunden.
+
 `make eval-report` und `make eval-open` berücksichtigen alle Katalogfelder.
 Die Feldsummen überschneiden sich. Unter `supplements` stehen die Zusatzgruppen.
 Ihre Zahlen bleiben separat, da Laborfälle, Testknoten und Katalogzeilen
@@ -84,8 +90,18 @@ ist eine Momentaufnahme. Bewahre die Originalbelege unverändert auf.
 Offene Fälle, übersprungene Tests und Abweichungen liefern einen Fehlerstatus.
 Bei `error` ist die Zusatzgruppe unvollständig. Prüfe ihr lokales Protokoll.
 Die anderen Gruppen laufen weiter. Für die Freigabe bleiben Handurteile,
-externe Nachweise und Lastmessungen erforderlich. PostgreSQL bleibt gesperrt.
-Prüfe Datenbankfälle separat in einer isolierten Testinstallation.
+externe Nachweise und Lastmessungen erforderlich.
+
+Nur das automatische `make eval` benötigt zusätzlich einen lokalen Docker-Daemon,
+das in Compose fixierte pgvector-Image (`docker compose -f docker/docker-compose.yml pull evolution_postgres`)
+und `ollama pull nomic-embed-text` für P10. Der Lauf lädt nichts nach.
+Er startet eine leere `niles_eval` im tmpfs mit Zufallspasswort und lokalem
+Zufallsport, migriert auf Alembic `head` und führt die drei P10-Rankings
+und P19 zur Kontentrennung im Kernlauf aus. Nach dem Kernlauf wird der
+Container auch bei Fehlern entfernt. Zusatzgruppen erhalten keinen DB-Zugriff.
+Ein fehlgeschlagenes Setup bricht den Lauf ab. Der manuelle CONTEXT-Modus
+stellt weiterhin keine Datenbank bereit.
+
 Mit HOLDOUT und HOLDOUT_SHA verwendet auch `make eval` die privaten Varianten
 anstelle der entsprechenden Standardfälle. Vergleiche nur identische Stichproben.
 Kein automatischer Lauf erteilt eine Produktfreigabe.
@@ -637,7 +653,8 @@ make eval-check
 Nutze für Produktläufe eine getrennte Testinstallation gemäß der Anleitung weiter unten.
 Verwende nur synthetische Daten und simulierte Ziele. Die macOS-Automatik setzt ein leeres
 HOME und eine bereinigte Umgebung. Sie sperrt Schreibzugriffe auf das Repository und das
-Lesen von .env-Dateien. Der Testprozess darf per TCP nur den Modellport erreichen.
+Lesen von .env-Dateien. Der Testprozess darf per TCP nur den Modellport und
+im automatischen Gesamtkernlauf den temporären PostgreSQL-Port erreichen.
 Der Modellserver benötigt lokale Verbindungen zu seinen Runnern. Die Sandbox ersetzt weder
 eine VM noch getrennte Testkonten. Andere lokale Dateien können lesbar bleiben.
 Ohne sandbox-exec bricht der automatische Produktlauf ab. CI bleibt synthetisch.
