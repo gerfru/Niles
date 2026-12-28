@@ -118,18 +118,24 @@ class TestPropfind:
         assert "/carddav/32/contact1.vcf" in urls
         assert "/carddav/32/contact2.vcf" in urls
 
-    async def test_returns_empty_on_short_response(self, sync):
+    @pytest.mark.parametrize(
+        "xml",
+        [
+            "<short/>",
+            SAMPLE_PROPFIND_XML.replace("<D:propstat>", "<D:propstat><D:status>HTTP/1.1 503 Unavailable</D:status>"),
+        ],
+    )
+    async def test_rejects_incomplete_discovery(self, sync, xml):
         mock_response = MagicMock()
-        mock_response.text = "<short/>"
+        mock_response.text = xml
         mock_response.raise_for_status = MagicMock()
 
         mock_client = AsyncMock()
         mock_client.request.return_value = mock_response
         sync._client = mock_client
 
-        urls = await sync._propfind()
-
-        assert urls == []
+        with pytest.raises(ValueError):
+            await sync._propfind()
 
 
 class TestParseVcard:
@@ -232,7 +238,7 @@ class TestSyncContacts:
         mock_propfind.assert_called_once()
         pool.acquire.return_value.__aenter__.return_value.fetchval.assert_awaited_once()
 
-    async def test_sync_skips_invalid_vcards(self, sync, pool):
+    async def test_sync_reports_partial_failure(self, sync, pool):
         with (
             patch.object(
                 sync,
@@ -251,16 +257,19 @@ class TestSyncContacts:
                 ],
             ),
         ):
-            count = await sync.sync_contacts()
-
-        assert count == 1
+            with pytest.raises(ValueError, match="1 von 2"):
+                await sync.sync_contacts()
         pool.acquire.return_value.__aenter__.return_value.fetchval.assert_awaited_once()
 
-    async def test_sync_returns_zero_on_propfind_failure(self, sync):
-        with patch.object(sync, "_propfind", side_effect=Exception("Network error")):
-            count = await sync.sync_contacts()
-
-        assert count == 0
+    async def test_discovery_failure_records_error_not_success(self):
+        store = AsyncMock()
+        store.source_for_sync.return_value = dict(
+            id=3, user_id=1, url="https://example.org", auth_user="", auth_password=""
+        )
+        manager = CardDAVSourceManager(store, client=AsyncMock())
+        with patch.object(CardDAVSync, "_propfind", side_effect=OSError("offline")), pytest.raises(OSError):
+            await manager.sync_source(3, user_id=1)
+        store.record_sync.assert_awaited_once_with(3, 1, "offline")
 
     async def test_sync_returns_zero_when_no_urls(self, sync):
         with patch.object(sync, "_propfind", return_value=[]):
