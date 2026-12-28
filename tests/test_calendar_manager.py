@@ -1,5 +1,6 @@
 """Tests for CalendarSourceManager (CRUD, sync, migration)."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -7,7 +8,8 @@ import pytest
 
 from niles.config import Settings
 from niles.event_store import EventStore
-from niles.sync.manager import CalendarSourceManager, _split_vevents
+from niles.sync.ical_parser import _split_vevents
+from niles.sync.manager import CalendarSourceManager
 
 
 @pytest.fixture
@@ -25,7 +27,10 @@ def settings():
 
 @pytest.fixture
 def pool():
-    return AsyncMock()
+    pool = AsyncMock()
+    pool.acquire = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = MagicMock(execute=AsyncMock(), executemany=AsyncMock())
+    return pool
 
 
 @pytest.fixture
@@ -70,7 +75,8 @@ END:VCALENDAR"""
         assert "second" in blocks[1]
 
     def test_empty_input(self):
-        assert _split_vevents("") == []
+        with pytest.raises(ValueError):
+            _split_vevents("")
 
     def test_no_vevent(self):
         assert _split_vevents("BEGIN:VCALENDAR\nEND:VCALENDAR") == []
@@ -183,6 +189,29 @@ class TestGetSources:
 
 
 class TestSyncICS:
+    async def test_manual_refresh_waits_for_scheduled_snapshot(self, manager):
+        src = {"id": 3, "source_type": "ics"}
+        busy = asyncio.Event()
+        release = asyncio.Event()
+
+        async def refresh(source):
+            busy.set()
+            await release.wait()
+            return 1
+
+        with (
+            patch.object(manager._events, "enabled_sources", return_value=[src]),
+            patch.object(manager._events, "source_for_sync", return_value=src),
+            patch.object(manager, "_sync_ics", side_effect=refresh) as fetch,
+        ):
+            scheduled = asyncio.create_task(manager.sync_all())
+            await asyncio.wait_for(busy.wait(), 1)
+            manual = asyncio.create_task(manager.sync_source(3, 1))
+            await asyncio.sleep(0)
+            assert fetch.await_count == 1
+            release.set()
+            assert await asyncio.gather(scheduled, manual) == [1, 1]
+
     async def test_fetches_and_parses_events(self, manager, pool):
         ics_text = """BEGIN:VCALENDAR
 VERSION:2.0
@@ -214,8 +243,8 @@ END:VCALENDAR"""
 
         assert count == 1
         # Verify UID was prefixed (find the string arg that starts with "ics-")
-        upsert_call = pool.execute.call_args_list[-2]  # last execute before _set_synced
-        args = upsert_call[0]
+        conn = pool.acquire.return_value.__aenter__.return_value
+        args = conn.executemany.await_args.args[1][0]
         uid_args = [a for a in args if isinstance(a, str) and a.startswith("ics-")]
         assert uid_args, "No ics-prefixed UID found in upsert args"
         assert uid_args[0].startswith("ics-5-")
@@ -242,6 +271,13 @@ END:VCALENDAR"""
         count = await manager._sync_ics(source)
 
         assert count == 0
+
+    async def test_truncated_calendar_cannot_delete_events(self, manager, pool):
+        with patch.object(manager, "_fetch_ics", return_value="BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VCALENDAR"):
+            with pytest.raises(ValueError):
+                await manager._sync_ics({"id": 5, "url": "https://example.org/feed"})
+        pool.acquire.assert_not_called()
+        assert "last_error" in pool.execute.await_args.args[0]
 
     async def test_rejects_oversized_ics(self, manager, pool):
         source = {
