@@ -383,7 +383,7 @@ If cleanup fails, Notion remains disabled even after restart. Retry disconnect
 in Settings before linking another workspace. The cleanup marker is removed
 in the same transaction as the indexed data.
 
-**Change detection:** MD5 hash of page content. Each synced page gets a `content_md5` in the `notion_pages` table. On re-sync, the hash is compared -- unchanged pages skip re-embedding.
+**Change detection:** Niles checks the body hash and metadata separately. A rename or move invalidates the page and its descendants so their breadcrumbs are rebuilt. A URL-only change updates the citation without calling the model.
 
 **Storage:** `notion_pages` table with columns:
 - `id` (Notion page UUID), `title`, `parent_id` (for hierarchy)

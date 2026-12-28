@@ -90,18 +90,20 @@ class NotionSync:
     async def _sync_page(self, page: dict) -> None:
         """Fetch content for a single page and upsert if changed."""
         page_id = page["id"].replace("-", "")
-        object_type = page.get("object", "page")
+        object_type = page["object"]
         title = self._extract_title(page)
+        parent_id = self._extract_parent_id(page)
         url = page.get("url", "")
         last_edited_str = page.get("last_edited_time")
         last_edited = datetime.fromisoformat(last_edited_str) if last_edited_str else None
 
-        # Quick check: skip if last_edited hasn't changed
         existing = await self._store.page_version(page_id)
-        if existing and existing["last_edited"] and last_edited:
-            if existing["last_edited"] == last_edited:
-                self._stats["pages_unchanged"] += 1
-                return
+        path_changed = not existing or existing["title"] != title or existing["parent_id"] != parent_id
+        if existing and not path_changed and last_edited and existing["last_edited"] == last_edited:
+            if existing["url"] != url:
+                await self._store.update_last_edited(page_id, last_edited, url)
+            self._stats["pages_unchanged"] += 1
+            return
 
         # Fetch block content (pages only, not databases)
         content = ""
@@ -111,20 +113,21 @@ class NotionSync:
         content_md5 = hashlib.md5(content.encode()).hexdigest()  # noqa: S324  # nosemgrep: insecure-hash-algorithm-md5
 
         # Skip if content hasn't actually changed
-        if existing and existing["content_md5"] == content_md5:
+        if existing and not path_changed and existing["content_md5"] == content_md5:
+            await self._store.update_last_edited(page_id, last_edited, url)
             self._stats["pages_unchanged"] += 1
-            await self._store.update_last_edited(page_id, last_edited)
             return
 
         await self._store.upsert_page(
             page_id,
             title,
-            self._extract_parent_id(page),
+            parent_id,
             object_type,
             content,
             content_md5,
             url,
             last_edited,
+            path_changed=path_changed,
         )
         self._stats["pages_synced"] += 1
 
