@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
+from weakref import WeakValueDictionary
 
 import httpx
 from cryptography.fernet import InvalidToken
@@ -25,7 +27,7 @@ from .caldav import (
     _SYNC_DAYS_FUTURE,
     _SYNC_DAYS_PAST,
 )
-from .ical_parser import expand_recurring_event, parse_icalendar
+from .ical_parser import calendar_events
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,7 @@ class CalendarSourceManager:
         self.settings = settings
         self._client = client
         self._enc = encryptor
+        self._locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
 
     async def initialize(self) -> None:
         """Run post-migration business logic.
@@ -158,13 +161,7 @@ class CalendarSourceManager:
         total = 0
         for src in sources:
             try:
-                if src["source_type"] == "ics":
-                    count = await self._sync_ics(src)
-                elif src["source_type"] == "caldav":
-                    count = await self._sync_caldav(src)
-                else:
-                    continue
-                total += count
+                total += await self._sync_source(src)
             except Exception:
                 logger.exception(
                     "Sync failed for source %d (%s)",
@@ -179,11 +176,15 @@ class CalendarSourceManager:
         src = await self._events.source_for_sync(source_id, user_id)
         if not src:
             return None
-        if src["source_type"] == "ics":
-            return await self._sync_ics(src)
-        if src["source_type"] == "caldav":
-            return await self._sync_caldav(src)
-        return 0
+        return await self._sync_source(src)
+
+    async def _sync_source(self, src: dict) -> int:
+        async with self._locks.setdefault(src["id"], asyncio.Lock()):
+            if src["source_type"] == "ics":
+                return await self._sync_ics(src)
+            if src["source_type"] == "caldav":
+                return await self._sync_caldav(src)
+            return 0
 
     @retry_http
     async def _fetch_ics(self, url: str) -> str:
@@ -210,27 +211,16 @@ class CalendarSourceManager:
 
         try:
             ics_text = await self._fetch_ics(url)
+            now = datetime.now(timezone.utc)
+            start = now - timedelta(days=_SYNC_DAYS_PAST)
+            end = now + timedelta(days=_SYNC_DAYS_FUTURE)
+            events = calendar_events(ics_text, url, start, end, f"ics-{source_id}-")
+            await self._events.save_snapshot(events, source_id, start, end)
         except Exception as exc:
             await self._events.set_error(source_id, redact_credentials(str(exc))[:500])
             raise
-        count = 0
-
-        now = datetime.now(timezone.utc)
-        window_start = now - timedelta(days=_SYNC_DAYS_PAST)
-        window_end = now + timedelta(days=_SYNC_DAYS_FUTURE)
-
-        for vevent_text in _split_vevents(ics_text):
-            event = parse_icalendar(vevent_text, url)
-            if event:
-                # Prefix UID with source_id to avoid collision with CalDAV UIDs
-                event["caldav_uid"] = f"ics-{source_id}-{event['caldav_uid']}"
-                expanded = expand_recurring_event(event, window_start, window_end)
-                await self._events.save_occurrences(event, expanded, source_id)
-                count += len(expanded)
-
         await self._events.set_synced(source_id)
-        logger.info("  '%s': synced %d events", source["name"], count)
-        return count
+        return len(events)
 
     async def _sync_caldav(self, source: dict) -> int:
         """Sync a CalDAV source using CalDAVSync."""
@@ -288,13 +278,14 @@ class CalendarSourceManager:
             source_id=source["id"],
             client=self._client,
         )
-        return await sync.create_event(
-            summary=summary,
-            dtstart_str=dtstart_str,
-            dtend_str=dtend_str,
-            description=description,
-            location=location,
-        )
+        async with self._locks.setdefault(source["id"], asyncio.Lock()):
+            return await sync.create_event(
+                summary=summary,
+                dtstart_str=dtstart_str,
+                dtend_str=dtend_str,
+                description=description,
+                location=location,
+            )
 
     # --- Helpers ---
 
@@ -318,15 +309,3 @@ class CalendarSourceManager:
             auth_password=cfg.caldav_password,
         )
         logger.info("Migrated .env CalDAV config to calendar_sources")
-
-
-def _split_vevents(ics_text: str) -> list[str]:
-    """Split an ICS file into individual VCALENDAR blocks, one per VEVENT."""
-    blocks: list[str] = []
-    parts = ics_text.split("BEGIN:VEVENT")
-    for part in parts[1:]:  # Skip everything before first VEVENT
-        end_idx = part.find("END:VEVENT")
-        if end_idx >= 0:
-            vevent = part[: end_idx + len("END:VEVENT")]
-            blocks.append("BEGIN:VCALENDAR\nBEGIN:VEVENT" + vevent + "\nEND:VCALENDAR")
-    return blocks
