@@ -1029,23 +1029,25 @@ tests/test_notion_tool.py:
     TestSearchNotionTool.test_result_format: [86, [101, 102, 104, 105, 106], "?ZITAT.C04"]
     TestSearchNotionTool.test_success: [22, [36, 37, 38, 39], "?TREFFER.C01"]
 tests/test_notion_web.py:
-  sha256: 270373d7644dc5883ea7b403de3332843e8f853ab246a2aee2cbf4d8ff71e3f6
+  sha256: e7d7b9150ff4adf11ae3b29bae53f675b547e392646aa11479c9e748952ed808
   tests:
-    TestNotionConnect.test_active_connection_must_be_disconnected_before_replacement: [222, [231, 232], "REGEL.C03"]
-    TestNotionConnect.test_empty_token_rejected: [148, [158, 159], "REGEL.C01"]
-    TestNotionConnect.test_failed_connection_shows_error: [161, [177, 178], "FEHLER.C02"]
-    TestNotionConnect.test_requires_csrf: [234, [239], "HERKUNFT.C02"]
-    TestNotionConnect.test_successful_connect: [180, [211, 212, 213, 214, 215, 216, 219, 220], "P20.C05"]
-    TestNotionDisconnect.test_cleanup_failure_blocks_reconnect_across_restart_until_retry: [314, [318, 319, 324, 325, 327, 328], "ATOM.C01"]
-    TestNotionDisconnect.test_disconnect_clears_data: [279, [301, 302, 305, 308, 310, 312], "P10.C02"]
-    TestNotionDisconnect.test_disconnect_drains_sync_before_clearing: [246, [267, 268, 273, 274, 275, 276, 277], "P15.C01 P15.C02"]
-    TestNotionSearch.test_no_retriever_returns_404: [381, [389], "shape"]
-    TestNotionSearch.test_returns_results: [391, [409, 410], "?TREFFER.C01"]
-    TestNotionStatus.test_authenticated_returns_html: [112, [117], "shape"]
-    TestNotionStatus.test_connected_shows_page_count: [119, [138, 139, 140, 141], "shape"]
-    TestNotionStatus.test_unauthenticated_returns_401: [107, [110], "ZUGRIFF.C01"]
-    TestNotionSyncTrigger.test_no_sync_available: [335, [346], "FEHLER.C02"]
-    TestNotionSyncTrigger.test_sync_creates_background_task: [348, [374], "adapter"]
+    TestNotionConnect.test_active_connection_must_be_disconnected_before_replacement: [224, [233, 234], "REGEL.C03"]
+    TestNotionConnect.test_empty_token_rejected: [150, [160, 161], "REGEL.C01"]
+    TestNotionConnect.test_failed_connection_shows_error: [163, [179, 180], "FEHLER.C02"]
+    TestNotionConnect.test_requires_csrf: [236, [241], "HERKUNFT.C02"]
+    TestNotionConnect.test_successful_connect: [182, [213, 214, 215, 216, 217, 218, 221, 222], "P20.C05"]
+    TestNotionDisconnect.test_cleanup_failure_blocks_reconnect_across_restart_until_retry: [316, [320, 321, 326, 327, 329, 330], "ATOM.C01"]
+    TestNotionDisconnect.test_disconnect_clears_data: [281, [303, 304, 307, 310, 312, 314], "P10.C02"]
+    TestNotionDisconnect.test_disconnect_drains_sync_before_clearing: [248, [269, 270, 275, 276, 277, 278, 279], "P15.C01 P15.C02"]
+    TestNotionSearch.test_no_retriever_returns_404: [418, [426], "shape"]
+    TestNotionSearch.test_returns_results: [428, [446, 447], "?TREFFER.C01"]
+    TestNotionStatus.test_authenticated_returns_html: [114, [119], "shape"]
+    TestNotionStatus.test_connected_shows_page_count: [121, [140, 141, 142, 143], "shape"]
+    TestNotionStatus.test_unauthenticated_returns_401: [109, [112], "ZUGRIFF.C01"]
+    TestNotionSyncTrigger.test_incomplete_rebuild_reports_failure: [337, [341], "ALARM.C01"]
+    TestNotionSyncTrigger.test_manual_rebuild_without_schedule_can_be_cancelled: [344, [365, 367, 368, 369, 370], "?ATOM.C02"]
+    TestNotionSyncTrigger.test_no_sync_available: [372, [383], "FEHLER.C02"]
+    TestNotionSyncTrigger.test_sync_creates_background_task: [385, [411], "adapter"]
 tests/test_oauth.py:
   sha256: b0defa40db4d84f90212d65c42cbe1518f2e2a55578b88b7974bbbb541c346e6
   tests:
