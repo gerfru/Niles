@@ -325,7 +325,7 @@ tests/test_calendar_improvements.py:
     TestWeekdayMap.test_all_english_weekdays_present: [32, [42], "format"]
     TestWeekdayMap.test_all_german_weekdays_present: [20, [30], "format"]
 tests/test_calendar_manager.py:
-  sha256: 450a00a8991915f873344167fa830a4dd32bc30a808845e923441fa6a6185257
+  sha256: 0956fe193fde62afe0b4ee42be72dbcb530078bc051355b2e98e3c05b338f7e4
   tests:
     TestAddSource.test_default_name_keeps_query_only_in_sync_url: [87, [91], "?DATEN.C01"]
     TestAddSource.test_duplicate_source_keeps_user_message: [126, [128], "FEHLER.C02"]
@@ -359,6 +359,8 @@ tests/test_calendar_manager.py:
     TestSyncICS.test_rejects_oversized_ics: [282, [301, 305, 307], "DATEITYP.C03"]
     TestSyncICS.test_truncated_calendar_cannot_delete_events: [275, [277, 279, 280], "FEHLER.C01 ?ALARM.C01"]
     TestSyncICSRedirect.test_follows_redirects: [335, [357], "?ZIELE.C04"]
+    test_ics_imports_detached_occurrence_and_explains_it_to_owner: [578, [596, 598, 600, 601, 605, 606, 607, 608], "FEHLER.C01 ?ALARM.C01"]
+    test_partial_ics_preserves_existing_events_until_complete: [552, [562, 563, 564, 566, 567, 569, 570, 571, 574], "FEHLER.C01 ?ALARM.C01"]
 tests/test_carddav.py:
   sha256: f0aaf7bd9869f1964a5ed3ece9f1d7489ae6a1a1dbda28076c30abeef4d69998
   tests:

@@ -20,7 +20,35 @@
                     {% if src.host %}{{ src.host }} · {% endif %}
                     {{ 'CalDAV' if src.source_type == 'caldav' else 'ICS' }} · {{ 'Lesen und Schreiben' if src.writable else 'Nur lesen' }}
                 </div>
-                {% if src.last_error %}
+                {% if src.partial %}
+                <p role="status" class="text-xs text-amber-600 dark:text-amber-400">
+                    {{ src.last_error }}
+                    {% if src.report %}
+                    Importiert: {{ src.report.imported }}.
+                    {% if src.report.detached %}Davon als Einzeltermin: {{ src.report.detached }}.{% endif %}
+                    {% if src.report.skipped %}Übersprungene Termingruppen: {{ src.report.skipped }}.{% endif %}
+                    {% endif %}
+                </p>
+                <details class="mt-1 text-xs text-zinc-700 dark:text-zinc-300">
+                    <summary class="cursor-pointer">Details und Lösung anzeigen</summary>
+                    {% if src.issues %}
+                    <ul class="space-y-2 mt-2">
+                        {% for issue, help in src.issues %}
+                        <li class="break-words">
+                            <strong>{{ issue.title or 'Ohne Titel' }}{% if issue.day %} · {{ issue.day.strftime('%d.%m.%Y') }}{% endif %}</strong>
+                            <p>{{ help }}</p>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% if src.report.detached + src.report.skipped > src.issues|length %}
+                    <p>Die ersten {{ src.issues|length }} Hinweise werden angezeigt.</p>
+                    {% endif %}
+                    <p class="mt-2">Entfernte Termine können noch sichtbar sein. Prüfe die Angaben im Ursprungskalender und wähle danach „Sync“.</p>
+                    {% else %}
+                    <p>Wähle „Sync“, um die aktuellen Hinweise abzurufen.</p>
+                    {% endif %}
+                </details>
+                {% elif src.last_error %}
                 <p role="status" class="text-xs text-red-700 dark:text-red-400">{{ src.last_error }}</p>
                 {% elif src.last_synced %}
                 <span class="text-xs text-green-600 dark:text-green-400">Letzter Abgleich: {{ src.last_synced.strftime('%d.%m.%Y %H:%M') }}</span>

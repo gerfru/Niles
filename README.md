@@ -134,7 +134,9 @@ Check event counts and source assignments, then sync each calendar. This can rec
 
 For calendar or contact sync errors, check the source status and retry after correcting the connection or invalid data. Partial runs are not successful refreshes. For Notion index maintenance see [RAG](docs/RAG.md).
 
-Calendar sync reconciles missing and cancelled events only in the requested window (30 days back to 365 days ahead), for the source and collections actually read. A failed collection, invalid event or series exceeding 500 occurrences prevents replacement. Correct the feed before retrying. Run a single application process: the scheduler and per-source locks are process-local.
+Calendar sync reconciles missing and cancelled events only in the requested window (30 days back to 365 days ahead), for the source and collections actually read. A malformed calendar envelope or failed CalDAV collection prevents replacement. Run a single application process: the scheduler and per-source locks are process-local.
+
+ICS subscriptions import untitled events as **Ohne Titel**. Active exceptions without a master are imported as individual appointments. An invalid event or series exceeding 500 occurrences skips that UID group. Both detached exceptions and skipped groups prevent deletions and leave the last successful sync time unchanged. Removed or cancelled events may therefore still appear. Expand **Details und Lösung anzeigen** in calendar settings and retry with **Sync**. The source stores counts and up to ten issue summaries (title, date and reason) for its owner, not the raw feed. A complete refresh clears the warning and details.
 
 ## Documentation
 
