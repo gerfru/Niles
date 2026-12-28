@@ -1339,7 +1339,7 @@ class Proofs(unittest.TestCase):
         self.assertEqual(links.keys(), selected.keys())
         self.assertFalse(selected.keys() & decisions.keys())
         self.assertEqual(sum(r["historical"] for r in [*selected.values(), *decisions.values()]), 1389)
-        self.assertEqual(sum(r["reason"] == "missing" for r in decisions.values()), 7)
+        self.assertEqual(sum(r["reason"] == "missing" for r in decisions.values()), 11)
         self.assertEqual(sum(r["reason"] == "conflict" for r in decisions.values()), 2)
         key = "tests/test_briefing.py::test_briefing_stops_when_destination_changes"
         self.assertFalse(selected[key]["historical"])

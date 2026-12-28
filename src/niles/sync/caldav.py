@@ -7,21 +7,20 @@ import time
 import uuid
 import defusedxml.ElementTree as ET
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from niles.event_store import EventStore, EventWriteError
+from niles.event_store import EventStore
 from niles.http_retry import retry_http
 
-from .ical_parser import expand_recurring_event, parse_icalendar
+from .ical_parser import calendar_events
 
 logger = logging.getLogger(__name__)
 
 # PROPFIND body to list iCalendar resources
-_PROPFIND_BODY = (
-    '<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>'
-)
+_PROPFIND_BODY = '<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/><D:resourcetype/></D:prop></D:propfind>'
 
 # XML namespaces used in CalDAV responses
 _NS = {
@@ -58,9 +57,6 @@ class CalDAVSync:
     Recurring events (RRULE) are expanded into individual occurrences within
     the sync window (30 days past to 365 days future).
 
-    Known limitations:
-    - Only first VEVENT per .ics file is parsed
-    - RECURRENCE-ID overrides are not supported (modified occurrences ignored)
     - VTIMEZONE blocks are ignored (uses ZoneInfo from TZID parameter)
     - No VALARM (reminder) support
     - No ATTENDEE support
@@ -100,42 +96,24 @@ class CalDAVSync:
         """
         logger.info("Starting CalDAV event sync...")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
         window_start = now - timedelta(days=_SYNC_DAYS_PAST)
         window_end = now + timedelta(days=_SYNC_DAYS_FUTURE)
         start_str = window_start.strftime("%Y%m%dT%H%M%SZ")
         end_str = window_end.strftime("%Y%m%dT%H%M%SZ")
 
-        # Discover collections
-        try:
-            collections = await self._get_sync_collections()
-        except httpx.HTTPError, OSError:
-            logger.exception("Collection discovery failed")
-            return 0
-
+        collections = await self._get_sync_collections()
         if not collections:
-            logger.warning("No calendar collections found")
-            return 0
+            raise ValueError("No calendar collections found")
 
-        count = 0
+        snapshot = []
+        covered = []
         for col_url in collections:
-            try:
-                events = await self._report_time_range(col_url, start_str, end_str)
-                for ics_text, href in events:
-                    event = parse_icalendar(ics_text, href)
-                    if event:
-                        expanded = expand_recurring_event(
-                            event,
-                            window_start,
-                            window_end,
-                        )
-                        await self._events.save_occurrences(event, expanded, self.source_id)
-                        count += len(expanded)
-            except httpx.HTTPError, OSError, ValueError, EventWriteError:
-                logger.exception("REPORT failed for %s", col_url)
-
-        logger.info("Synced %d events (range: %s to %s)", count, start_str, end_str)
-        return count
+            covered.extend([col_url.rstrip("/") + "/", urlsplit(col_url).path.rstrip("/") + "/"])
+            for ics_text, href in await self._report_time_range(col_url, start_str, end_str):
+                snapshot.extend(calendar_events(ics_text, href, window_start, window_end))
+        await self._events.save_snapshot(snapshot, self.source_id, window_start, window_end, covered)
+        return len(snapshot)
 
     @retry_http
     async def _report_time_range(
@@ -175,14 +153,19 @@ class CalDAVSync:
         results: list[tuple[str, str]] = []
 
         root = ET.fromstring(xml_text)
+        if (
+            root.tag != "{DAV:}multistatus"
+            or root.find("{DAV:}error") is not None
+            or any(not re.match(r"^HTTP/\S+ 2\d\d\b", s.text or "") for s in root.iter("{DAV:}status"))
+        ):
+            raise ValueError("Incomplete CalDAV report")
         for resp_el in root.findall("D:response", _NS):
             href_el = resp_el.find("D:href", _NS)
             href = (href_el.text or "").strip() if href_el is not None else ""
             cal_el = resp_el.find(".//C:calendar-data", _NS)
-            if cal_el is not None and cal_el.text:
-                ics_text = cal_el.text.strip()
-                if "BEGIN:VCALENDAR" in ics_text:
-                    results.append((ics_text, href))
+            if not href or cal_el is None or not cal_el.text or "BEGIN:VEVENT" not in cal_el.text:
+                raise ValueError("Missing CalDAV event data")
+            results.append((cal_el.text.strip(), href))
 
         logger.info("  %s: %d events in time range", collection_url, len(results))
         return results
@@ -194,6 +177,19 @@ class CalDAVSync:
             return []
 
         root = ET.fromstring(xml_text)
+        if (
+            root.tag != "{DAV:}multistatus"
+            or root.find("{DAV:}error") is not None
+            or any(not re.match(r"^HTTP/\S+ 2\d\d\b", s.text or "") for s in root.iter("{DAV:}status"))
+        ):
+            raise ValueError("Incomplete CalDAV discovery")
+        root_path = self.caldav_url.replace(self._base_url, "").rstrip("/") + "/"
+        for item in root.findall("D:response", _NS):
+            href = item.findtext("D:href", "", _NS).strip()
+            if not href:
+                raise ValueError("Missing CalDAV collection href")
+            if urlsplit(href).path.rstrip("/") + "/" == root_path and item.find(".//C:calendar", _NS) is not None:
+                return [self.caldav_url]
         hrefs = [(el.text or "").strip() for el in root.findall(".//D:response/D:href", _NS) if el.text]
 
         # Direct calendar URL? (has .ics files directly)
@@ -201,7 +197,6 @@ class CalDAVSync:
             return [self.caldav_url]
 
         # Discover sub-collections (hrefs ending with /)
-        root_path = self.caldav_url.replace(self._base_url, "").rstrip("/") + "/"
         collections = [h for h in hrefs if h.endswith("/") and h != root_path and "schedule-" not in h]
 
         allowed = self.allowed_collections()

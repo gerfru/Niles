@@ -208,7 +208,9 @@ class TestUpsertEvent:
             "caldav_url": "/daily.ics",
         }
         with pytest.raises(EventWriteError):
-            await EventStore(pool).save_occurrences(event, [dict(event, caldav_uid="series@20260220")], 42)
+            await EventStore(pool).save_snapshot(
+                [dict(event, caldav_uid="series@20260220")], 42, event["dtstart"], event["dtstart"]
+            )
         connection.execute.assert_awaited_once()
         assert connection.transaction.return_value.__aexit__.await_args.args[0] is asyncpg.PostgresError
 
@@ -228,7 +230,7 @@ class TestUpsertEvent:
 
         pool.execute.assert_called_once()
         sql = pool.execute.call_args[0][0]
-        assert "ON CONFLICT (caldav_uid) DO UPDATE" in sql
+        assert "ON CONFLICT (source_id, caldav_uid)" in sql
         args = pool.execute.call_args[0][1:]
         assert "Test Event" in args
         assert "uid-123" in args
@@ -253,17 +255,30 @@ class TestUpsertEvent:
 
 
 class TestSyncEvents:
-    async def test_write_failure_does_not_skip_next_collection(self, sync, pool):
-        pool.execute.side_effect = [asyncpg.PostgresError("failed"), "INSERT 0 1"]
+    async def test_partial_multistatus_is_not_an_empty_calendar(self, sync):
+        response = MagicMock()
+        response.content = b""
+        response.text = """<multistatus xmlns="DAV:"><response>
+          <href>/cal/event.ics</href><status>HTTP/1.1 503 Unavailable</status>
+        </response></multistatus>"""
+        sync._client.request.return_value = response
+        with pytest.raises(ValueError, match="Incomplete"):
+            await sync._report_time_range("https://dav.example.com/cal/", "20260101", "20260201")
+
+    async def test_failed_collection_prevents_partial_write(self, sync, pool):
         with (
             patch.object(sync, "_get_sync_collections", return_value=["first", "second"]),
-            patch.object(sync, "_report_time_range", return_value=[(SAMPLE_ICS_FULL, "/event.ics")]),
+            patch.object(
+                sync, "_report_time_range", side_effect=[[(SAMPLE_ICS_FULL, "/event.ics")], OSError("offline")]
+            ),
+            pytest.raises(OSError),
         ):
-            assert await sync.sync_events() == 1
-        assert pool.execute.await_count == 2
+            await sync.sync_events()
+        pool.acquire.assert_not_called()
 
     async def test_full_sync_flow(self, sync, pool):
         with (
+            patch.object(sync._events, "save_snapshot") as save,
             patch.object(
                 sync,
                 "_get_sync_collections",
@@ -282,9 +297,10 @@ class TestSyncEvents:
             count = await sync.sync_events()
 
         assert count == 1
-        pool.execute.assert_awaited_once()
+        save.assert_awaited_once()
+        assert save.await_args.args[0][0]["caldav_uid"] == "abc-123-event"
 
-    async def test_sync_skips_invalid_events(self, sync, pool):
+    async def test_sync_reports_invalid_events(self, sync, pool):
         with (
             patch.object(
                 sync,
@@ -302,22 +318,19 @@ class TestSyncEvents:
                 ],
             ),
         ):
-            count = await sync.sync_events()
+            with pytest.raises(ValueError):
+                await sync.sync_events()
+        pool.acquire.assert_not_called()
 
-        assert count == 1
-        pool.execute.assert_awaited_once()
-
-    async def test_sync_returns_zero_on_discovery_failure(self, sync):
+    async def test_sync_reports_discovery_failure(self, sync):
         with patch.object(sync, "_get_sync_collections", side_effect=OSError("Network")):
-            count = await sync.sync_events()
+            with pytest.raises(OSError):
+                await sync.sync_events()
 
-        assert count == 0
-
-    async def test_sync_returns_zero_when_no_collections(self, sync):
+    async def test_sync_reports_missing_collections(self, sync):
         with patch.object(sync, "_get_sync_collections", return_value=[]):
-            count = await sync.sync_events()
-
-        assert count == 0
+            with pytest.raises(ValueError):
+                await sync.sync_events()
 
 
 class TestCreateEvent:
