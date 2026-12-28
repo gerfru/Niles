@@ -3,13 +3,55 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from niles.sync.ical_parser import (
     _parse_exdate_line,
+    calendar_events,
     expand_recurring_event,
     parse_icalendar,
 )
 
 _TZ_VIENNA = ZoneInfo("Europe/Vienna")
+
+
+def test_cancelled_meeting_and_one_cancelled_occurrence():
+    text = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:standalone
+STATUS:CANCELLED
+END:VEVENT
+BEGIN:VEVENT
+UID:daily
+SUMMARY:Daily
+DTSTART:20260101T090000Z
+RRULE:FREQ=DAILY;COUNT=3
+END:VEVENT
+BEGIN:VEVENT
+UID:daily
+RECURRENCE-ID:20260102T090000Z
+STATUS:CANCELLED
+END:VEVENT
+END:VCALENDAR"""
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    events = calendar_events(text, "/feed", start, start + timedelta(days=5), "ics-1-")
+    assert [e["caldav_uid"] for e in events] == ["ics-1-daily@20260101T090000", "ics-1-daily@20260103T090000"]
+
+
+def test_sync_stops_after_first_excess_occurrence(monkeypatch):
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    class Rule:
+        def xafter(self, dt, inc):
+            assert inc and dt == start
+            for n in range(501):
+                yield dt + timedelta(minutes=n)
+            pytest.fail("Read past the cap")
+
+    monkeypatch.setattr("niles.sync.ical_parser._parse_rrule", lambda *args: Rule())
+    text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:A\nDTSTART:20260101T000000Z\nRRULE:FREQ=MINUTELY\nEND:VEVENT\nEND:VCALENDAR"
+    with pytest.raises(ValueError, match="limit"):
+        calendar_events(text, "/feed", start, start + timedelta(days=1))
 
 
 # --- RRULE extraction from parse_icalendar ---

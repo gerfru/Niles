@@ -268,9 +268,12 @@ def _parse_rrule(rrule_str: str, dtstart: datetime, summary: str) -> Any:
         return None
 
 
+def _occurrence_uid(uid: str, start: datetime, all_day: bool) -> str:
+    return uid + "@" + start.strftime("%Y%m%d" if all_day else "%Y%m%dT%H%M%S")
+
+
 def _build_occurrence(event: dict, occ_start: datetime, duration: timedelta, original_uid: str) -> dict:
     """Build a single expanded occurrence dict with a unique caldav_uid."""
-    uid_suffix = occ_start.strftime("%Y%m%d" if event["all_day"] else "%Y%m%dT%H%M%S")
     return {
         "summary": event["summary"],
         "dtstart": occ_start,
@@ -279,7 +282,7 @@ def _build_occurrence(event: dict, occ_start: datetime, duration: timedelta, ori
         "description": event["description"],
         "location": event["location"],
         "transp": event.get("transp", "OPAQUE"),
-        "caldav_uid": f"{original_uid}@{uid_suffix}",
+        "caldav_uid": _occurrence_uid(original_uid, occ_start, event["all_day"]),
         "caldav_url": event["caldav_url"],
     }
 
@@ -288,6 +291,8 @@ def expand_recurring_event(
     event: dict,
     window_start: datetime,
     window_end: datetime,
+    *,
+    strict: bool = False,
 ) -> list[dict]:
     """Expand a recurring event into individual occurrences within the window.
 
@@ -301,6 +306,8 @@ def expand_recurring_event(
 
     rule = _parse_rrule(rrule_str, event["dtstart"], event.get("summary", ""))
     if rule is None:
+        if strict:
+            raise ValueError("Invalid calendar recurrence")
         return [_strip_recurrence_fields(event)]
 
     duration = _occurrence_duration(event)
@@ -308,15 +315,19 @@ def expand_recurring_event(
     original_uid = event["caldav_uid"]
     results: list[dict] = []
 
-    for occ_start in rule.between(window_start, window_end, inc=True):
-        if len(results) >= _MAX_OCCURRENCES:
-            logger.warning("Capped RRULE expansion at %d for '%s'", _MAX_OCCURRENCES, event.get("summary", ""))
+    for occ_start in rule.xafter(window_start, inc=True):
+        if occ_start > window_end:
             break
 
         # EXDATE exclusion: compare by date for all-day, by UTC datetime otherwise
         key = occ_start.date() if event["all_day"] else occ_start.astimezone(timezone.utc).replace(microsecond=0)
         if key in exdate_set:
             continue
+        if len(results) >= _MAX_OCCURRENCES:
+            if strict:
+                raise ValueError("Calendar recurrence exceeds the occurrence limit")
+            logger.warning("Capped RRULE expansion at %d", _MAX_OCCURRENCES)
+            break
 
         results.append(_build_occurrence(event, occ_start, duration, original_uid))
 
@@ -324,3 +335,76 @@ def expand_recurring_event(
         logger.debug("No occurrences in window for recurring event '%s'", event.get("summary", ""))
 
     return results
+
+
+def _split_vevents(ics_text: str) -> list[str]:
+    lines = unfold_ics(ics_text).strip().splitlines()
+    if not lines or lines[0] != "BEGIN:VCALENDAR" or lines[-1] != "END:VCALENDAR":
+        raise ValueError("Incomplete calendar")
+    stack: list[str] = []
+    blocks = []
+    for i, line in enumerate(lines):
+        if not line:
+            continue
+        if ":" not in line or (not stack and i != 0):
+            raise ValueError("Malformed calendar")
+        if line.startswith("BEGIN:"):
+            if line == "BEGIN:VEVENT":
+                if stack != ["VCALENDAR"]:
+                    raise ValueError("Invalid calendar event")
+                first = i
+            stack.append(line[6:])
+        elif line.startswith("END:"):
+            if not stack or stack.pop() != line[4:]:
+                raise ValueError("Unbalanced calendar components")
+            if line == "END:VEVENT":
+                blocks.append("BEGIN:VCALENDAR\n" + "\n".join(lines[first : i + 1]) + "\nEND:VCALENDAR")
+    if stack:
+        raise ValueError("Truncated calendar")
+    return blocks
+
+
+def calendar_events(text: str, url: str, start: datetime, end: datetime, prefix: str = "") -> list[dict]:
+    """Validate a full resource before allowing absence to mean deletion."""
+    masters: dict[str, dict] = {}
+    exceptions: dict[str, list[datetime]] = {}
+    overrides = []
+    for block in _split_vevents(text):
+        uid = re.search(r"^UID:(.+)$", block, re.MULTILINE)
+        if not uid or not uid[1].strip():
+            raise ValueError("Missing calendar UID")
+        key = prefix + uid[1].strip()
+        recurrence = re.search(r"^RECURRENCE-ID([;:].*)$", block, re.MULTILINE)
+        cancelled = "STATUS:CANCELLED" in block.upper().splitlines()
+        if recurrence:
+            original, _ = parse_dt("DTSTART" + recurrence[1])
+            if original is None or "RANGE=" in recurrence[1]:
+                raise ValueError("Unsupported recurrence exception")
+            exceptions.setdefault(key, []).append(original)
+        if cancelled:
+            continue
+        event = parse_icalendar(block, url)
+        if not event:
+            raise ValueError("Invalid calendar event")
+        if any(line.startswith("RDATE") for line in block.splitlines()):
+            raise ValueError("Unsupported calendar recurrence dates")
+        if any(line.startswith("DTEND") for line in block.splitlines()) and event["dtend"] is None:
+            raise ValueError("Invalid calendar end date")
+        event["caldav_uid"] = key
+        if recurrence:
+            overrides.append((key, exceptions[key][-1], event))
+        elif key in masters:
+            raise ValueError("Duplicate calendar UID")
+        else:
+            masters[key] = event
+    for key, dates in exceptions.items():
+        if key not in masters or not masters[key]["rrule"]:
+            raise ValueError("Missing recurrence master")
+        masters[key]["exdates"].extend(dates)
+    events = [occ for event in masters.values() for occ in expand_recurring_event(event, start, end, strict=True)]
+    for key, original, event in overrides:
+        master = masters[key]
+        local = original.astimezone(master["dtstart"].tzinfo)
+        event["caldav_uid"] = _occurrence_uid(key, local, master["all_day"])
+        events.append(event)
+    return events
