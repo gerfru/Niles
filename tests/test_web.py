@@ -925,8 +925,8 @@ class TestSettingsEndpoints:
         )
         response = await _update(request, key="feature_search", value="true")
         assert "Neustart erforderlich" in response.body.decode()
-        await _update(request, key="llm_model", value="new-model")
-        assert not active.feature_search and active.llm_model == "new-model"
+        await _update(request, key="llm_thinking", value="true")
+        assert not active.feature_search and active.llm_thinking
         assert (
             "Neustart erforderlich"
             in (await settings_page(request, request.auth, _navigation(request.app.state), action)).body.decode()
@@ -1055,16 +1055,17 @@ class TestSettingsEndpoints:
             cookies={SESSION_COOKIE_NAME: _make_session_token()},
             settings=settings,
         )
+        request.app.state.user_store.get_by_id.return_value = {**_TEST_USER, "is_admin": True}
 
         response = await settings_page(
             request, request.auth, _navigation(request.app.state), request.app.state.settings_action
         )
 
         body = response.body.decode()
-        assert "secret123" not in body
-        assert "secret456" not in body
-        assert response.context["infra"]["CalDAV-Server (Legacy)"] == "dav.example.org" and "private-path" not in body
-        assert "********" in body
+        assert "secret123" not in body and "secret456" not in body
+        assert "infra" not in response.context and "private-path" not in body
+        assert "Protokollstufe" not in body and "postgres_host" not in body
+        assert "Zeitzone" in body and "qwen3:8b" in body
 
     async def test_settings_page_shows_not_set_for_empty_passwords(self):
         settings = _make_settings(carddav_password="", caldav_password="")
@@ -1072,13 +1073,12 @@ class TestSettingsEndpoints:
             cookies={SESSION_COOKIE_NAME: _make_session_token()},
             settings=settings,
         )
-
         response = await settings_page(
             request, request.auth, _navigation(request.app.state), request.app.state.settings_action
         )
 
         body = response.body.decode()
-        assert "(nicht gesetzt)" in body
+        assert "(nicht gesetzt)" not in body and "caldav_password" not in body
 
 
 class TestOllamaModelsEndpoint:

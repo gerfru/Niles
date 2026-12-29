@@ -5,11 +5,13 @@ import hashlib
 import hmac
 import logging
 import secrets
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings
 
 logger = logging.getLogger(__name__)
+DIALOG_MODEL = "qwen3:8b"
 
 
 class Settings(BaseSettings):
@@ -18,7 +20,7 @@ class Settings(BaseSettings):
 
     # Ollama (runs natively on the host for full GPU performance)
     llm_base_url: str = "http://host.docker.internal:11434/v1"
-    llm_model: str = "qwen3:8b"
+    llm_model: str = DIALOG_MODEL
     llm_thinking: bool = False  # enable model chain-of-thought (e.g. qwen3 <think>); off is faster
     llm_temperature_tools: float = 0.35  # temperature when tools are available
     llm_temperature_chat: float = 0.3  # temperature for pure chat (no tools)
@@ -123,6 +125,28 @@ class Settings(BaseSettings):
     notion_summary_max_input: int = 4000  # max chars sent to LLM for summarization
     notion_summary_max_tokens: int = 200  # max LLM output tokens for summary
     feature_notion: bool = False
+    feature_outline: bool = False
+    outline_base_url: str = ""
+    outline_ca_file: str = ""
+
+    @model_validator(mode="after")
+    def _outline_origin(self) -> "Settings":
+        if self.feature_outline:
+            origin = urlsplit(self.outline_base_url)
+            if (
+                not self.credential_encryption_key
+                or origin.scheme != "https"
+                or not origin.hostname
+                or origin.username is not None
+                or origin.path not in ("", "/")
+                or origin.query
+                or origin.fragment
+                or origin.port == 0
+                or "\\" in self.outline_base_url
+                or any(c.isspace() for c in self.outline_base_url)
+            ):
+                raise ValueError("Outline benötigt eine HTTPS-Adresse ohne Pfad und einen Verschlüsselungsschlüssel.")
+        return self
 
     # Credential encryption (column-level, Fernet AES-128-CBC + HMAC)
     # REQUIRED by default. App refuses to start without it.

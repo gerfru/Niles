@@ -15,6 +15,7 @@ from openai import AsyncOpenAI, OpenAIError
 from ..actions.calendar import CalendarAction
 from ..actions.contacts import ContactsAction
 from ..actions.notion import NotionRetriever
+from ..actions.outline import Outline
 from ..actions.signal import SignalAction
 from ..actions.whatsapp import WhatsAppAction
 from ..chat_store import ChatStore
@@ -89,6 +90,7 @@ class NilesAgent:
         chat_store: ChatStore | None = None,
     ):
         self.notion_retriever: NotionRetriever | None = None
+        self.outline: Outline | None = None
         self._llm_lock = asyncio.Lock()
         self._OpenAI = AsyncOpenAI
         if config.langfuse_host and config.langfuse_public_key and config.langfuse_secret_key:

@@ -16,7 +16,7 @@ def safe_sources(values: object) -> list[AnswerSource]:
     if not isinstance(values, list):
         return []
     for item in values:
-        if not isinstance(item, dict) or item.get("kind") not in ("web", "notion"):
+        if not isinstance(item, dict) or item.get("kind") not in ("web", "notion", "outline"):
             continue
         url = item.get("url")
         if not isinstance(url, str) or len(url) > 2048 or url in seen or re.search(r'[\s\\<>"\x00-\x1f]', url):

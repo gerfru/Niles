@@ -256,7 +256,10 @@ services:
       - FEATURE_CALDAV_SYNC=${FEATURE_CALDAV_SYNC:-false}
       - TIMEZONE=${TIMEZONE:-Europe/Vienna}
       - LLM_BASE_URL=${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
-      - LLM_MODEL=${LLM_MODEL:-llama3.1:8b}
+      - LLM_MODEL=qwen3:8b
+      - FEATURE_OUTLINE=${FEATURE_OUTLINE:-false}
+      - OUTLINE_BASE_URL=${OUTLINE_BASE_URL:-}
+      - OUTLINE_CA_FILE=${OUTLINE_CA_FILE:-}
       - LLM_NUM_CTX=${LLM_NUM_CTX:-4096}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}

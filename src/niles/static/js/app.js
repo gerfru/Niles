@@ -63,7 +63,7 @@ function renderSources(content, sources) {
         link.rel = "noopener noreferrer";
         link.textContent = source.title;
         const row = document.createElement("li");
-        row.append(source.kind === "notion" ? "Notion · " : "Web · ", link);
+        row.append(source.kind === "outline" ? "Outline · " : source.kind === "notion" ? "Notion · " : "Web · ", link);
         list.append(row);
     }
     block.textContent = list.childElementCount ? "Herangezogene Quellen" : "Keine Quellenangaben verfügbar";
@@ -151,6 +151,10 @@ async function handleChatSubmit(form) {
     error.replaceChildren();
     document.dispatchEvent(new Event("workspace:send"));
     const body = new URLSearchParams(new FormData(form));
+    if (body.get("outline_search") === "true" && body.get("notion_search") === "true") {
+        error.textContent = "Bitte nur eine Wissensquelle wählen: Outline oder Notion.";
+        return;
+    }
     body.set("message", message);
     const project = document.getElementById("editor-context").dataset.project;
     const starting = !body.get("chat");
@@ -158,6 +162,7 @@ async function handleChatSubmit(form) {
     else body.set("expected", project || "none");
     let accepted = false;
     let completed = false;
+    let ephemeral = false;
     const savedMessage = message;
     const beforeStream = starting ? [...document.querySelectorAll("[data-before-stream]")] : [];
 
@@ -261,6 +266,7 @@ async function handleChatSubmit(form) {
                             bubble = createAssistantBubble();
                             messagesEl.appendChild(bubble);
                             content = bubble.querySelector(".markdown");
+                            if (item.private) content.dataset.rendered = "1";
                         }
                         rawText += item.text;
                         content.textContent = rawText;
@@ -284,6 +290,7 @@ async function handleChatSubmit(form) {
                     }
                     if (item.type === "error" || item.saved === false) throw new Error("Response not saved");
                     if (item.type === "done") {
+                        ephemeral = item.private === true;
                         completed = true;
                         if (indicator) indicator.classList.add("hidden");
                         if (content) renderMarkdown(content);
@@ -296,6 +303,7 @@ async function handleChatSubmit(form) {
             }
         }
         if (!completed) throw new Error("Incomplete stream");
+        if (ephemeral) return;
         if (starting) location.assign("/ui/chat?chat=" + encodeURIComponent(form.elements.chat.value));
         else document.dispatchEvent(new Event("workspace:sent"));
     } catch (err) {
@@ -319,7 +327,7 @@ async function handleChatSubmit(form) {
         input.readOnly = false;
         chatStreaming = false;
         chatAbortController = null;
-        if (submitBtn) submitBtn.disabled = accepted && starting;
+        if (submitBtn) submitBtn.disabled = accepted && starting && !ephemeral;
         scrollChat();
     }
 }
@@ -375,6 +383,9 @@ function initToggle(selector, hiddenName) {
 }
 initToggle("[data-search-toggle]", "web_search");
 initToggle("[data-notion-toggle]", "notion_search");
+document.body.addEventListener("htmx:afterRequest", function(e) {
+    if (e.detail.elt.matches('form[hx-target="#outline-status"]')) e.detail.elt.reset();
+});
 
 /* Dark mode toggle button (CSP-safe, event delegation) */
 document.body.addEventListener("click", function(evt) {

@@ -45,7 +45,6 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval-compare` | Automatische Ergebnisse mit dem vorigen Lauf desselben Modus vergleichen |
 
 Die Produktbefehle wiederholen die Vorprüfung. Standard ist `qwen3:8b`.
-Alternativ verwende `LLM_MODEL=llama3.1:8b make eval-benchmark`.
 Der Ablauf startet einen temporären Ollama-Server auf einem freien Loopback-Port.
 Er benötigt zusätzlichen Arbeitsspeicher. Er beendet den eigenen Server beim Verlassen.
 Den Modellordner kannst du mit OLLAMA_MODELS angeben. Es gibt keinen automatischen Download.

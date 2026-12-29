@@ -5,6 +5,10 @@ EVAL_CLI = $(PYTHON) -B evaluation/local.py
 eval-quick: eval-validate
 	@$(EVAL_CLI) quick
 
+.PHONY: eval-outline
+eval-outline:
+	@$(PYTHON) -B -m tests.evals.outline_lab --compare
+
 EVAL_RELIABILITY = tests/evals/field07.py tests/test_confirmation.py::test_s6_p02_event tests/test_confirmation.py::test_s6_p04_number_choice tests/test_confirmation.py::test_s6_p07_target
 EVAL_AUTONOMY = tests/evals/field08.py \
 		tests/test_confirmation.py::TestHandleConfirmation::test_replay_re_applies_feature_gate \

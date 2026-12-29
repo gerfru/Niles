@@ -158,7 +158,7 @@ brew install ollama
 ### Load Model
 
 ```bash
-ollama pull llama3.1:8b
+ollama pull qwen3:8b
 ```
 
 Ollama starts automatically and listens on port `11434`.
@@ -174,12 +174,45 @@ curl http://localhost:11434/v1/models
 The default values in `.env` work for most setups:
 
 ```bash
-# Only change if a different model or host is desired
+# Adjust the host if necessary. Older model overrides are ignored with a warning.
 #LLM_BASE_URL=http://host.docker.internal:11434/v1
-#LLM_MODEL=llama3.1:8b
+#LLM_MODEL=qwen3:8b
 ```
 
 `host.docker.internal` is Docker's internal address for the host system -- this is how Niles Core (in the container) reaches the Ollama server (on the host).
+
+### Outline pilot
+
+Experimental, web chat only. Not a release recommendation. Keep Outline disabled
+until the [quality gates](Masterplan.md#laborergebnis) have been reviewed.
+
+1. Back up PostgreSQL and the existing `CREDENTIAL_ENCRYPTION_KEY` separately.
+   Test restore before upgrading. Stop older writers. Run the usual migration
+   to `018` even if Outline is off. This adds a personal connection table, not an index.
+2. Run `qwen3:8b` in local Ollama on loopback or `host.docker.internal`.
+   Use the official Ollama API, not a proxy to a hosted model. Keep debug logging
+   and request capture disabled at the proxy and on the model host.
+3. Set `FEATURE_OUTLINE=true` and `OUTLINE_BASE_URL=https://wiki.example.org`
+   in `.env`, replacing the example with your HTTPS origin (no path). For a
+   private CA, place its **public** PEM in the mounted `config` directory and
+   set `OUTLINE_CA_FILE=/app/config/outline-ca.pem`. Never disable TLS checks.
+   Ensure credential encryption is configured. Recreate Niles Core.
+4. Each user creates a personal Outline key limited to `/api/auth.info`,
+   `/api/documents.search`, `/api/documents.info`, `/api/documents.list`.
+   Do not use a shared account. Niles checks identity, not excess key scopes.
+   Connect in Settings → Outline. Submit a replacement key to rotate it.
+5. Select **Outline (ohne Verlauf)** for confidential questions. Some document
+   questions are routed automatically; this is a heuristic, not a privacy control.
+   Niles does not save protected turns in history. Outline itself can record
+   search terms. Rephrase follow-ups as independent questions. Check original
+   links: summaries cover selected passages only. No attachments, writes,
+   combined web search or offline copy of Outline documents.
+
+To disconnect, remove the personal connection in Settings and revoke the key
+in Outline. To disable the integration, set `FEATURE_OUTLINE=false` and recreate
+Core. This preserves encrypted connections. For an application rollback restore
+the matching backup and application together. Downgrading to `017` drops the
+connection table; do not use it to toggle the feature.
 
 ---
 
@@ -922,7 +955,7 @@ docker compose -f docker/docker-compose.yml logs -f niles_core
 | Symptom | Cause | Solution |
 | ------- | ----- | -------- |
 | Timeout / no response | Ollama not started | `ollama serve` or `brew services start ollama` |
-| Model not found | Model not loaded | `ollama pull llama3.1:8b` |
+| Model not found | Model not loaded | `ollama pull qwen3:8b` |
 | Connection error | Wrong LLM_BASE_URL | Check: `curl http://localhost:11434/v1/models` |
 
 ### OAuth Errors
@@ -1188,7 +1221,7 @@ For the full stack, use the homelab-gateway wiring above.
 | `SESSION_SECRET` | required in Compose | Cookie signing and stable webhook authentication |
 | `BASE_URL` | from request | Base URL for OAuth redirects (required behind reverse proxy) |
 | `TIMEZONE` | `Europe/Vienna` | Timezone for calendar, briefings, and prompts |
-| `LLM_MODEL` | `llama3.1:8b` | Ollama model |
+| `LLM_MODEL` | `qwen3:8b` | Required Ollama dialogue model |
 | `LLM_TEMPERATURE_TOOLS` | `0.35` | LLM temperature when tools are active |
 | `LLM_TEMPERATURE_CHAT` | `0.3` | LLM temperature for pure chat (no tools) |
 | `LLM_MAX_TOKENS` | `4096` | Max completion tokens per LLM call (up to 512 after web results) |

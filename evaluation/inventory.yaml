@@ -1203,7 +1203,7 @@ tests/test_self_chat.py:
     TestStripTrigger.test_only_trigger: [73, [74], "helper"]
     TestStripTrigger.test_preserves_case: [76, [78], "helper"]
 tests/test_settings_action.py:
-  sha256: b29da322198ed15dc9ce4b25f0e290b566435b6fe0cab3ebcc5b3e74c743a357
+  sha256: 65df05e0d4e024cb9e0d5edc84d44b427206e5405a3cebb904b84dfa07341453
   tests:
     TestSettingsActionOllamaModels.test_list_models_connection_error: [117, [122], "adapter"]
     TestSettingsActionOllamaModels.test_list_models_empty: [104, [114], "adapter"]
@@ -1483,7 +1483,7 @@ tests/test_weather_mcp.py:
     TestWeatherCodes.test_unknown_code: [28, [30, 31], "format"]
     TestWindDirection.test_direction: [57, [58], "format"]
 tests/test_web.py:
-  sha256: 22ab7cd713346a4cd854c42c6601e687ecacc5782b237d7d963c56989697cefa
+  sha256: 50b2ec1708f6cde7b2f40729f8208453bc57e979f8acb956e1e09d9a0a1cda3c
   tests:
     TestAdminEndpoints.test_admin_create_user_duplicate_email: [1331, [1358, 1359], "REGEL.C01"]
     TestAdminEndpoints.test_admin_create_user_rejects_non_admin: [1361, [1382], "ADMIN.C03"]
@@ -1513,8 +1513,8 @@ tests/test_web.py:
     TestOllamaModelsEndpoint.test_returns_options_from_ollama: [1091, [1112, 1113, 1114, 1115], "adapter"]
     TestSettingsEndpoints.test_integration_routes_resolve_dependencies: [890, [909, 910, 911, 912, 914], "adapter"]
     TestSettingsEndpoints.test_pending_search_survives_reload_and_live_change_until_reverted_or_restarted: [916, [927, 929, 930, 935, 936, 938], "?PROFIL.C03"]
-    TestSettingsEndpoints.test_settings_page_masks_passwords: [1051, [1064, 1065, 1066, 1067], "P20.C05"]
-    TestSettingsEndpoints.test_settings_page_shows_not_set_for_empty_passwords: [1069, [1081], "format"]
+    TestSettingsEndpoints.test_settings_page_masks_passwords: [1051, [1065, 1066, 1067, 1068], "P20.C05"]
+    TestSettingsEndpoints.test_settings_page_shows_not_set_for_empty_passwords: [1070, [1081], "format"]
     TestSettingsEndpoints.test_update_action_error_returns_toast: [1027, [1039], "shape"]
     TestSettingsEndpoints.test_update_feature_flag: [943, [957, 958, 959], "PROFIL.C03"]
     TestSettingsEndpoints.test_update_llm_base_url_propagates_to_agent: [995, [1009], "PROFIL.C02"]

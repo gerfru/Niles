@@ -4,11 +4,13 @@
 import html as _html
 import logging
 
+import httpx
 from fastapi import Form, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 
 from ...actions.settings import RESTART_SETTINGS
+from ...actions.outline import OutlineError
 from ._core import (
     _USER_EDITABLE_SETTINGS,
     _ensure_csrf_cookie,
@@ -25,6 +27,29 @@ from ._core import (
 from ._deps import SessionDep, ActiveSettings, Agent, SettingsService, WorkspaceDep
 
 logger = logging.getLogger(__name__)
+
+
+@router.post("/api/outline/connection")
+async def outline_connection(request: Request, auth: SessionDep, agent: Agent) -> Response:
+    user, error = await _require_auth_and_csrf(request, auth)
+    if error:
+        return error
+    if not user or not user.get("uid") or not agent.outline:
+        return PlainTextResponse("Outline nicht verfügbar.", 404)
+    form = await request.form()
+    if form.get("action") == "disconnect":
+        await agent.outline.store.remove(user["uid"])
+        return PlainTextResponse("Outline getrennt.")
+    key = form.get("key")
+    if not isinstance(key, str):
+        return PlainTextResponse("Bitte persönlichen Leseschlüssel eingeben.", 400)
+    try:
+        await agent.outline.connect(user["uid"], key.strip())
+    except OutlineError as exc:
+        return PlainTextResponse(str(exc))
+    except httpx.HTTPError, ValueError, KeyError, TypeError:
+        return PlainTextResponse("Outline konnte die Verbindung nicht bestätigen.")
+    return PlainTextResponse("Persönliche Outline-Verbindung geprüft und gespeichert.")
 
 
 @router.get("/settings", response_class=HTMLResponse)

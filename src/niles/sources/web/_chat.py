@@ -11,6 +11,7 @@ import structlog
 from fastapi import Form, Query, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 
+from ...actions.outline import Reply, wants_outline
 from ...answer_sources import safe_sources
 from ...chat_store import ProjectUnavailable
 from ...metrics import ACTIVE_SSE
@@ -223,7 +224,15 @@ async def chat_history(
 
 
 async def _prepare_send(
-    request: Request, store: Chats, user: dict, message: str, chat: str, expected: str, project: str = ""
+    request: Request,
+    store: Chats,
+    user: dict,
+    message: str,
+    chat: str,
+    expected: str,
+    project: str = "",
+    *,
+    private: bool = False,
 ) -> tuple[str, str] | Response:
     if not message.strip() or len(message) > 2000:
         return PlainTextResponse("Bitte eine Nachricht mit maximal 2000 Zeichen eingeben.", 400)
@@ -253,8 +262,18 @@ async def _prepare_send(
     assigned, instructions = context
     if expected and expected != (assigned or "none"):
         return PlainTextResponse("Projektzuordnung geändert. Bitte Ziel erneut wählen.", 409, headers=headers)
-    await store.maybe_set_title(uid, chat, message)
+    if not private:
+        await store.maybe_set_title(uid, chat, message)
     return chat, instructions
+
+
+async def _outline_reply(agent: Agent, store: Chats, uid: int, chat: str, question: str) -> Reply:
+    if not agent.outline or not uid:
+        return "Outline ist nicht verfügbar.", []
+    text, sources = await agent.outline.search_outline(uid, question)
+    if await store.send_context(uid, chat) is None:
+        return "Chat nicht mehr verfügbar.", []
+    return "Outline · Nicht im Verlauf gespeichert\n" + text, sources
 
 
 @router.post("/api/chat", response_class=HTMLResponse)
@@ -269,6 +288,7 @@ async def chat_send(
     chat: Annotated[str, Form()] = "",
     expected: Annotated[str, Form()] = "",
     project: Annotated[str, Form()] = "",
+    outline_search: Annotated[bool, Form()] = False,
 ) -> Response:
     """Process a chat message, return HTML fragment with user + assistant bubbles."""
     user, error = await _require_auth_and_csrf(request, auth)
@@ -278,14 +298,15 @@ async def chat_send(
 
     if project:
         return PlainTextResponse("Neue Projektchats bitte im Projekt starten.", 400)
-    prepared = await _prepare_send(request, chat_store, user, message, chat, expected)
+    private = outline_search or (settings.feature_outline and wants_outline(message))
+    prepared = await _prepare_send(request, chat_store, user, message, chat, expected, private=private)
     if isinstance(prepared, Response):
         return prepared
     chat_id, project_instructions = prepared
     structlog.contextvars.bind_contextvars(chat_id=chat_id, source="web")
     # ISO timestamp for client-side local-time formatting
     now = datetime.now(timezone.utc).isoformat()
-    event = {
+    event: dict = {
         "type": "web",
         "from": chat_id,
         "content": message,
@@ -295,13 +316,17 @@ async def chat_send(
         },
     }
 
-    try:
-        response_text = await agent.process_event(event)
-    except Exception:
-        logger.exception("Agent error processing web chat message")
-        response_text = "Entschuldigung, es ist ein Fehler aufgetreten. Bitte versuche es erneut."
-
-    await chat_store.touch(chat_id)
+    if private:
+        response_text, event["response_sources"] = await _outline_reply(
+            agent, chat_store, user["uid"], chat_id, message
+        )
+    else:
+        try:
+            response_text = await agent.process_event(event)
+        except Exception:
+            logger.exception("Agent error processing web chat message")
+            response_text = "Entschuldigung, es ist ein Fehler aufgetreten. Bitte versuche es erneut."
+        await chat_store.touch(chat_id)
 
     return templates.TemplateResponse(
         request,
@@ -309,11 +334,13 @@ async def chat_send(
         {
             "user_message": message,
             "assistant_message": response_text,
+            "private": private,
             "sources": event.get("response_sources"),
             "user_timestamp": now,
             "assistant_timestamp": datetime.now(timezone.utc).isoformat(),
             "user": user,
         },
+        headers={"Cache-Control": "no-store"} if private else None,
     )
 
 
@@ -369,6 +396,7 @@ async def chat_stream(
     message: Annotated[str, Form()] = "",
     web_search: Annotated[bool, Form()] = True,
     notion_search: Annotated[bool, Form()] = False,
+    outline_search: Annotated[bool, Form()] = False,
     chat: Annotated[str, Form()] = "",
     expected: Annotated[str, Form()] = "",
     project: Annotated[str, Form()] = "",
@@ -384,7 +412,10 @@ async def chat_stream(
         return error
     assert user is not None
 
-    prepared = await _prepare_send(request, chat_store, user, message, chat, expected, project)
+    if outline_search and notion_search:
+        return PlainTextResponse("Bitte nur eine Wissensquelle wählen.", 409)
+    private = outline_search or (settings.feature_outline and not notion_search and wants_outline(message))
+    prepared = await _prepare_send(request, chat_store, user, message, chat, expected, project, private=private)
     if isinstance(prepared, Response):
         return prepared
     chat_id, project_instructions = prepared
@@ -410,6 +441,11 @@ async def chat_stream(
         interrupted = 'data: {"type":"error"}\n\n' if project else 'data: {"type":"done","saved":false}\n\n'
         ACTIVE_SSE.inc()
         try:
+            if private:
+                text, sources = await _outline_reply(agent, chat_store, user["uid"], chat_id, message)
+                yield "data: " + json.dumps({"type": "chunk", "text": text, "private": True}) + "\n\n"
+                yield "data: " + json.dumps({"type": "done", "sources": sources, "private": True}) + "\n\n"
+                return
             retriever = agent.notion_retriever
             if notion_search and retriever:
                 event["content"], event["notion_sources"] = await _enrich_with_notion_context(message, retriever)
@@ -437,7 +473,10 @@ async def chat_stream(
                 yield f"data: {data}\n\n"
             await chat_store.touch(chat_id)
         except Exception:
-            logger.exception("Agent streaming error")
+            if private:
+                logger.error("Private Outline request failed")
+            else:
+                logger.exception("Agent streaming error")
             err = json.dumps({"type": "chunk", "text": "Entschuldigung, ein Fehler ist aufgetreten."})
             yield f"data: {err}\n\n"
             yield interrupted
@@ -447,7 +486,11 @@ async def chat_stream(
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache", "X-Chat-ID": chat_id},
+        headers={
+            "X-Accel-Buffering": "no",
+            "Cache-Control": "no-store" if private else "no-cache",
+            "X-Chat-ID": chat_id,
+        },
     )
 
 

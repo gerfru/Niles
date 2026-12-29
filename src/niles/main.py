@@ -28,6 +28,8 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.types import ASGIApp
 
 from .actions.notion_jobs import NotionSetupAction
+from .actions.outline import Outline
+from .outline_store import OutlineStore
 from .logging_config import generate_request_id, setup_logging
 from .metrics import HTTP_DURATION, HTTP_REQUESTS
 
@@ -103,6 +105,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
             traces_sample_rate=settings.sentry_traces_sample_rate,
+            max_request_body_size="never" if settings.feature_outline else "medium",
+            include_local_variables=not settings.feature_outline,
         )
         logger.info("Sentry error tracking enabled")
 
@@ -163,6 +167,30 @@ async def _start(
 
     # MCP servers, actions, agent
     actions = await setup_mcp_and_actions(settings, stores, sched["calendar_action"], pool, resources)
+    if settings.feature_outline:
+        import ssl
+        from urllib.parse import urlsplit
+
+        import httpx
+
+        if not encryptor:
+            raise ValueError("Outline benötigt verschlüsselte Zugangsdaten.")
+        origin = settings.outline_base_url.rstrip("/")
+        endpoint = urlsplit(settings.llm_base_url)
+        if endpoint.hostname not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"} or endpoint.username:
+            raise ValueError("Für Outline muss Ollama lokal laufen.")
+        tls = ssl.create_default_context(cafile=settings.outline_ca_file or None)
+        wiki = await resources.enter_async_context(
+            httpx.AsyncClient(base_url=origin, verify=tls, trust_env=False, timeout=10)
+        )
+        ollama = await resources.enter_async_context(
+            httpx.AsyncClient(
+                base_url=settings.llm_base_url.rstrip("/").removesuffix("/v1"),
+                trust_env=False,
+                timeout=settings.llm_timeout,
+            )
+        )
+        actions["agent"].outline = Outline(OutlineStore(pool, encryptor, origin), wiki, ollama, settings)
     briefing = BriefingDelivery(
         settings,
         sched["briefing_generator"],

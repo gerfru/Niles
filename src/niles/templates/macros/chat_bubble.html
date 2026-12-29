@@ -10,7 +10,7 @@
 </div>
 {% endmacro %}
 
-{% macro assistant_bubble(content, timestamp, sources=none) %}
+{% macro assistant_bubble(content, timestamp, sources=none, private=false) %}
 <div class="mb-8">
     <div class="min-w-0">
         <div class="flex items-center gap-2 mb-2">
@@ -18,14 +18,14 @@
             <span class="text-sm font-semibold">Niles</span>
             {% if timestamp %}<span class="chat-timestamp" data-iso="{{ timestamp }}"></span>{% endif %}
         </div>
-        <div class="chat-assistant-content whitespace-pre-wrap break-words markdown">{{ content }}</div>
+        <div class="chat-assistant-content whitespace-pre-wrap break-words{% if not private %} markdown{% endif %}">{{ content }}</div>
         {% if sources is not none %}
         <div class="chat-sources">
             {% if sources %}
             Herangezogene Quellen
             <ul>
                 {% for source in sources %}
-                <li>{{ "Notion" if source.kind == "notion" else "Web" }} · <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }}</a></li>
+                <li>{{ "Outline" if source.kind == "outline" else "Notion" if source.kind == "notion" else "Web" }} · <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }}</a></li>
                 {% endfor %}
             </ul>
             {% else %}

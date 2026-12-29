@@ -28,7 +28,7 @@ from .actions.weather import WeatherAction
 from .actions.whatsapp import WhatsAppAction
 from .actions.whatsapp_setup import WhatsAppSetupAction
 from .agent.core import NilesAgent
-from .config import Settings, apply_overrides, require_search_key
+from .config import DIALOG_MODEL, Settings, apply_overrides, require_search_key
 from .contact_store import ContactStore
 from .crypto import FieldEncryptor
 from .event_store import EventStore
@@ -262,6 +262,10 @@ async def setup_stores(
             settings.signal_phone_number = ""
         logger.info("Applied %d settings override(s) from DB", len(overrides))
 
+    if settings.llm_model != DIALOG_MODEL or settings.notion_summary_model not in ("", DIALOG_MODEL):
+        logger.warning("Abweichende Modellvorgabe wird nicht verwendet. Niles nutzt %s.", DIALOG_MODEL)
+        settings.llm_model = DIALOG_MODEL
+        settings.notion_summary_model = DIALOG_MODEL
     notion_store = NotionStore(pool)
     http_clients = HttpClients(settings)
     resources.push_async_callback(http_clients.close_all)

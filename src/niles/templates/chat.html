@@ -11,7 +11,7 @@
     </div>
     {% endif %}
 
-    <div id="chat-messages" role="log" aria-live="polite" class="flex-1 overflow-y-auto py-4 thin-scrollbar" {% if project_start %}hidden{% endif %}
+    <div id="chat-messages" role="log" aria-live="polite" {% if feature_outline %}hx-history="false"{% endif %} class="flex-1 overflow-y-auto py-4 thin-scrollbar" {% if project_start %}hidden{% endif %}
          data-channel="{{ channel }}"
          data-readonly="{{ 'true' if readonly else 'false' }}">
         {% if has_more %}
@@ -77,6 +77,9 @@
                 <div class="invisible whitespace-pre-wrap break-words" aria-hidden="true" data-autogrow-mirror></div>
             </div>
             <div class="chat-tools flex flex-wrap items-center gap-1">
+            {% if feature_outline %}
+            <label><input type="checkbox" name="outline_search" value="true"> Outline (ohne Verlauf)</label>
+            {% endif %}
             {% if feature_search %}
             <button type="button" aria-label="Automatische Websuche" aria-pressed="true" data-search-toggle
                     class="w-10 h-10 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300 cursor-pointer border-0 shrink-0 transition-colors duration-150 mb-0.5"
