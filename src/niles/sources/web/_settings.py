@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 
 
 from ...actions.settings import RESTART_SETTINGS
-from ...actions.outline import OutlineError
+from ...actions.outline import InvalidKey, OutlineError, UnavailableDocument
 from ._core import (
     _USER_EDITABLE_SETTINGS,
     _ensure_csrf_cookie,
@@ -61,9 +61,11 @@ async def outline_connection(request: Request, auth: SessionDep, agent: Agent) -
         return PlainTextResponse("Bitte persönlichen Leseschlüssel eingeben.", 400)
     try:
         await agent.outline.connect(user["uid"], key.strip())
-    except OutlineError as exc:
-        return PlainTextResponse(str(exc), headers={"HX-Retarget": "#outline-error"})
-    except httpx.HTTPError, ValueError, KeyError, TypeError:
+    except InvalidKey:
+        return PlainTextResponse("Bitte den Outline-Schlüssel prüfen.", headers={"HX-Retarget": "#outline-error"})
+    except UnavailableDocument:
+        return PlainTextResponse("Bitte die Outline-Leserechte prüfen.", headers={"HX-Retarget": "#outline-error"})
+    except OutlineError, httpx.HTTPError, ValueError, KeyError, TypeError:
         return PlainTextResponse(
             "Outline konnte die Verbindung nicht bestätigen.", headers={"HX-Retarget": "#outline-error"}
         )

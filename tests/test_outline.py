@@ -299,6 +299,17 @@ async def test_document_rejection_keeps_previous_revision_and_indexes_later_docu
     assert "nicht indexiert" in caplog.text and "confidential" not in caplog.text
 
 
+async def test_connection_does_not_expose_internal_error():
+    request = _make_request(cookies=_auth_cookies(), headers=_csrf_headers())
+    request.form = AsyncMock(return_value={"key": KEY})
+    agent = request.app.state.agent
+    agent.outline.connect = AsyncMock(side_effect=OutlineError("internal detail"))
+    response = await outline_connection(request, request.auth, agent)
+    agent.outline.connect.assert_awaited_once()
+    assert response.headers["HX-Retarget"] == "#outline-error"
+    assert "internal detail" not in bytes(response.body).decode()
+
+
 async def test_connection_requires_csrf():
     request = _make_request(cookies=_auth_cookies())
     response = await outline_connection(request, request.auth, request.app.state.agent)

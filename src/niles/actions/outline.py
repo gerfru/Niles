@@ -200,7 +200,7 @@ class Outline:
 
     async def connect(self, uid: int, key: str) -> None:
         if not re.fullmatch(r"ol_api_[A-Za-z0-9]{38}", key):
-            raise OutlineError("Ungültiges Format des Outline-Schlüssels.")
+            raise InvalidKey("Ungültiges Format des Outline-Schlüssels.")
         identity = (await self._post(key, "auth.info"))["data"]
         await self.store.save(uid, Connection(UUID(identity["team"]["id"]), UUID(identity["user"]["id"]), key))
 
