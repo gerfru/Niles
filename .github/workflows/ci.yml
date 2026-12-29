@@ -27,7 +27,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SIZE_EXCEPTION: >-
-            ${{ ((github.event.pull_request.number == 316 && github.head_ref == 'feat/niles-workspace-today') ||
+            ${{ ((github.event.pull_request.number == 23 && github.head_ref == 'feature/outline-integration') ||
+                 (github.event.pull_request.number == 316 && github.head_ref == 'feat/niles-workspace-today') ||
                  (github.event.pull_request.number == 322 && github.head_ref == 'feat/niles-evaluation-framework') ||
                  (github.event.pull_request.number == 329 && github.head_ref == 'defect/evaluation-product')) &&
                 github.event.pull_request.head.repo.full_name == github.repository &&
