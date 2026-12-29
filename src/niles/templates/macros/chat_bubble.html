@@ -10,7 +10,7 @@
 </div>
 {% endmacro %}
 
-{% macro assistant_bubble(content, timestamp, sources=none, private=false) %}
+{% macro assistant_bubble(content, timestamp, sources=none, private=false, hits=none) %}
 <div class="mb-8">
     <div class="min-w-0">
         <div class="flex items-center gap-2 mb-2">
@@ -19,13 +19,16 @@
             {% if timestamp %}<span class="chat-timestamp" data-iso="{{ timestamp }}"></span>{% endif %}
         </div>
         <div class="chat-assistant-content whitespace-pre-wrap break-words{% if not private %} markdown{% endif %}">{{ content }}</div>
-        {% if sources is not none %}
+        {% for label, items in [("Belege" if private else "Herangezogene Quellen", sources), ("Suchtreffer", hits or none)] %}
+        {% if items is not none %}
         <div class="chat-sources">
-            {% if sources %}
-            Herangezogene Quellen
+            {% if items %}
+            {{ label }}
             <ul>
-                {% for source in sources %}
-                <li>{{ "Outline" if source.kind == "outline" else "Notion" if source.kind == "notion" else "Web" }} · <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }}</a></li>
+                {% for source in items %}
+                <li>{{ "Outline" if source.kind == "outline" else "Notion" if source.kind == "notion" else "Web" }} · <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>
+                    {% if private and source.preview_document %}<button type="button" data-outline-preview="{{ source.preview_document }}">Anhänge ansehen</button>{% endif %}
+                </li>
                 {% endfor %}
             </ul>
             {% else %}
@@ -33,6 +36,7 @@
             {% endif %}
         </div>
         {% endif %}
+        {% endfor %}
     </div>
 </div>
 {% endmacro %}

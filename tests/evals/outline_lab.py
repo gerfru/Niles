@@ -1,6 +1,7 @@
 """Run with python -m tests.evals.outline_lab. Only disposable Docker resources."""
 
 import asyncio
+import base64
 import json
 import os
 import secrets
@@ -12,15 +13,19 @@ from io import StringIO
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import patch
 from uuid import UUID
 
+import asyncpg
 import httpx
 from alembic import command
 from alembic.config import Config
 
 from niles.actions.outline import Outline
-from tests.evals.outline_cases import CORPUS, compare
+from niles.crypto import FieldEncryptor
+from niles.outline_store import OutlineStore
+from tests.evals.outline_cases import CORPUS, compare, simple_answers
+from tests.evals.outline_acceptance import DOCUMENTS, acceptance
 
 IMAGE = (
     "docker.getoutline.com/outlinewiki/outline@sha256:72281a2664d5128729f28c649595a3f32e3910db272b5c97da3389e759958c87"
@@ -95,10 +100,15 @@ def lab():
             fetch("http://127.0.0.1:3000"+path, {
                 method:body?"POST":"GET", headers, body:body||undefined,
                 redirect:"manual"
-            }).then(async r=>console.log(JSON.stringify([r.status,await r.text(),r.headers.get("retry-after")]))).catch(()=>console.log('[503,"",null]'));
+            }).then(async r=>console.log(JSON.stringify([r.status,Buffer.from(await r.arrayBuffer()).toString("base64"),
+                Object.fromEntries([...r.headers].filter(([k])=>["location","content-type","retry-after"].includes(k)))]))).catch(()=>console.log('[503,"",{}]'));
             """
-            status, content, retry = json.loads(docker("exec", "-i", api, "node", "-e", script, data=payload))
-            return httpx.Response(status, content=content, headers={"retry-after": retry} if retry else {})
+            status, content, headers = json.loads(docker("exec", "-i", api, "node", "-e", script, data=payload))
+            if "location" in headers:
+                headers["location"] = headers["location"].replace(
+                    "http://localhost:3000/", "https://wiki.example.invalid/", 1
+                )
+            return httpx.Response(status, stream=httpx.ByteStream(base64.b64decode(content)), headers=headers)
 
         transport = httpx.MockTransport(send)
         for _ in range(90):
@@ -111,22 +121,92 @@ def lab():
             raise RuntimeError("Outline-Labor nicht bereit")
         source = Path(__file__).with_name("outline_seed.cjs").read_text()
         result = docker(
-            "exec", "-i", "-e", "LAB_CORPUS", api, "node", "-", data=source, env={"LAB_CORPUS": json.dumps(CORPUS)}
+            "exec",
+            "-i",
+            "-e",
+            "LAB_CORPUS",
+            "-e",
+            "LAB_COMPARE",
+            "-e",
+            "LAB_PREVIEW",
+            api,
+            "node",
+            "-",
+            data=source,
+            env={
+                "LAB_PREVIEW": str(int("--preview" in sys.argv)),
+                "LAB_CORPUS": json.dumps(DOCUMENTS if "--acceptance" in sys.argv else CORPUS),
+                "LAB_COMPARE": str(int("--compare" in sys.argv)),
+            },
         )
         yield transport, json.loads(result.split("LAB_RESULT:")[-1]), db
 
 
-async def smoke(transport, fixture, db):
-    store = AsyncMock()
-    store.origin = "https://wiki.example.invalid"
+@contextmanager
+def index_db():
+    password = secrets.token_hex(24)
+    cid = docker(
+        "run",
+        "-d",
+        "--tmpfs",
+        "/var/lib/postgresql/data",
+        "-p",
+        "127.0.0.1::5432",
+        "-e",
+        "POSTGRES_PASSWORD",
+        PG,
+        env={"POSTGRES_PASSWORD": password},
+    )
+    try:
+        host, port = docker("port", cid, "5432/tcp").split(":")
+        assert host == "127.0.0.1" and int(port) > 1024
+        for _ in range(30):
+            try:
+                docker("exec", cid, "pg_isready", "-h", host, "-U", "postgres")
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(1)
+        else:
+            raise RuntimeError("Temporärer Index nicht bereit")
+        check_migration(cid)
+        yield dict(
+            host=host, port=int(port), database="postgres", user="postgres", password=password, min_size=1, max_size=3
+        )
+    finally:
+        docker("rm", "-fv", cid)
+
+
+async def smoke(transport, fixture, db, options):
+    origin = "https://wiki.example.invalid"
     settings = SimpleNamespace(llm_timeout=120, llm_num_ctx=4096, timezone="Europe/Vienna")
     async with (
-        httpx.AsyncClient(base_url=store.origin, transport=transport) as wiki,
+        asyncpg.create_pool(**options) as pool,
+        httpx.AsyncClient(base_url=origin, transport=transport) as wiki,
         httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False, timeout=120) as model,
     ):
-        action = Outline(store, wiki, model, settings)
+        store = OutlineStore(pool, FieldEncryptor(FieldEncryptor.generate_key()), origin)
+        action = Outline(store, wiki, model, settings, files=transport)
         await action.connect(1, fixture["keys"][0])
-        store.get.return_value = store.save.await_args.args[1]
+        await action.connect(2, fixture["keys"][1])
+        assert set(await store.owners()) == {1, 2}
+        await action.sync()
+        assert not await store.owners()
+        one, two = await store.get(1), await store.get(2)
+        assert one.indexed_at and two.indexed_at
+        assert await store.status(1) == (one.indexed_at, len(fixture["ids"]) + 1)
+        if fixture["image"]:
+            document = UUID(fixture["private"])
+            image = UUID(fixture["image"])
+            files = await action.preview(1, document, None)
+            assert [f.id for f in files] == [image]
+            mime, data = await action.preview(1, document, image)
+            assert mime == "image/png" and data.startswith(b"\x89PNG")
+            print("Lokale Outline-Bildvorschau bestanden.")
+        assert await store.fingerprints(one, UUID(fixture["private"]))
+        assert not await store.fingerprints(two, UUID(fixture["private"]))
+        with patch.object(model, "post", side_effect=AssertionError("Unveränderte Abschnitte erneut eingebettet")):
+            await action.sync_connection(one)
+        print("Persönliche Indexierung und unveränderter Zweitlauf bestanden.")
         question = "Welchen Prüfmarker hat Orion?"
         first = await action._document(fixture["keys"][0], UUID(fixture["private"]))
         assert "Bernstein" in first.text
@@ -135,20 +215,45 @@ async def smoke(transport, fixture, db):
             raise RuntimeError(text)
         assert "Bernstein" in text and sources[0]["url"] == store.origin + first.url
         print("Lokaler Qwen-Dialog mit verifiziertem Originalbeleg bestanden.")
-        text, sources = await action.search_outline(1, "Was hat sich seit letzter Woche bei Orion geändert?")
-        if not sources:
-            raise RuntimeError(text)
-        assert len(sources) == 1 and sources[0]["url"] == store.origin + first.url
+        result = await anext(action.stream_outline(1, "Was hat sich seit letzter Woche bei Orion geändert?"))
+        assert len(result.hits) == 1 and result.hits[0]["url"] == store.origin + first.url, result.text
         print("Paginierte Änderungsliste bestanden.")
+        await action.connect(1, fixture["keys"][0])
+        await store.invalidate(1, one)
+        assert not await store.fingerprints(one, UUID(fixture["private"]))
+        assert await store.owners() == [1]
+        await action.sync()
+        one = await store.get(1)
+        assert await store.fingerprints(one, UUID(fixture["private"]))
+        with patch.object(model, "post", wraps=model.post) as post:
+            result = await anext(action.stream_outline(1, "Finde Orion"))
+            assert any(hit["url"] == origin + first.url for hit in result.hits)
+            assert post.await_count == 1 and post.await_args.args[0] == "/api/embed"
+        print("Schlüsselwechsel, Neuaufbau und Suche ohne Dialogmodell bestanden.")
+        await store.remove(1)
+        assert not await store.fingerprints(one, UUID(fixture["private"]))
+        assert await store.fingerprints(two, UUID(fixture["ids"][0]))
+        print("Trennung ohne Auswirkung auf das zweite Konto bestanden.")
+        if "--acceptance" in sys.argv:
+            await acceptance(action, two, fixture["ids"])
+        if "--vector3" in sys.argv:
+            docs = [await action._document(two.key, UUID(doc_id)) for doc_id in fixture["ids"]]
+            await simple_answers(action, docs)
         if "--compare" in sys.argv:
 
             def sql(rows):
                 before = """CREATE EXTENSION IF NOT EXISTS vector;
-                    CREATE TEMP TABLE lab (id int, document boolean, embedding vector(768));
+                    CREATE TEMP TABLE lab (id int, document boolean, embedding vector(768), terms text);
                     COPY lab FROM STDIN;"""
-                after = """SELECT array_to_json(ARRAY(SELECT d.id FROM lab d WHERE d.document
-                            ORDER BY d.embedding <=> q.embedding, d.id LIMIT 5))
-                    FROM lab q WHERE NOT q.document ORDER BY q.id;"""
+                after = """SELECT json_build_array(
+                        COALESCE((array_agg(d.id ORDER BY score DESC, d.id) FILTER (WHERE score IS NOT NULL))[1:5], '{}'),
+                        COALESCE((array_agg(d.id ORDER BY score + bonus DESC, d.id) FILTER (WHERE score IS NOT NULL))[1:3], '{}'))
+                    FROM lab q LEFT JOIN LATERAL (
+                        SELECT id, 1 - (embedding <=> q.embedding) AS score,
+                            CASE WHEN string_to_array(terms, ' ') && string_to_array(q.terms, ' ')
+                                THEN 0.10 ELSE 0 END AS bonus
+                        FROM lab WHERE document AND 1 - (embedding <=> q.embedding) > 0.30
+                    ) d ON true WHERE NOT q.document GROUP BY q.id ORDER BY q.id;"""
                 return docker(
                     "exec",
                     "-i",
@@ -164,7 +269,10 @@ async def smoke(transport, fixture, db):
                     data="\n".join([before, rows, r"\.", after]),
                 )
 
-            await compare(action, fixture, sql)
+            simple = "--simple" in sys.argv
+            await compare(action, fixture, sql, answers="--answers" in sys.argv, simple=simple)
+            if simple:
+                return
             timing = docker(
                 "exec",
                 "-i",
@@ -196,9 +304,14 @@ def check_migration(db):
     buffer = StringIO()
     config = Config("alembic.ini", output_buffer=buffer)
     config.set_main_option("sqlalchemy.url", "postgresql://localhost/postgres")
-    command.upgrade(config, "017:018", sql=True)
-    command.downgrade(config, "018:017", sql=True)
-    sql = "CREATE TABLE users (id serial PRIMARY KEY); CREATE TABLE alembic_version(version_num varchar(32) PRIMARY KEY); INSERT INTO alembic_version VALUES ('017');\n"
+    command.upgrade(config, "017:019", sql=True)
+    command.downgrade(config, "019:017", sql=True)
+    command.upgrade(config, "017:019", sql=True)
+    sql = """CREATE EXTENSION vector;
+        CREATE TABLE users (id serial PRIMARY KEY, is_active boolean default true);
+        INSERT INTO users(id) VALUES (1),(2);
+        CREATE TABLE alembic_version(version_num varchar(32) PRIMARY KEY);
+        INSERT INTO alembic_version VALUES ('017');\n"""
     docker(
         "exec",
         "-i",
@@ -213,7 +326,7 @@ def check_migration(db):
         "ON_ERROR_STOP=1",
         data=sql + buffer.getvalue(),
     )
-    print("Alembic 017 → 018 → 017 im Labor bestanden.")
+    print("Alembic 017 → 019 → 017 → 019 im Labor bestanden.")
 
 
 if __name__ == "__main__":
@@ -230,5 +343,5 @@ if __name__ == "__main__":
                 result = client.post("/api/documents.info", json={"id": fixture["private"]})
                 assert result.status_code in ({200} if index == 0 else {403, 404})
         print("Outline 1.14.1: Identität und privater Dokumentzugriff für zwei Konten geprüft.")
-        check_migration(db)
-        asyncio.run(smoke(transport, fixture, db))
+        with index_db() as options:
+            asyncio.run(smoke(transport, fixture, db, options))

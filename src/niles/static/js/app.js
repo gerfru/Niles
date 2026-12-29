@@ -49,7 +49,7 @@ function renderAllMarkdown() {
     document.querySelectorAll(".markdown:not([data-rendered])").forEach(renderMarkdown);
 }
 
-function renderSources(content, sources) {
+function renderSources(content, sources, label = "Herangezogene Quellen") {
     const block = document.createElement("div");
     block.className = "chat-sources";
     const list = document.createElement("ul");
@@ -64,13 +64,103 @@ function renderSources(content, sources) {
         link.textContent = source.title;
         const row = document.createElement("li");
         row.append(source.kind === "outline" ? "Outline · " : source.kind === "notion" ? "Notion · " : "Web · ", link);
+        if (source.kind === "outline" && source.preview_document) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.dataset.outlinePreview = source.preview_document;
+            button.textContent = "Anhänge ansehen";
+            row.append(" · ", button);
+        }
         list.append(row);
     }
-    block.textContent = list.childElementCount ? "Herangezogene Quellen" : "Keine Quellenangaben verfügbar";
+    block.textContent = list.childElementCount ? label : "Keine Quellenangaben verfügbar";
     if (list.childElementCount) block.append(list);
     content.after(block);
     scrollChat();
 }
+
+document.addEventListener("click", async event => {
+    const trigger = event.target.closest("[data-outline-preview]");
+    if (!trigger) return;
+    const dialog = document.createElement("dialog");
+    dialog.style.width = "min(60rem, 94vw)";
+    dialog.setAttribute("aria-label", "Outline-Anhänge");
+    const close = document.createElement("button");
+    close.textContent = "Schließen";
+    close.onclick = () => dialog.close();
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    const list = document.createElement("div");
+    const viewer = document.createElement("div");
+    dialog.append(close, status, list, viewer);
+    dialog.dataset.previewFor = trigger.dataset.outlinePreview;
+    trigger.closest(".chat-sources").after(dialog);
+    const controller = new AbortController();
+    let url;
+    function clear() {
+        viewer.replaceChildren();
+        if (url) URL.revokeObjectURL(url);
+        url = null;
+    }
+    dialog.onclose = () => {
+        controller.abort();
+        clear();
+        dialog.remove();
+    };
+    dialog.showModal();
+    async function load(file) {
+        clear();
+        status.textContent = "Vorschau wird geladen …";
+        list.inert = true;
+        const body = new URLSearchParams({document: trigger.dataset.outlinePreview});
+        if (file) body.set("attachment", file.id);
+        try {
+            const response = await fetch("/ui/api/outline/preview", {
+                method: "POST", body, signal: controller.signal, cache: "no-store",
+                headers: {"X-CSRF-Token": getCookie("niles_csrf")},
+            });
+            if (!response.ok) throw new Error("Preview unavailable");
+            if (!file) {
+                const files = await response.json();
+                status.textContent = files.length ? "Anhang auswählen" : "Keine unterstützten eigenen Anhänge bis 12 MB.";
+                for (const entry of files) {
+                    const button = document.createElement("button");
+                    button.className = "ws-link";
+                    button.textContent = entry.name;
+                    button.onclick = () => load(entry);
+                    list.append(button);
+                }
+                return;
+            }
+            const blob = await response.blob();
+            if (!dialog.isConnected || !dialog.open) return;
+            if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(blob.type)) throw new Error("Invalid type");
+            url = URL.createObjectURL(blob);
+            status.textContent = file.name;
+            if (blob.type === "application/pdf") {
+                const pdf = document.createElement("object");
+                pdf.type = blob.type;
+                pdf.data = url;
+                pdf.title = file.name;
+                pdf.style.cssText = "width:100%;height:60vh";
+                pdf.textContent = "PDF-Vorschau nicht unterstützt. Bitte das Original öffnen.";
+                viewer.append(pdf);
+            } else {
+                const image = new Image();
+                image.alt = file.name;
+                image.style.cssText = "max-width:100%;max-height:60vh";
+                image.onerror = () => { status.textContent = "Bild kann nicht angezeigt werden."; };
+                image.src = url;
+                viewer.append(image);
+            }
+        } catch (error) {
+            if (!controller.signal.aborted) status.textContent = "Vorschau nicht verfügbar. Bitte Original und Leserechte prüfen.";
+        } finally {
+            list.inert = false;
+        }
+    }
+    await load(null);
+});
 
 /* --- Timestamp helpers --- */
 
@@ -268,6 +358,16 @@ async function handleChatSubmit(form) {
                             content = bubble.querySelector(".markdown");
                             if (item.private) content.dataset.rendered = "1";
                         }
+                        if (item.private) {
+                            bubble.dataset.outlinePending = "1";
+                            const preview = bubble.querySelector("dialog[data-preview-for]");
+                            if (preview && !item.hits?.some(hit => hit.preview_document === preview.dataset.previewFor)) {
+                                preview.close();
+                            }
+                            bubble.querySelectorAll(".chat-sources").forEach(el => el.remove());
+                            if (item.hits?.length) renderSources(content, item.hits, "Suchtreffer");
+                            rawText = "";
+                        }
                         rawText += item.text;
                         content.textContent = rawText;
                         scrollChat();
@@ -291,10 +391,13 @@ async function handleChatSubmit(form) {
                     if (item.type === "error" || item.saved === false) throw new Error("Response not saved");
                     if (item.type === "done") {
                         ephemeral = item.private === true;
+                        if (ephemeral && bubble) delete bubble.dataset.outlinePending;
                         completed = true;
                         if (indicator) indicator.classList.add("hidden");
                         if (content) renderMarkdown(content);
-                        if (content && Array.isArray(item.sources)) renderSources(content, item.sources);
+                        if (content && Array.isArray(item.sources) && (!ephemeral || item.sources.length)) {
+                            renderSources(content, item.sources, ephemeral ? "Belege" : "Herangezogene Quellen");
+                        }
                     }
                 } catch (e) {
                     if (!(e instanceof SyntaxError)) throw e;
@@ -307,6 +410,10 @@ async function handleChatSubmit(form) {
         if (starting) location.assign("/ui/chat?chat=" + encodeURIComponent(form.elements.chat.value));
         else document.dispatchEvent(new Event("workspace:sent"));
     } catch (err) {
+        messagesEl.querySelectorAll("[data-outline-pending]").forEach(el => {
+            el.querySelector("dialog[data-preview-for]")?.close();
+            el.remove();
+        });
         error.textContent = "Verbindung unterbrochen. Bitte prüfe vor dem erneuten Senden den Verlauf. ";
         if (!accepted) {
             /* Server never confirmed the send — undo the optimistic echo. */

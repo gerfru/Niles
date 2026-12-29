@@ -18,17 +18,7 @@
 {% if feature_outline %}
 <section class="settings-section">
     <h3>Outline</h3>
-    <p>Outline speichert Suchbegriffe. Nutze nur deinen persönlichen Leseschlüssel.</p>
-    <form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post">
-        <label for="outline-key">API-Schlüssel</label>
-        <input type="password" id="outline-key" name="key" autocomplete="off" required maxlength="64">
-        <button type="submit">Prüfen und verbinden</button>
-    </form>
-    <form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post">
-        <input type="hidden" name="action" value="disconnect">
-        <button type="submit">Verbindung trennen</button>
-    </form>
-    <p id="outline-status" role="status"></p>
+    <div id="outline-status" hx-get="/ui/api/outline/status" hx-trigger="load" aria-live="polite">Status wird geladen …</div>
 </section>
 {% endif %}
 

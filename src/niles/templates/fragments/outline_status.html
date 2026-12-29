@@ -1,0 +1,27 @@
+<p>{{ origin }} · <strong>{{ "Verbunden" if status else "Getrennt" }}</strong></p>
+{% if status %}
+    {% if status[0] %}
+    <p>{{ status[1] }} Dokumente indexiert · Letzter Abgleich:
+        <time datetime="{{ status[0].isoformat() }}">{{ status[0].strftime('%d.%m.%Y %H:%M %Z') }}</time></p>
+    {% else %}
+    <p>Erster Abgleich ausstehend oder aktiv · {{ status[1] }} Dokumente indexiert.</p>
+    {% endif %}
+    <button type="button" hx-get="/ui/api/outline/status" hx-target="#outline-status">Status aktualisieren</button>
+{% endif %}
+<details{% if not status %} open{% endif %}>
+    <summary>{{ "Schlüssel ändern" if status else "Outline verbinden" }}</summary>
+    <a href="{{ origin }}/settings/api-keys" target="_blank" rel="noopener noreferrer">Persönlichen API-Schlüssel in Outline erstellen ↗</a>
+    <p>Nur Leserechte: auth.info, documents.list und documents.info. Für die Vorschau zusätzlich attachments.list und attachments.redirect.</p>
+    <form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post">
+        <label for="outline-key">Persönlicher API-Schlüssel</label>
+        <input type="password" id="outline-key" name="key" autocomplete="off" required maxlength="64">
+        <button type="submit">Prüfen und verbinden</button>
+    </form>
+</details>
+{% if status %}
+<form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post">
+    <input type="hidden" name="action" value="disconnect">
+    <button type="submit">Verbindung trennen</button>
+</form>
+{% endif %}
+<p id="outline-error" role="alert"></p>

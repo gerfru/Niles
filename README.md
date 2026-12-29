@@ -59,7 +59,7 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 
 - Local LLM agent with tool-call loop (Ollama, qwen3:8b, max 5 rounds)
 - Notion RAG knowledge base: sync, chunk, embed, pgvector search (nomic-embed-text-v2-moe)
-- [Outline pilot](docs/Deployment.md#outline-pilot): optional read-only web chat with personal keys and live document checks. Disabled by default. [Retrieval results and limitations](docs/Masterplan.md#laborergebnis).
+- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Qwen; answers are optional. Read-only, web chat only, disabled by default. [Results and limitations](docs/Masterplan.md#laborergebnis).
 - Web search (Brave LLM Context API) + web page extraction (trafilatura, SSRF-protected)
   - When enabled globally, the chat magnifier lets the model search as needed (default) or blocks both search and page fetching. The browser remembers this choice across reloads.
   - Each search returns extracted passages from up to five sources, with a target budget of 2,048 tokens. The local model can request a time filter or read a specific page if needed. No automatic second search or page fetch.
@@ -86,7 +86,7 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 - **Workspace:** “Neuer Chat” starts outside a project. Open a project and send the first message to start a project chat. Project instructions affect future replies, not access to other chat histories.
 - Use `···` to rename, move, remove or archive a chat. On desktop, drag chats onto projects or “Chats ohne Projekt”. Undo the last move before another action or navigation. Archiving a project keeps its chats without the project instructions.
 - Search project and chat titles with Ctrl/⌘+K (Esc closes the dialog). Pin projects from their menu to keep them first across devices. Signal history remains read-only.
-- **Upgrade:** back up the database and apply Alembic revision `018` before starting this version. The Docker entrypoint runs `python -m niles.migrate` automatically. Review custom MCP entries in `config/mcp_servers.yaml` against the [deployment instructions](docs/Deployment.md) before restarting. Restarting discards pending confirmations.
+- **Upgrade:** back up the database and apply Alembic revision `019` before starting this version. The Docker entrypoint runs `python -m niles.migrate` automatically. Review custom MCP entries in `config/mcp_servers.yaml` against the [deployment instructions](docs/Deployment.md) before restarting. Restarting discards pending confirmations.
 - Settings dashboard, calendar/contact/WhatsApp/Signal management
 - Dark mode, WCAG accessibility (labels, ARIA, skip-link, focus-visible)
 

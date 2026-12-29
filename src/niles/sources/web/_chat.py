@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Chat routes: page, history, send, stream, clear."""
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Annotated
+from uuid import UUID
 
+import httpx
 import structlog
+from cryptography.fernet import InvalidToken
 from fastapi import Form, Query, Request, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
-from ...actions.outline import Reply, wants_outline
+from ...actions.outline import OutlineError, Result, wants_outline
 from ...answer_sources import safe_sources
 from ...chat_store import ProjectUnavailable
 from ...metrics import ACTIVE_SSE
@@ -267,13 +271,45 @@ async def _prepare_send(
     return chat, instructions
 
 
-async def _outline_reply(agent: Agent, store: Chats, uid: int, chat: str, question: str) -> Reply:
+@router.post("/api/outline/preview")
+async def outline_preview(
+    request: Request, auth: SessionDep, agent: Agent, document: UUID = Form(), attachment: UUID | None = Form(None)
+) -> Response:
+    user, error = await _require_auth_and_csrf(request, auth)
+    if error:
+        return error
+    if not user or not user.get("uid") or not agent.outline:
+        return PlainTextResponse("Outline nicht verfügbar.", 404)
+    headers = {"Cache-Control": "private, no-store"}
+    try:
+        async with asyncio.timeout(30):
+            result = await agent.outline.preview(user["uid"], document, attachment)
+    except OutlineError, InvalidToken, httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError:
+        return PlainTextResponse(
+            "Vorschau nicht verfügbar. Bitte Original und Leserechte prüfen.", 403, headers=headers
+        )
+    current, error = await _require_auth_and_csrf(request, auth)
+    if error or not current or current.get("uid") != user["uid"]:
+        return PlainTextResponse("Bitte erneut anmelden.", 403, headers=headers)
+    if isinstance(result, list):
+        return JSONResponse([{"id": str(f.id), "name": f.name} for f in result], headers=headers)
+    mime, data = result
+    return Response(data, media_type=mime, headers=headers)
+
+
+async def _outline_reply(
+    request: Request, auth: SessionDep, agent: Agent, store: Chats, uid: int, chat: str, question: str
+) -> AsyncGenerator[Result, None]:
     if not agent.outline or not uid:
-        return "Outline ist nicht verfügbar.", []
-    text, sources = await agent.outline.search_outline(uid, question)
-    if await store.send_context(uid, chat) is None:
-        return "Chat nicht mehr verfügbar.", []
-    return "Outline · Nicht im Verlauf gespeichert\n" + text, sources
+        yield Result("Outline ist nicht verfügbar.")
+        return
+    async for result in agent.outline.stream_outline(uid, question):
+        current, error = await _require_auth_and_csrf(request, auth)
+        if error or not current or current.get("uid") != uid or await store.send_context(uid, chat) is None:
+            yield Result("Chat nicht mehr verfügbar.")
+            return
+        result.text = "Outline · Nicht im Verlauf gespeichert\n" + result.text
+        yield result
 
 
 @router.post("/api/chat", response_class=HTMLResponse)
@@ -317,9 +353,10 @@ async def chat_send(
     }
 
     if private:
-        response_text, event["response_sources"] = await _outline_reply(
-            agent, chat_store, user["uid"], chat_id, message
-        )
+        async for result in _outline_reply(request, auth, agent, chat_store, user["uid"], chat_id, message):
+            response_text = result.text
+            event["response_sources"] = result.sources or None
+            event["hits"] = result.hits
     else:
         try:
             response_text = await agent.process_event(event)
@@ -335,6 +372,7 @@ async def chat_send(
             "user_message": message,
             "assistant_message": response_text,
             "private": private,
+            "hits": event.get("hits"),
             "sources": event.get("response_sources"),
             "user_timestamp": now,
             "assistant_timestamp": datetime.now(timezone.utc).isoformat(),
@@ -442,9 +480,16 @@ async def chat_stream(
         ACTIVE_SSE.inc()
         try:
             if private:
-                text, sources = await _outline_reply(agent, chat_store, user["uid"], chat_id, message)
-                yield "data: " + json.dumps({"type": "chunk", "text": text, "private": True}) + "\n\n"
-                yield "data: " + json.dumps({"type": "done", "sources": sources, "private": True}) + "\n\n"
+                async for result in _outline_reply(request, auth, agent, chat_store, user["uid"], chat_id, message):
+                    yield (
+                        "data: "
+                        + json.dumps({"type": "chunk", "text": result.text, "hits": result.hits, "private": True})
+                        + "\n\n"
+                    )
+                    if not result.pending:
+                        yield (
+                            "data: " + json.dumps({"type": "done", "sources": result.sources, "private": True}) + "\n\n"
+                        )
                 return
             retriever = agent.notion_retriever
             if notion_search and retriever:

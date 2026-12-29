@@ -180,8 +180,9 @@ async def _start(
         if endpoint.hostname not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"} or endpoint.username:
             raise ValueError("Für Outline muss Ollama lokal laufen.")
         tls = ssl.create_default_context(cafile=settings.outline_ca_file or None)
+        transport = httpx.AsyncHTTPTransport(verify=tls, trust_env=False)
         wiki = await resources.enter_async_context(
-            httpx.AsyncClient(base_url=origin, verify=tls, trust_env=False, timeout=10)
+            httpx.AsyncClient(base_url=origin, transport=transport, trust_env=False, timeout=10)
         )
         ollama = await resources.enter_async_context(
             httpx.AsyncClient(
@@ -190,7 +191,11 @@ async def _start(
                 timeout=settings.llm_timeout,
             )
         )
-        actions["agent"].outline = Outline(OutlineStore(pool, encryptor, origin), wiki, ollama, settings)
+        outline = Outline(OutlineStore(pool, encryptor, origin), wiki, ollama, settings, files=transport)
+        actions["agent"].outline = outline
+        sched["scheduler"].add_job(
+            jobs.scheduled(outline.sync), "interval", minutes=1, id="outline_sync", max_instances=1, coalesce=True
+        )
     briefing = BriefingDelivery(
         settings,
         sched["briefing_generator"],
@@ -319,11 +324,18 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        ctx = getattr(request.app.state, "ctx", None)
+        preview = ctx and ctx.settings.feature_outline and request.url.path.startswith("/ui/")
+        media = (
+            "img-src 'self' data: blob: https://*.googleusercontent.com; object-src blob:; frame-src 'self' blob:; "
+            if preview
+            else "img-src 'self' data: https://*.googleusercontent.com; "
+        )
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             f"script-src 'nonce-{nonce}' 'strict-dynamic'; "
             "style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: https://*.googleusercontent.com; "
+            f"{media}"
             "media-src 'self' data:; "
             "font-src 'self'; "
             "connect-src 'self'; "

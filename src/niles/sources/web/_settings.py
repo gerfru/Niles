@@ -29,6 +29,22 @@ from ._deps import SessionDep, ActiveSettings, Agent, SettingsService, Workspace
 logger = logging.getLogger(__name__)
 
 
+@router.get("/api/outline/status", response_class=HTMLResponse)
+async def outline_status(request: Request, auth: SessionDep, agent: Agent) -> Response:
+    user, error = await _require_auth_page(request, auth)
+    if error:
+        return error
+    if not user or not user.get("uid") or not agent.outline:
+        return PlainTextResponse("Outline nicht verfügbar.", 404)
+    store = agent.outline.store
+    return templates.TemplateResponse(
+        request,
+        "fragments/outline_status.html",
+        {"origin": store.origin, "status": await store.status(user["uid"])},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/api/outline/connection")
 async def outline_connection(request: Request, auth: SessionDep, agent: Agent) -> Response:
     user, error = await _require_auth_and_csrf(request, auth)
@@ -39,17 +55,19 @@ async def outline_connection(request: Request, auth: SessionDep, agent: Agent) -
     form = await request.form()
     if form.get("action") == "disconnect":
         await agent.outline.store.remove(user["uid"])
-        return PlainTextResponse("Outline getrennt.")
+        return await outline_status(request, auth, agent)
     key = form.get("key")
     if not isinstance(key, str):
         return PlainTextResponse("Bitte persönlichen Leseschlüssel eingeben.", 400)
     try:
         await agent.outline.connect(user["uid"], key.strip())
     except OutlineError as exc:
-        return PlainTextResponse(str(exc))
+        return PlainTextResponse(str(exc), headers={"HX-Retarget": "#outline-error"})
     except httpx.HTTPError, ValueError, KeyError, TypeError:
-        return PlainTextResponse("Outline konnte die Verbindung nicht bestätigen.")
-    return PlainTextResponse("Persönliche Outline-Verbindung geprüft und gespeichert.")
+        return PlainTextResponse(
+            "Outline konnte die Verbindung nicht bestätigen.", headers={"HX-Retarget": "#outline-error"}
+        )
+    return await outline_status(request, auth, agent)
 
 
 @router.get("/settings", response_class=HTMLResponse)
