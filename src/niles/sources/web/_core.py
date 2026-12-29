@@ -16,7 +16,6 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, SignatureExpired
 
 from niles.types import ChatInfo
-from ._source_display import source_host
 
 if TYPE_CHECKING:
     from niles.chat_store import ChatStore
@@ -336,6 +335,7 @@ async def _workspace_context(
         "vikunja_url": settings.vikunja_public_url or "",
         "feature_search": settings.feature_search,
         "feature_notion": settings.feature_notion and workspace.notion_available,
+        "feature_outline": settings.feature_outline,
     }
 
 
@@ -423,19 +423,6 @@ def _safe_settings_dict(settings: "Settings") -> dict:
     for key in ["llm_base_url", "llm_model"]:
         text_settings[key] = getattr(settings, key)
 
-    infra = {
-        "postgres_host": settings.postgres_host,
-        "postgres_port": settings.postgres_port,
-        "postgres_db": settings.postgres_db,
-        "postgres_user": settings.postgres_user,
-        "postgres_password": "********",
-        "evolution_api_url": settings.evolution_api_url,
-        "evolution_api_key": "********",
-        "CalDAV-Server (Legacy)": source_host(settings.caldav_url) or "–",
-        "caldav_user (Legacy)": settings.caldav_user,
-        "caldav_password (Legacy)": "********" if settings.caldav_password else "(nicht gesetzt)",
-    }
-
     briefing = {
         "feature_briefing_daily": getattr(settings, "feature_briefing_daily", False),
         "feature_briefing_weekly": getattr(settings, "feature_briefing_weekly", False),
@@ -455,8 +442,7 @@ def _safe_settings_dict(settings: "Settings") -> dict:
         "feature_signal_send_others": getattr(settings, "feature_signal_send_others", False),
         "llm_thinking": getattr(settings, "llm_thinking", False),
         "text_settings": text_settings,
-        "general": {"timezone": settings.timezone, "log_level": settings.log_level},
-        "infra": infra,
+        "general": {"timezone": settings.timezone},
         "briefing": briefing,
         "weather": weather,
         "feature_search": getattr(settings, "feature_search", False),

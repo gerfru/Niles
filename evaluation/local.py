@@ -272,7 +272,7 @@ def isolated(folder, *, image=None):
     ollama = shutil.which("ollama")
     ensure(ollama, "Ollama fehlt im PATH")
     name = os.getenv("LLM_MODEL", "qwen3:8b")
-    ensure(name in ("qwen3:8b", "llama3.1:8b"), "Modell nicht unterstützt")
+    ensure(name == "qwen3:8b", "Niles benötigt qwen3:8b")
     models = Path(os.getenv("OLLAMA_MODELS", Path.home() / ".ollama/models")).resolve()
     ensure(models.is_dir(), "Lokaler Ollama-Modellordner fehlt")
     import field11

@@ -15,6 +15,15 @@
 
 <h2 id="connections">Verbindungen</h2>
 
+{% if feature_outline %}
+<section class="settings-section">
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Outline</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Durchsuche deine Outline-Dokumente direkt im Chat.</p>
+    <div id="outline-status" hx-get="/ui/api/outline/status" hx-trigger="load" aria-live="polite"
+         class="text-sm text-zinc-700 dark:text-zinc-300">Status wird geladen …</div>
+</section>
+{% endif %}
+
 <div class="settings-section">
     <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">WhatsApp</h3>
     <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Verknüpfe dein WhatsApp-Konto mit Niles.</p>
@@ -368,20 +377,7 @@
     <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Sprachmodell</h3>
     <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Änderungen werden sofort übernommen (kein Neustart nötig).</p>
 
-    {# --- Model dropdown (auto-loaded from Ollama) --- #}
-    <form hx-post="/ui/api/settings/llm_model" hx-target="#toast-container" hx-swap="innerHTML"
-          class="mb-4">
-        <label for="llm-model" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Modell</label>
-        <div class="flex gap-2">
-            <select name="value" id="llm-model"
-                    hx-get="/ui/api/settings/ollama_models" hx-trigger="load" hx-target="this" hx-swap="innerHTML"
-                    class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-                <option value="{{ text_settings.llm_model }}" selected>{{ text_settings.llm_model }}</option>
-            </select>
-            <button type="submit"
-                    class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
-        </div>
-    </form>
+    <p class="mb-4">Modell: {{ text_settings.llm_model }}</p>
 
     {# --- Base URL (text input) --- #}
     <form hx-post="/ui/api/settings/llm_base_url" hx-target="#toast-container" hx-swap="innerHTML"
@@ -427,36 +423,6 @@
                     class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
         </div>
     </form>
-    <form hx-post="/ui/api/settings/log_level" hx-target="#toast-container" hx-swap="innerHTML">
-        <label for="setting-log-level" class="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">Protokollstufe</label>
-        <div class="flex gap-2">
-            <select name="value" id="setting-log-level"
-                    class="flex-1 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-                {% for level in ['DEBUG', 'INFO', 'WARNING', 'ERROR'] %}
-                <option value="{{ level }}" {% if general.log_level == level %}selected{% endif %}>{{ level }}</option>
-                {% endfor %}
-            </select>
-            <button type="submit"
-                    class="px-4 py-2 text-sm text-zinc-700 dark:text-zinc-200 border border-zinc-500 dark:border-zinc-400 rounded-lg bg-transparent hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer">Speichern</button>
-        </div>
-    </form>
-</div>
-
-<div class="settings-section">
-    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Infrastruktur (nur lesen)</h3>
-    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Diese Werte können nur in der <code class="bg-zinc-100 dark:text-zinc-100 dark:bg-zinc-700 px-1 py-0.5 rounded text-xs">.env</code> Datei geändert werden (Container-Neustart nötig).</p>
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-            <tbody>
-                {% for key, value in infra.items() %}
-                <tr class="border-b border-zinc-100 dark:border-zinc-700 last:border-0">
-                    <td class="py-2 pr-4 text-zinc-500 dark:text-zinc-400 font-mono text-xs">{{ key }}</td>
-                    <td class="py-2 text-zinc-900 dark:text-zinc-100 font-mono text-xs">{{ value }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
 </div>
 
 {% endif %}

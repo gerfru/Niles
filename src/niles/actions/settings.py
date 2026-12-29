@@ -3,7 +3,7 @@
 
 import httpx
 
-from ..config import Settings, apply_overrides, require_search_key
+from ..config import DIALOG_MODEL, Settings, apply_overrides, require_search_key
 from ..settings_store import SettingsStore
 
 RESTART_SETTINGS = frozenset(
@@ -31,6 +31,10 @@ class SettingsAction:
 
         Raises ValueError for unknown keys or persistence failures.
         """
+        if key == "llm_model" and value != DIALOG_MODEL:
+            raise ValueError(f"Niles benötigt {DIALOG_MODEL}.")
+        if key == "llm_base_url" and current_settings.feature_outline and value != current_settings.llm_base_url:
+            raise ValueError("Bei aktivem Outline den lokalen Ollama-Host vor dem Start konfigurieren.")
         if key in {"feature_notion", "notion_token", "signal_phone_number"}:
             raise ValueError("Bitte die Verbindungsverwaltung verwenden.")
         if not hasattr(current_settings, key):

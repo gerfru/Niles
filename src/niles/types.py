@@ -102,9 +102,10 @@ class SignalMessage(TypedDict):
 
 
 class AnswerSource(TypedDict):
-    kind: Literal["web", "notion"]
+    kind: Literal["web", "notion", "outline"]
     title: str
     url: str
+    preview_document: NotRequired[str]
 
 
 class ConversationMessage(TypedDict):

@@ -319,6 +319,30 @@ The final step injects retrieved chunks into the LLM prompt.
 
 ## 3. Niles Implementation
 
+### Outline: search first (experimental)
+
+Outline is independent of the Notion pipeline below. The scheduler reads
+published documents using each user's own key. [Passages](../src/niles/sync/outline.py)
+preserve Markdown section headings and repeat table headers across splits.
+Nomic embeds changed passages locally. [The index](../src/niles/outline_store.py)
+stores connection and document IDs, revision, digest and a 768-dimensional
+vector, not document text. Replacing a connection drops its vectors.
+
+[Search](../src/niles/actions/outline.py) selects up to three passages by exact
+cosine similarity above 0.30 within the current personal connection. For a
+question joined by “und” or “and”, it also embeds both parts in the same batch
+if each has searchable terms. Each part gets its best match; the original
+ranking fills remaining slots after deduplication. Only when a multipart
+query yields exactly one strong passage may the original ranking supply one
+other document at similarity ≥ 0.20. This supplement cannot stand alone if
+the strong passage fails live verification. This costs at most two
+additional vector searches, not another dialogue-model call. It rebuilds
+the passages from live authorized originals, checks revisions and hashes, and
+resolves readable parent titles for display. The web stream sends links before
+any Qwen call. Only verified quotations can support an answer; matching a quote
+does not establish that the claim follows from it. Permissions and revisions
+are checked again before sending the answer. See [setup](Deployment.md#outline-pilot).
+
 ### 3.1 Architecture Overview
 
 ```text

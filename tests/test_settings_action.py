@@ -27,10 +27,10 @@ class TestSettingsActionUpdate:
         action = SettingsAction(store, http_client=AsyncMock())
         settings = make_test_settings()
 
-        new_settings = await action.update("llm_model", "llama3.2:3b", settings)
+        new_settings = await action.update("timezone", "Europe/Berlin", settings)
 
-        store.set.assert_called_once_with("llm_model", "llama3.2:3b")
-        assert new_settings.llm_model == "llama3.2:3b"
+        store.set.assert_called_once_with("timezone", "Europe/Berlin")
+        assert new_settings.timezone == "Europe/Berlin"
 
     @pytest.mark.asyncio
     async def test_update_feature_bool_true(self):
@@ -73,7 +73,7 @@ class TestSettingsActionUpdate:
         settings = make_test_settings()
 
         with pytest.raises(ValueError, match="Not editable"):
-            await action.update("llm_model", "test", settings)
+            await action.update("llm_model", "qwen3:8b", settings)
 
 
 class TestSettingsActionOllamaModels:

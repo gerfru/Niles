@@ -33,7 +33,7 @@ class NotionSummarizer:
     def __init__(
         self,
         ollama_base_url: str,
-        model: str = "llama3.1:8b",
+        model: str = "qwen3:8b",
         max_input_chars: int = 4000,
         max_tokens: int = 200,
     ):

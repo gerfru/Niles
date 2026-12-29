@@ -50,7 +50,7 @@ fi
 
 # Default models (overridable via CLI args)
 if [ $# -eq 0 ]; then
-    MODELS=("llama3.1:8b" "qwen3:8b" "mistral-nemo:12b")
+    MODELS=("qwen3:8b")
 else
     MODELS=("$@")
 fi
