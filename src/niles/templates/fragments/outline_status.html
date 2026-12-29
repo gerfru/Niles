@@ -1,27 +1,63 @@
-<p>{{ origin }} · <strong>{{ "Verbunden" if status else "Getrennt" }}</strong></p>
-{% if status %}
-    {% if status[0] %}
-    <p>{{ status[1] }} Dokumente indexiert · Letzter Abgleich:
-        <time datetime="{{ status[0].isoformat() }}">{{ status[0].strftime('%d.%m.%Y %H:%M %Z') }}</time></p>
-    {% else %}
-    <p>Erster Abgleich ausstehend oder aktiv · {{ status[1] }} Dokumente indexiert.</p>
+<div class="flex items-center justify-between gap-2 mb-3">
+    <div class="min-w-0">
+        <div class="flex items-center gap-2">
+            {% if status %}
+            <span class="flex items-center gap-2 font-medium text-emerald-600 dark:text-emerald-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>Verbunden
+            </span>
+            {% else %}
+            <span class="flex items-center gap-2 font-medium">
+                <span class="w-2.5 h-2.5 rounded-full bg-zinc-400 shrink-0"></span>Getrennt
+            </span>
+            {% endif %}
+            <span class="text-zinc-500 dark:text-zinc-400">{{ origin }}</span>
+        </div>
+        {% if status %}
+        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            {{ status[1] }} {{ "Dokument" if status[1] == 1 else "Dokumente" }} indexiert ·
+            {% if status[0] %}
+            Letzter Abgleich: <time datetime="{{ status[0].isoformat() }}">{{ status[0].strftime('%d.%m.%Y %H:%M %Z') }}</time>
+            {% else %}
+            Erster Abgleich noch nicht abgeschlossen
+            {% endif %}
+        </p>
+        {% endif %}
+    </div>
+    {% if status %}
+    <div class="flex gap-2">
+        <button type="button" hx-get="/ui/api/outline/status" hx-target="#outline-status"
+                class="px-3 py-2 text-sm border border-zinc-300 dark:border-zinc-500 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-700">Status aktualisieren</button>
+        <form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post"
+              hx-confirm="Outline trennen und deinen lokalen Suchindex löschen?">
+            <input type="hidden" name="action" value="disconnect">
+            <button type="submit" class="px-3 py-2 text-sm text-red-600 dark:text-red-400 border border-red-300 dark:border-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-zinc-700">Verbindung trennen</button>
+        </form>
+    </div>
     {% endif %}
-    <button type="button" hx-get="/ui/api/outline/status" hx-target="#outline-status">Status aktualisieren</button>
-{% endif %}
-<details{% if not status %} open{% endif %}>
-    <summary>{{ "Schlüssel ändern" if status else "Outline verbinden" }}</summary>
-    <a href="{{ origin }}/settings/api-keys" target="_blank" rel="noopener noreferrer">Persönlichen API-Schlüssel in Outline erstellen ↗</a>
-    <p>Nur Leserechte: auth.info, documents.list und documents.info. Für die Vorschau zusätzlich attachments.list und attachments.redirect.</p>
-    <form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post">
-        <label for="outline-key">Persönlicher API-Schlüssel</label>
-        <input type="password" id="outline-key" name="key" autocomplete="off" required maxlength="64">
-        <button type="submit">Prüfen und verbinden</button>
-    </form>
-</details>
+</div>
 {% if status %}
-<form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post">
-    <input type="hidden" name="action" value="disconnect">
-    <button type="submit">Verbindung trennen</button>
-</form>
+<details>
+    <summary class="cursor-pointer font-medium mb-2">Schlüssel ändern</summary>
 {% endif %}
-<p id="outline-error" role="alert"></p>
+<form hx-post="/ui/api/outline/connection" hx-target="#outline-status" method="post" hx-disabled-elt="find button">
+    <div class="flex items-center justify-between gap-2 mb-2">
+        <label for="outline-key" class="font-medium">Persönlicher API-Schlüssel</label>
+        <a href="{{ origin }}/settings/api-keys" target="_blank" rel="noopener noreferrer"
+           class="text-xs hover:underline">In Outline erstellen ↗</a>
+    </div>
+    <div class="flex flex-col sm:flex-row gap-2 mb-2">
+        <input type="password" id="outline-key" name="key" autocomplete="off" required maxlength="64"
+               placeholder="ol_api_…" aria-describedby="outline-error"
+               class="flex-1 min-w-0 px-3 py-2 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm focus-visible:ring-2 focus-visible:ring-indigo-500">
+        <button type="submit" class="px-4 py-2 text-sm text-white bg-zinc-900 dark:bg-zinc-600 hover:bg-zinc-700 dark:hover:bg-zinc-500 rounded-lg cursor-pointer shrink-0">
+            {{ "Schlüssel ersetzen" if status else "Verbinden" }}
+        </button>
+    </div>
+</form>
+<p id="outline-error" role="alert" class="text-sm text-red-600 dark:text-red-400"></p>
+<details class="text-xs text-zinc-500 dark:text-zinc-400">
+    <summary class="cursor-pointer hover:underline">Welche Leserechte braucht Niles?</summary>
+    <p class="mt-2">Für die Suche: <code>auth.info</code>, <code>documents.list</code> und <code>documents.info</code>.</p>
+    <p class="mt-1">Für die Dateivorschau zusätzlich: <code>attachments.list</code> und <code>attachments.redirect</code>.</p>
+</details>
+{% if status %}</details>{% endif %}

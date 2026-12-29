@@ -13,7 +13,7 @@ from niles.actions.outline import Document, Outline, OutlineError, Result, keywo
 from niles.actions.settings import SettingsAction
 from niles.crypto import FieldEncryptor
 from niles.outline_store import Connection, Hit, OutlineStore
-from niles.sync.outline import passages
+from niles.sync.outline import embed_passages, passages, restore_splits
 from niles.sources.web._chat import outline_preview
 from niles.sources.web._settings import outline_connection, outline_status
 from tests.evals.outline_cases import answer_status, matches_facts, meets_minimum
@@ -233,6 +233,70 @@ async def test_sync_reuses_unchanged_passage_and_never_finishes_partial_listing(
     assert model.post.await_args.kwargs["json"]["input"] == ["search_document: Test\n# A\nNeu"]
     assert len(store.replace.await_args.args[-1]) == 1
     store.finish.assert_not_awaited()
+
+
+async def test_embedding_limit_preserves_every_character_and_reconstructs_individual_hits():
+    text = "Äpfel 🍎 /usr/local/bin/ " * 6
+    chunks = passages("Test", text + "\n# Ende\nOK")
+    original = chunks.copy()
+    accepted = []
+
+    def model(request):
+        payload = json.loads(request.content)
+        assert payload["truncate"] is False
+        parts = [s.removeprefix("search_document: Test\n") for s in payload["input"]]
+        if any(len(part) > 40 for part in parts):
+            return httpx.Response(400, json={"error": "input exceeds maximum context length"})
+        accepted.extend(parts)
+        return httpx.Response(200, json={"embeddings": [[1.0] * 768 for _ in parts]})
+
+    async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(model)) as client:
+        vectors = await embed_passages(client, "Test", chunks, list(chunks))
+    assert "".join(accepted) == "".join(original.values())
+    assert vectors.keys() == chunks.keys()
+    for key in vectors:
+        live = original.copy()
+        restore_splits(live, [key])
+        assert live[key] == chunks[key]
+    restore_splits(original, vectors)
+    assert original == chunks
+
+
+async def test_document_rejection_keeps_previous_revision_and_indexes_later_documents(caplog):
+    conn = Connection(uuid4(), uuid4(), KEY, uuid4())
+    store = AsyncMock()
+    store.fingerprints.return_value = {}
+    now = datetime.now(UTC)
+    docs = [
+        Document(
+            id=uuid4(),
+            title="Test",
+            text=body,
+            url="/doc/test",
+            revision=2,
+            createdAt=now,
+            updatedAt=now,
+            publishedAt=now,
+            archivedAt=None,
+            deletedAt=None,
+        )
+        for body in ("confidential", "next")
+    ]
+    model = AsyncMock()
+    request = httpx.Request("POST", "http://localhost/api/embed")
+    model.post.side_effect = [
+        httpx.Response(400, request=request, json={"error": "confidential"}),
+        httpx.Response(200, request=request, json={"embeddings": [[1] * 768]}),
+    ]
+    action = Outline(store, AsyncMock(), model, _make_settings())
+    action._post = AsyncMock(
+        return_value={"data": [d.model_dump() for d in docs], "pagination": {"offset": 0, "total": 2, "nextPath": None}}
+    )
+    await action.sync_connection(conn)
+    store.replace.assert_awaited_once()
+    assert store.replace.await_args.args[1] == docs[1].id
+    store.finish.assert_not_awaited()
+    assert "nicht indexiert" in caplog.text and "confidential" not in caplog.text
 
 
 async def test_connection_requires_csrf():

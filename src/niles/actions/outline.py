@@ -21,7 +21,7 @@ from ..answer_sources import safe_sources
 from ..config import DIALOG_MODEL, Settings
 from ..metrics import TOOL_CALLS
 from ..outline_store import Connection, Hit, OutlineStore
-from ..sync.outline import embed, passages
+from ..sync.outline import embed, embed_passages, passages, restore_splits
 from ..tokens import count_tokens, truncate_to_tokens
 from ..types import AnswerSource
 
@@ -353,19 +353,32 @@ class Outline:
 
     async def sync_connection(self, connection: Connection) -> None:
         seen: set[UUID] = set()
+        failed = 0
+        split = 0
         async for doc in self._documents(connection.key):
             seen.add(doc.id)
             old = await self.store.fingerprints(connection, doc.id)
-            chunks = await asyncio.to_thread(passages, doc.title, doc.text)
-            if old.keys() == chunks.keys() and all(v == doc.revision for v in old.values()):
+            try:
+                chunks = await asyncio.to_thread(passages, doc.title, doc.text)
+                restore_splits(chunks, old)
+                if old.keys() == chunks.keys() and all(v == doc.revision for v in old.values()):
+                    continue
+                missing = [key for key in chunks if key not in old]
+                vectors: dict[bytes, str] = {}
+                for i in range(0, len(missing), 8):
+                    vectors.update(await embed_passages(self.ollama, doc.title, chunks, missing[i : i + 8]))
+                split += len(vectors) - len(missing)
+            except (ValueError, httpx.HTTPStatusError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code != 400:
+                    raise
+                failed += 1
                 continue
-            missing = list(chunks.keys() - old.keys())
-            vectors: dict[bytes, str] = {}
-            for i in range(0, len(missing), 8):
-                batch = missing[i : i + 8]
-                inputs = [f"search_document: {doc.title[:100]}\n{chunks[d]}" for d in batch]
-                vectors.update(zip(batch, await embed(self.ollama, inputs), strict=True))
             await self.store.replace(connection, doc.id, doc.revision, list(chunks), vectors)
+        if split:
+            logger.info("Outline: %d zusätzliche Abschnitte wegen Embedding-Kontextlimit.", split)
+        if failed:
+            logger.warning("Outline: %d Dokumente nicht indexiert. Neuer Versuch beim nächsten Lauf.", failed)
+            return
         await self.store.finish(connection, seen)
 
     async def _retrieve(self, uid: int, connection: Connection, question: str) -> tuple[list[Document], list[str]]:
@@ -390,6 +403,7 @@ class Outline:
             if doc.revision != revision:
                 continue
             chunks = await asyncio.to_thread(passages, doc.title, doc.text)
+            restore_splits(chunks, digests)
             if not all(d in chunks for d in digests):
                 continue
             docs.append(doc)

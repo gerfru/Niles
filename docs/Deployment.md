@@ -228,7 +228,11 @@ Outline local-storage smoke test with a synthetic PNG.
 
 The scheduler checks for pending connections every minute and rechecks each
 successful index after 30 minutes. Wait for the first complete sync. A failed
-sync retries on the next tick and reuses already indexed passages. Reconnect
+sync retries on the next tick and reuses already indexed passages. If Ollama
+rejects an overlong passage, Niles splits it without truncation and indexes
+both parts. A document rejected by the embedding model keeps its previous
+revision; later documents still run. Until the pass succeeds, Niles neither
+marks it complete nor removes unseen documents. Reconnect
 to rebuild, including after replacing the embedding model. Protect database
 backups: vectors are sensitive even without document text. Use “Finde …” for
 links only. Search requires live Outline and local embeddings, but not Qwen.

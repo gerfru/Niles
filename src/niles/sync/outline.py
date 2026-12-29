@@ -5,12 +5,14 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Iterable
 
 import httpx
 
 from ..tokens import count_tokens, truncate_to_tokens
 
 MODEL = "nomic-embed-text-v2-moe"
+_DIGEST_SIZE = hashlib.sha256().digest_size
 
 
 def passages(title: str, text: str) -> dict[bytes, str]:
@@ -58,6 +60,46 @@ def passages(title: str, text: str) -> dict[bytes, str]:
         block += line
     flush()
     return result
+
+
+def _split(chunks: dict[bytes, str], key: bytes) -> list[bytes]:
+    text = chunks.pop(key)
+    middle = len(text) // 2
+    if not middle:
+        raise ValueError("Abschnitt nicht weiter teilbar")
+    left, right = key + b"0", key + b"1"
+    chunks[left], chunks[right] = text[:middle], text[middle:]
+    return [left, right]
+
+
+def restore_splits(chunks: dict[bytes, str], keys: Iterable[bytes]) -> None:
+    # The suffix records the path through the split tree, not document content.
+    parents = {key[:i] for key in keys for i in range(_DIGEST_SIZE, len(key))}
+    for parent in sorted(parents, key=len):
+        if parent in chunks:
+            _split(chunks, parent)
+
+
+async def embed_passages(
+    client: httpx.AsyncClient, title: str, chunks: dict[bytes, str], batch: list[bytes]
+) -> dict[bytes, str]:
+    inputs = [f"search_document: {title[:100]}\n{chunks[key]}" for key in batch]
+    try:
+        vectors = await embed(client, inputs)
+    except httpx.HTTPStatusError as exc:
+        response = exc.response
+        if response.status_code != 400:
+            raise
+        error = response.json()
+        if not isinstance(error, dict) or error.get("error") != "input exceeds maximum context length":
+            raise
+        if len(batch) == 1:
+            return await embed_passages(client, title, chunks, _split(chunks, batch[0]))
+        middle = len(batch) // 2
+        left = await embed_passages(client, title, chunks, batch[:middle])
+        right = await embed_passages(client, title, chunks, batch[middle:])
+        return left | right
+    return dict(zip(batch, vectors, strict=True))
 
 
 async def embed(client: httpx.AsyncClient, inputs: list[str]) -> list[str]:

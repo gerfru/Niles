@@ -17,8 +17,10 @@
 
 {% if feature_outline %}
 <section class="settings-section">
-    <h3>Outline</h3>
-    <div id="outline-status" hx-get="/ui/api/outline/status" hx-trigger="load" aria-live="polite">Status wird geladen …</div>
+    <h3 class="text-lg font-semibold mb-1 text-zinc-900 dark:text-white">Outline</h3>
+    <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-4">Durchsuche deine Outline-Dokumente direkt im Chat.</p>
+    <div id="outline-status" hx-get="/ui/api/outline/status" hx-trigger="load" aria-live="polite"
+         class="text-sm text-zinc-700 dark:text-zinc-300">Status wird geladen …</div>
 </section>
 {% endif %}
 
