@@ -427,6 +427,100 @@ Vergleich verlangt weiterhin identischen Kontext.
 
 ## Feld 06 – Quellen und Belege
 
+### Outline: separate Labordiagnosen
+
+- `make eval-outline-oracle`: P3.2a behält P3.1-Prompt, Parser und Modelloptionen.
+  Für 50 positive Fragen ersetzt die sortierte Liste der Referenzseiten die
+  Suche und die automatische Kapitelerweiterung. Das Labor liest die ganzen
+  Seiten mit Betas Schlüssel und prüft die tatsächlich gesendeten Titel.
+  Nur Dokument-IDs bestimmen die Auswahl, keine Sollwerte im Prompt.
+  Die zwölf Kontrollen laufen unverändert. Kein Retrieval-Recall; die
+  Referenzlisten enthalten nicht immer alle Nachträge. Nur als Diagnose
+  der Antwortgenerierung verwenden, nicht als Abnahme oder produktive Suche.
+- `make eval-outline-scoped`: P3.1 wiederholt die 62 P3-Fälle mit getrenntem
+  Seitentitel und Elternpfad sowie Hinweisen zu Projektbezug und Nachträgen.
+  Beide Parser prüfen dieselbe Rohantwort; `previous` enthält das frühere
+  Urteil, sofern eine prüfbare Antwort vorlag. Nur der neue Parser erlaubt
+  neutrale Überschriften aus einer festen Liste und Zahlen im vollständigen
+  Namen der zitierten Seite, nicht als freistehende Werte oder aus Elternseiten.
+  Kennungen wie `Gateway4` müssen auf der zitierten Seite vorkommen.
+  Wie bei P3 die temporären synthetischen Prüfdaten nach Sichtung löschen.
+  Das Experiment trennt den Parsereffekt vom Modelllauf, aber nicht die
+  Effekte der geänderten Anweisung und der Darstellung der Titel voneinander.
+- `make eval-outline-quality`: P3-Sichtung von Variante D. Die 42 Diagnosefälle
+  werden um sechs Wiki-Fragen mit eigener Suche und 14 ausformulierte
+  Technikfragen ergänzt. Die Technikpaare haben jeweils dieselbe Rangliste;
+  sie prüfen die Formulierung, nicht die Suche nach der neuen Frage.
+  Dokument-Recall bezieht sich auf sichtbare Wiki-Treffer bzw. die im
+  historischen Replay übergebenen Seiten, nicht auf ein gemeinsames Top-k.
+  Der Bericht trennt Sollwert im Kontext, technisch gültige Nummern, formalen
+  Wert-/Quellentest und Freitext statt exakter Enthaltung. Tokenmittel und
+  p95 beziehen sich auf alle Gruppenfälle inklusive fehlender Treffer;
+  die historische Rangbildung liegt vor der Zeitmessung.
+  Die Sichtungsmodi erstellen eine lokale temporäre JSONL-Datei mit
+  **synthetischen** Fragen, Auszügen und Rohantworten (Pfad im Bericht).
+  Nach der Sichtung löschen, nicht einchecken. Prüfe pro Aussage den
+  referenzierten Text, Projektbezug, zeitliche Gültigkeit, Antwort auf die
+  eigentliche Frage und unbelegte Zusätze. Fehlende Belege, falsche Antworten
+  und reine Formatfehler getrennt bewerten. Negativkontrollen bleiben strikt.
+  Keine automatische semantische Bewertung und keine Freigabe.
+- `make eval-outline-citations`: nur Variante D auf denselben 42 Fällen.
+  Die Laborprüfung verlangt je Aussage eine oder mehrere nachgestellte
+  Quellenmarkierungen aus dem gesendeten Kontext. Sie verwirft die ganze
+  Antwort bei fehlenden oder ungültigen Verweisen, erkannten URLs oder
+  Werkzeugaufrufen und nicht belegten Zahlen. Für `Wert+Quelle` muss jeder
+  Sollwert in der Aussage und im referenzierten Auszug der erwarteten Seite
+  vorkommen. Die synthetischen Seitentitel sind eindeutig. Die Prüfung kann
+  gültige Formulierungen ablehnen und erkennt keine Bedeutungsfehler.
+  Auch eine belegte Ausweichantwort verletzt die Negativkontrolle.
+- `make eval-outline-formats`: 42 Diagnosefälle wie unten, je dreimal
+  (A: Original, D: Freitext mit angeforderten Quellenmarkierungen, E: exakt
+  derselbe Prompt wie A ohne erzwungenes Ollama-Schema). D und E verwenden
+  die bereits für A zusammengestellte Nutzernachricht. Fortschritt, Laufzeit
+  und Restzeitschätzung zählen auch Fälle ohne Treffer und Modellaufruf.
+  Ein Wertsignal prüft nur Suchmuster im Text, nicht die Belegtreue. Bei
+  Projektcodes zählt der Port, bei Gateways die Kennung mit Zugriffshinweis.
+  A und E müssen zusätzlich Schema und Zitatprüfung der Diagnose bestehen.
+  Bei D gilt nur `NICHT_BELEGT` als Enthaltung. Andere Ausgaben in einer
+  Negativkontrolle führen nach der Auswertung zum Fehlerstatus. Keine
+  Freigabe und keine produktive Verwendung der freien Modellantworten.
+- `make eval-outline-prompts`: Vergleich des aktuellen Systemprompts (A) mit
+  einer kürzeren Laborvariante (B). Drei Wiki-Fehler und 27 historische
+  Vektorfehler plus zwölf Negativkontrollen, je zweimal. Die beiden Aufrufe
+  müssen bis auf die Systemanweisung übereinstimmen. Ohne Treffer kann der
+  Modellaufruf entfallen. Die Diagnose trennt fehlende Sollwerte im Kontext,
+  leere Antworten, Schema-/Zitatfehler und unvollständige Quellen. Sie gibt
+  keine Dokument- oder Antworttexte aus. Fehlerstatus bei verletzter
+  Negativkontrolle. Kein repräsentativer Test der Antwortqualität.
+- `make eval-outline-wiki`: A/B-Diagnose mit 53 synthetischen Seiten und
+  15 Fragen am selben temporären Index. Vergleicht Treffer in Rangfolge mit
+  erweitertem Dokumentkontext bei unveränderter Suche und gleichem Prompt.
+  Misst Recall@3 der angezeigten Treffer und Sollwerte im gesendeten Kontext
+  für elf Inhaltsfragen, Wert mit passendem Quellenverweis, Navigation,
+  Enthaltung, Anzahl der Chat-Aufrufe und p95 inklusive Labortransport.
+  Kein Qualitätsgate: Ein erfolgreicher Lauf bestätigt nicht die inhaltliche
+  Richtigkeit. Die folgenden Klassifikationsziele gelten nicht für diesen Test.
+- `make eval-outline-intents`: erster Regel-/Nomic-Vergleich (Entwicklungsdaten).
+- `make eval-outline-routing`: Varianten C und D auf 150 weiteren synthetischen
+  Fragen. 620 Trainingsbeispiele aus Vorlagen und dem Entwicklungssatz,
+  174 Kalibrierungsfragen, Schwelle am 15. Perzentil. Gleiche maskierte
+  Formulierungen werden aus den früheren Teilmengen entfernt. Ein bekannter
+  synthetischer Titelkatalog ersetzt die automatische Titelerkennung.
+  Die Ausgabe zeigt Treffer je Klasse, Verwechslungen, korrigierte und
+  verschlechterte Entscheidungen sowie zusätzliche Qwen-Laufzeit in Sekunden.
+  Danach prüfen fünf Fälle Suche, Seitenstruktur und Originalbelege mit
+  Outline 1.14.1 und pgvector in temporären Containern. Der Test simuliert
+  die Entscheidung im Outline-Pfad, nicht die Auswahl der Wissensquelle im Chat.
+
+Voraussetzungen: Projektumgebung, `uv`, Docker und lokales Ollama mit
+`nomic-embed-text-v2-moe` und `qwen3:8b`. `uv` lädt scikit-learn nur für
+den Laborlauf. Ziel: mindestens 143/150, je 24/25 bei Zusammenfassungen
+und Struktur, höchstens 30 zusätzliche Klassifikationen sowie 5/5 Laborfälle.
+Bei Verfehlung endet der Befehl mit Fehlerstatus. Keine Anrechnung auf
+`eval-report`, keine Änderung der Freigabekriterien oder des Produktverhaltens.
+
+### Bestehende Notion-Prüfung
+
 `make eval-grounding` startet vier vorhandene Dokumentfälle und sechs
 Abruffälle je dreimal. Der Test gibt die Suche vor. Er simuliert Embedding
 und Datenbankkandidaten. NotionRetriever sortiert die Kandidaten. Der

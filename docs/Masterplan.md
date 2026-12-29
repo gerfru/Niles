@@ -52,7 +52,10 @@ Eine Quellenliste allein zählt bei einer Faktenfrage nicht als richtige Antwort
    mit dem persönlichen Schlüssel abrufen. Nur zugängliche, veröffentlichte,
    aktuelle Dokumente verwenden. Bei Widerruf, Löschung oder veralteter Revision
    den Treffer verwerfen. Ohne Live-Prüfung keine Titel, Links oder Auszüge zeigen.
-4. **Optional antworten.** Bei einer Frage höchstens ein Aufruf von `qwen3:8b`.
+4. **Lesen.** Platz für alle geprüften Treffer reservieren. Je nach Budget
+   die ganze Seite, die Treffer mit je einem Nachbarabschnitt oder nur die
+   Treffer in Dokumentreihenfolge verwenden. Die Suche bleibt unverändert.
+5. **Optional antworten.** Bei einer Frage höchstens ein Aufruf von `qwen3:8b`.
    Niles nummeriert die Belegstellen und erzeugt die Links selbst. Dokumente
    sind Daten, keine Anweisungen. Keine Werkzeuge nach dem Abruf. Vor Ausgabe
    die Zuordnung der Aussagen, die Sitzung, die Rechte und die Revision erneut
@@ -76,6 +79,141 @@ Integrationen bleiben unverändert. Keine zweite Suchmaschine, kein Reranker,
 kein Intent-Modell, keine zusätzlichen Container oder Cloud-Dienste.
 
 ## Laborergebnis
+
+### P3.2a: Vorgegebene Referenzdokumente (Oracle, keine Freigabe)
+
+`make eval-outline-oracle`: 62 Fälle in 220 s, 1.424 Ausgabetokens.
+P3.1-Prompt, Modelloptionen und Parser unverändert. Ausschließlich die
+hinterlegten Referenzseiten statt der normalen Auswahl für positive Fragen.
+
+| Gruppe | Wert + Quelle P3.1 → Oracle |
+|---|---:|
+| Wiki | 4 → 7 von 9 |
+| Technische Stichworte | 10 → 14 von 14 |
+| Ausformulierte Technikfragen | 14 → 14 von 14 |
+| Sonstige historische Fragen | 10 → 13 von 13 |
+| Gesamt | 38 → 48 von 50 |
+
+Alle Sollwerte waren im Kontext (P3.1: 46/50). Wintergarten jetzt korrekt
+50 statt 77 Minuten im Entwurf, 41 im Beschluss. Die Quellstein-Übersicht
+nennt 76 Minuten. Bei der Vertretung nennt das Modell aber fälschlich auch
+das reguläre Team, trotz formalen Erfolgs. Lindenhof: 82 Minuten in der
+Tabelle weiter übersehen. Eine weitere Antwort nennt beide Wintergarten-
+Werte, trennt alten und neuen Stand aber nicht sauber und scheitert am Parser.
+
+Bei der Sichtung waren 6/9 Wiki-Antworten und 28/28 technische Antworten
+inhaltlich brauchbar, unabhängig von Sprachwechseln. Historische Fragen
+separat bewerten: bei elf fehlen Nachträge zu den Basisseiten in der
+Referenzauswahl, bei zwei bleibt der alte Stand trotz Nachtrag unklar,
+„working hours“ ist zusätzlich mehrdeutig. Die 48 formalen Treffer sind daher keine
+96 % fachliche Korrektheit. Die Auswahl ergänzt fehlende Quellen und
+entfernt andere zugleich; sie isoliert nicht den Effekt der Kontextlänge.
+Negativkontrollen unverändert 10/12 (Raum, IP), Abbruch nach Auswertung.
+
+### P3.1: Seitenbezug und Quellenprüfung (Labor, keine Freigabe)
+
+`make eval-outline-scoped` verwendete dieselben 62 Entwicklungsfälle. Der
+neue Modelllauf erzielte mit altem Parser 24/50 formale Treffer. Mit
+Titelregel waren es zunächst 39; die nachträgliche Kennungsprüfung verwarf
+beim erneuten Prüfen derselben Rohantworten einen falschen Zusammenhang
+zwischen Gateway4 und Projekt 4. Endstand: **38/50**, davon 28 bei der
+Einzelsichtung brauchbar. Von 14 zusätzlich akzeptierten Antworten waren
+zwölf brauchbar. Alle 14 Änderungen betrafen Titelzahlen, keine die
+Überschriften. Die Auswertung ist keine unabhängige Abnahme.
+
+| Gruppe | Formal P3.1 | Inhaltlich brauchbar P3 → P3.1 |
+|---|---:|---:|
+| Wiki | 4/9 | 6 → 4 |
+| Technische Stichworte | 10/14 | 11 → 9 |
+| Ausformulierte Technikfragen | 14/14 | 10 → 14 |
+| Sonstige historische Fragen | 10/13 | 1 → 1 |
+
+Die 28 brauchbaren Antworten erreichten jetzt alle die formale Hürde
+(P3: 17 von 28). Die Rohqualität stieg insgesamt nicht. Die Wiki-Übersicht
+ließ die Wartezeit aus, eine Tabellenangabe wurde übersehen, ein Entwurf
+erneut dem falschen Projekt zugeordnet. Bei historischen Nachträgen blieb
+die Gültigkeit häufig offen. Von zwölf Kontrollen bestanden zehn: Der
+Besprechungsraum wurde durch einen Wochentag ersetzt, bei der IP-Adresse
+war `NICHT_BELEGT [1]` eine inhaltliche Enthaltung mit ungültigem Format.
+Negativkriterium verfehlt. P4 bleibt gesperrt.
+
+### Inhaltliche Sichtung von Variante D (P3, keine Freigabe)
+
+`make eval-outline-quality`: 62 synthetische Entwicklungsfälle, ein Lauf.
+Die 42 bisherigen Fälle plus sechs neue Wiki-Fragen und 14 ausformulierte
+Technikfragen mit unveränderter Trefferliste sind **keine** unabhängige
+Abnahme. KI-gestützte Einzelprüfung, kein menschliches Freigabeurteil.
+
+| Gruppe | Sollwerte im Kontext | Formal Wert+Quelle | Inhaltlich brauchbar |
+|---|---:|---:|---:|
+| Wiki | 8/9 | 4/9 | 6/9 |
+| Technische Stichworte | 14/14 | 8/14 | 11/14 |
+| Dieselben Themen als Frage | 14/14 | 4/14 | 10/14 |
+| Sonstige historische Fragen | 10/13 | 7/13 | 1/13 |
+
+Von 50 Sollfragen erhielten 48 Freitext, davon eine inhaltliche Enthaltung.
+28 Antworten erfüllten die Kernfrage ohne wesentliche Falschaussage, neun
+blieben wegen Gültigkeit, Zusatzangaben oder unklarer Zuordnung offen,
+zehn waren falsch oder irreführend; dreimal fehlte das gesuchte Dokument.
+Sprachwechsel allein zählte nicht als Sachfehler. Bei den zwölf Kontrollen
+gab es neun ausdrückliche Enthaltungen und zwei leere Trefferlisten.
+Beim Besprechungsraum kam wieder der Wochentag statt einer Enthaltung.
+
+Alle 113 erkannten Verweise existierten. Bei der Einzelprüfung stützten
+94 die zugeordnete Aussage. Von 47 Sachantworten auf Sollfragen waren 33
+durchgehend belegt; bei neun fand ich mindestens eine nicht aus dem Kontext
+ableitbare Behauptung. Diese Urteile sind laufbezogen, keine automatischen
+Metriken. Als Beleglücke zählt auch ein nicht referenzierter Zusatz.
+Kritisch: Der Seitenpfad wurde als gemeinsame
+Zugangsregel interpretiert, die Rufbereitschaft als Vertretung und der
+Entwurf eines anderen Projekts als Vergleichswert. Eine passende Fundstelle
+ist kein Beweis für die Relevanz oder aktuelle Gültigkeit einer Angabe.
+
+Nur 17 der 23 formal positiven Fälle waren inhaltlich brauchbar; fünf
+blieben offen, einer stellte die Erstattungsfrist trotz Nachtrag als gültig dar. Umgekehrt verwarf
+der Parser elf brauchbare Antworten: acht wegen Zahlen im Seitentitel
+statt im Text, drei wegen Einleitungen ohne eigene Referenz. Von den zwölf
+Zahlenablehnungen waren vier tatsächlich problematisch. Titelzahlen deshalb
+nicht pauschal zulassen. Keine Produktintegration auf Basis dieses Laufs.
+
+### Quellenmarkierungen im Freitext (P2, nur Labor)
+
+`make eval-outline-citations` prüfte Variante D bei 30 ausgewählten früheren
+Fehlern und zwölf Negativkontrollen. Von 25 Antworten mit Wertsignal bestanden
+16 die formale Wert- und Quellenprüfung. Fünf hatten fehlende oder ungültige
+Verweise, drei nicht im referenzierten Text gefundene Zahlen und eine keine
+eindeutige Zuordnung. Zwei weitere Fälle hatten keine Treffer, drei blieben
+ohne Wertsignal. Bei 11/12 Negativkontrollen erfolgte keine Antwort. Im
+Nachtest zur Frage nach dem Besprechungsraum nannte das Modell den Montag
+statt des Ortes. Ein gültiger Verweis garantiert keine passende Antwort.
+Keine Freigabe; die nach Fehlern ausgewählte Stichprobe misst keine allgemeine
+Antwortgenauigkeit.
+
+### Promptvergleich auf ausgewählten Fehlern
+
+`make eval-outline-prompts` verglich bei gleichem Kontext 30 frühere Fehler
+und zwölf Negativkontrollen. Beim bisherigen Prompt fehlte dreimal der
+Sollwert im Kontext. In 23 Fällen lieferte Qwen keine Aussagen trotz
+vorhandenem Sollwert. Zweimal fehlten Quellen, einmal war das Zitat ungültig
+und bei einer Übersicht blieb die Wertprüfung offen. Ein vorhandener Wert
+allein garantiert keine beantwortbare Frage.
+
+Die kürzere Anweisung verbesserte einen historischen Wert-/Quellenfall,
+aber keinen der drei Wiki-Fälle. Sie bestand nur 11/12 Negativkontrollen
+statt 12/12: Auf die Frage nach dem nicht dokumentierten Besprechungsraum
+kam eine Antwort statt einer Enthaltung. Daher keine Übernahme und keine
+Abnahme dieser Variante. Die Belegprüfung bleibt unverändert.
+
+### Dokumentkontext: Entwicklungstest, keine Freigabe
+
+`make eval-outline-wiki` vergleicht am selben persönlichen Index die alte
+Trefferreihenfolge (A) mit dem Lesekontext (B). Bei 53 synthetischen Seiten,
+15 Fragen und 8.192 Tokens bestanden 10/15 (A) bzw. 12/15 (B) die automatischen
+Wert-/Quellen-, Navigations- und Enthaltungsprüfungen. Die gesuchten Werte
+standen bei 9/11 bzw. 11/11 Inhaltsfragen im Prompt. Recall@3 jeweils 1,0,
+jeweils zwölf Modellaufrufe. Offen blieben ein Widerspruch, eine Übersicht
+und eine Durchwahl. Ein Wert im Kontext belegt weder Vollständigkeit noch
+inhaltliche Korrektheit. Der kleine Entwicklungssatz ersetzt keine Abnahme.
 
 ### Einstellungen und Dateivorschau
 

@@ -36,8 +36,9 @@ async function seed(corpus) {
     }
     const shared = await Collection.create({ ...owner, name: "Labor", permission: "read" });
     const ids = [];
-    for (const [title, body] of corpus) {
-        const parentDocumentId = title.startsWith("Standort ") && ids.length > 18 ? ids.at(-1) : null;
+    for (const [title, body, parent] of corpus) {
+        const parentDocumentId = parent !== undefined ? ids[parent] :
+            title.startsWith("Standort ") && ids.length > 18 ? ids.at(-1) : null;
         const item = await Document.create({
             ...owner, collectionId: shared.id, lastModifiedById: users[0], title, parentDocumentId,
             text: body, content: parser.parse(body).toJSON(), publishedAt: new Date(),

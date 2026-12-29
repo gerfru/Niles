@@ -338,10 +338,43 @@ other document at similarity ≥ 0.20. This supplement cannot stand alone if
 the strong passage fails live verification. This costs at most two
 additional vector searches, not another dialogue-model call. It rebuilds
 the passages from live authorized originals, checks revisions and hashes, and
-resolves readable parent titles for display. The web stream sends links before
+resolves readable parent titles for display. For ordinary questions Niles
+reserves room for all verified matches in document order. It uses the full
+page if it fits its share, otherwise the matching sections with one neighboring
+passage on either side, otherwise just the matches. Overlapping windows appear
+once. Split embeddings refer back to the original passage. If even the matches
+do not fit, Niles asks for a narrower question rather than silently losing a hit.
+This uses the already authorized text, not a second lookup or a new index.
+The web stream sends links before
 any Qwen call. Only verified quotations can support an answer; matching a quote
 does not establish that the claim follows from it. Permissions and revisions
 are checked again before sending the answer. See [setup](Deployment.md#outline-pilot).
+
+Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or
+`What notes do I have on Orion?` select private Outline mode when enabled.
+An unqualified question about a title alone does not select a private source.
+In Outline mode, chapter and overview questions can name a page exactly
+(`Projekt Orion - was sind die Haupt-Kapitel?`, `Worum geht es in Projekt Orion?`).
+Niles matches the title against verified hits and their readable ancestors.
+For a shortened title ending in `Kapitel` or `chapter`, a unique title prefix
+in those paths also works. Exact titles take precedence.
+It lists direct children only, using the personal key. The ten-link budget
+covers the parent and up to nine children; longer lists are marked as partial.
+Chapter lists need no chat model. Overviews use the full text of the nonempty
+pages when it fits `LLM_NUM_CTX`, with the same quote checks as factual answers.
+Niles reserves space for the answer and measures the serialized prompt. Short
+pages leave more room for long ones. If needed, Niles uses opening excerpts
+and labels the overview as shortened. It sends at most one chat request.
+If no summary can be verified, Niles can still show the linked chapter list.
+
+`make eval-outline-intents` compares the rule path, local Nomic nearest
+examples and a hybrid on 150 synthetic inputs after separate calibration.
+It measures intent only, not title resolution or answer quality. For rules,
+multipart retrieval is a proxy for comparison; unmatched questions use the
+fact path. The hybrid keeps explicit rules and uses Nomic otherwise.
+The latency excludes embedding. A nonzero exit signals a failed gate
+(95% overall, summary and structure; warm p95 below 10 ms) or a run error.
+The semantic classifier is experimental and not used at runtime.
 
 ### 3.1 Architecture Overview
 

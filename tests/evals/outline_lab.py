@@ -176,7 +176,7 @@ def index_db():
         docker("rm", "-fv", cid)
 
 
-async def smoke(transport, fixture, db, options):
+async def smoke(transport, fixture, db, options, *, formats=None):
     origin = "https://wiki.example.invalid"
     settings = SimpleNamespace(llm_timeout=120, llm_num_ctx=4096, timezone="Europe/Vienna")
     async with (
@@ -239,7 +239,7 @@ async def smoke(transport, fixture, db, options):
         if "--vector3" in sys.argv:
             docs = [await action._document(two.key, UUID(doc_id)) for doc_id in fixture["ids"]]
             await simple_answers(action, docs)
-        if "--compare" in sys.argv:
+        if "--compare" in sys.argv or formats:
 
             def sql(rows):
                 before = """CREATE EXTENSION IF NOT EXISTS vector;
@@ -270,8 +270,11 @@ async def smoke(transport, fixture, db, options):
                 )
 
             simple = "--simple" in sys.argv
-            await compare(action, fixture, sql, answers="--answers" in sys.argv, simple=simple)
-            if simple:
+            prompts = "--prompts" in sys.argv
+            await compare(
+                action, fixture, sql, answers="--answers" in sys.argv, simple=simple, prompts=prompts, formats=formats
+            )
+            if simple or prompts or formats:
                 return
             timing = docker(
                 "exec",

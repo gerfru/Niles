@@ -5,7 +5,42 @@ EVAL_CLI = $(PYTHON) -B evaluation/local.py
 eval-quick: eval-validate
 	@$(EVAL_CLI) quick
 
-.PHONY: eval-outline eval-outline-answers eval-outline-vector3 eval-outline-acceptance
+.PHONY: eval-outline eval-outline-answers eval-outline-vector3 eval-outline-acceptance eval-outline-intents eval-outline-routing eval-outline-wiki eval-outline-prompts eval-outline-formats
+.PHONY: eval-outline-citations eval-outline-quality eval-outline-scoped eval-outline-oracle eval-outline-parameters eval-outline-context
+eval-outline-parameters:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats --parameters
+
+eval-outline-context:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats --context $(PROFILE)
+
+eval-outline-oracle:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats --oracle
+
+eval-outline-scoped:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats --scoped
+
+eval-outline-quality:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats --quality
+
+eval-outline-citations:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats --citations
+
+eval-outline-formats:
+	@$(PYTHON) -B -u -m tests.evals.outline_formats
+
+eval-outline-prompts:
+	@$(PYTHON) -B -u -m tests.evals.outline_wiki --prompts
+	@$(PYTHON) -B -u -m tests.evals.outline_lab --compare --prompts
+
+eval-outline-wiki:
+	@$(PYTHON) -B -u -m tests.evals.outline_wiki
+
+eval-outline-routing:
+	@uv run --no-sync --with scikit-learn==1.10.0 python -B -u -m tests.evals.outline_routing
+
+eval-outline-intents:
+	@$(PYTHON) -B -m tests.evals.outline_intents
+
 eval-outline-acceptance:
 	@$(PYTHON) -B -u -m tests.evals.outline_lab --acceptance
 

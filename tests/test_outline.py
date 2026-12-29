@@ -9,18 +9,180 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from niles.actions.outline import Document, Outline, OutlineError, Result, keywords, select_hits, wants_outline
+from niles.actions.outline import (
+    Document,
+    Outline,
+    OutlineError,
+    Result,
+    _fit_readings,
+    _reading,
+    keywords,
+    select_hits,
+    wants_outline,
+)
 from niles.actions.settings import SettingsAction
 from niles.crypto import FieldEncryptor
 from niles.outline_store import Connection, Hit, OutlineStore
 from niles.sync.outline import embed_passages, passages, restore_splits
+from niles.tokens import count_tokens
 from niles.sources.web._chat import outline_preview
 from niles.sources.web._settings import outline_connection, outline_status
 from tests.evals.outline_cases import answer_status, matches_facts, meets_minimum
+from tests.evals.outline_citations import check_citations, parse_citations
+from tests.evals.outline_prompts import generation
+from tests.evals.outline_formats import classify, variant_request
+from tests.evals.outline_quality import quality_trials, review_case
 from tests.test_web import _auth_cookies, _csrf_headers, _make_request, _make_settings, _send, _stream
 
 KEY = "ol_api_" + "a" * 38
 ORIGIN = "https://wiki.example.invalid"
+
+
+def test_quality_probe_preserves_rankings_and_separates_retrieval_from_context():
+    ranking = [uuid4(), uuid4()]
+    short, natural = quality_trials([(6, "LAB0 service0", {0: "LAB0"}, ranking)])
+    assert short[2] == {0: "LAB0"} and natural[2] == {0: "8000"}
+    assert natural[3] == ranking and "8000" not in natural[1]
+    row = review_case(
+        *natural,
+        ["Projekt 0", "Projekt 1"],
+        [0, 1],
+        [{"source": 1, "title": "Projekt 0", "text": "LAB0"}, {"source": 2, "title": "Projekt 1", "text": "8000"}],
+        {"message": {"content": "Port 8000 [1] [3]"}, "eval_count": 9},
+        "Offen",
+        1.0,
+    )
+    assert row["recall"] == 1 and not row["context"]
+    assert row["valid"] == 1 and row["refs"] == 2
+
+
+def test_citations_bind_each_claim_to_the_sent_sources():
+    evidence = [
+        {"source": 1, "title": "Projekt / Betrieb", "text": "Frist 30 Tage"},
+        {"source": 2, "title": "Entwurf", "text": "Frist 90 Tage"},
+    ]
+    text = "- Beschluss: 30 Tage. [1]\n\n2. Entwurf: 90 Tage [2].\nAbweichung [1] [2]"
+    assert parse_citations(text, evidence) == [
+        ("Beschluss: 30 Tage.", {1}),
+        ("Entwurf: 90 Tage", {2}),
+        ("Abweichung", {1, 2}),
+    ]
+    assert check_citations(text, evidence, ["Betrieb", "Entwurf"], {0: "30", 1: "90"}, "Fristen?") == "Wert+Quelle"
+    assert parse_citations("NICHT_BELEGT", evidence) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "Ohne Quelle",
+        "Ohne Quelle. Mit Quelle [1]",
+        "Angabe [1] weiterer Text",
+        "Falsch [99]",
+        "Mischung [1] [0]",
+        "Kaputt [1][x]",
+        "NICHT_BELEGT aber doch [1]",
+        "https://example.invalid [1]",
+        '{"name":"search","arguments":{}} [1]',
+        "Frist 90 Tage [1]",
+        "Frist 30 Tage [2]",
+        "Frist 30.5 Tage [1]",
+    ],
+)
+def test_citations_reject_entire_answer_for_one_bad_claim(bad):
+    with pytest.raises(ValueError):
+        parse_citations(
+            "Erste Angabe [1]\n" + bad, [{"source": 1, "text": "30 Tage"}, {"source": 2, "text": "90 Tage"}]
+        )
+
+
+def test_citation_marker_alone_cannot_supply_a_value_or_correct_a_wrong_source():
+    evidence = [{"source": 1, "title": "A", "text": "Nord 1"}, {"source": 2, "title": "B", "text": "Süd"}]
+    for text, value in [("Nord [2]", "Nord"), ("Nord [1]", "1")]:
+        assert check_citations(text, evidence, ["A", "B"], {0: value}, "Ort?") == "Sollwert/Quelle offen"
+
+
+def test_scoped_lab_separates_path_without_changing_original_evidence():
+    from niles.actions.outline import Answer
+
+    data = [{"source": 1, "title": "Region 1 / Ost / Standort 2", "text": "Netz\nGateway2"}]
+    content = "Frage\nDaten:\n" + json.dumps(data) + "\nEnde"
+    payload = {
+        "messages": [{"role": "system", "content": "Original"}, {"role": "user", "content": content}],
+        "format": Answer.model_json_schema(),
+    }
+    scoped = variant_request(payload, "D", scoped=True)
+    assert json.loads(scoped["messages"][1]["content"].splitlines()[-2]) == [
+        {**data[0], "parents": "Region 1 / Ost", "title": "Standort 2"}
+    ]
+    assert variant_request(payload, "D")["messages"][1]["content"] == content
+
+
+def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
+    evidence = [
+        {"source": 1, "title": "Projekt 2", "parents": "Standort 3", "text": "Port 8002"},
+        {"source": 2, "title": "Projekt 4", "text": "Port 8004"},
+    ]
+    valid = "## Überblick\nProjekt 2 nutzt Port 8002 [1]."
+    assert parse_citations(valid, evidence, scoped=True) == [("Projekt 2 nutzt Port 8002", {1})]
+    with pytest.raises(ValueError):
+        parse_citations(valid, evidence)
+    for text in (
+        "Projekt 2 nutzt Port 2 [1]",
+        "Standort 3 [1]",
+        "Projekt 4 [1]",
+        "Projekt 2.5 [1]",
+        "Projekt 2 ist freigegeben:\nPort 8002 [1]",
+        "Antwort:",
+        "Projekt 2 [99]",
+    ):
+        with pytest.raises(ValueError):
+            parse_citations(text, evidence, scoped=True)
+
+
+def test_scoped_lab_does_not_infer_a_gateway_from_a_matching_project_number():
+    evidence = [
+        {"source": 1, "title": "Projekt 4", "text": "LAB4 nutzt Port 8004"},
+        {"source": 2, "title": "Standort 4", "text": "Zugang über Gateway4"},
+    ]
+    assert parse_citations("Projekt 4 nutzt LAB4 [1]. Standort 4 nutzt Gateway4 [2].", evidence, scoped=True)
+    with pytest.raises(ValueError, match="Kennung ohne Beleg"):
+        parse_citations("Gateway4 nutzt im Projekt 4 Port 8004 [1].", evidence, scoped=True)
+
+
+def test_format_probe_preserves_context_and_only_removes_decoder_constraint_for_e():
+    from niles.actions.outline import Answer
+
+    messages = [{"role": "system", "content": "Original"}, {"role": "user", "content": "Frage und Daten"}]
+    payload = {"messages": messages, "format": Answer.model_json_schema(), "options": {"num_ctx": 4096}}
+    free = variant_request(payload, "D")
+    assert free["messages"][1] == messages[1] and "format" not in free
+    assert variant_request(payload, "E") == {"messages": messages, "options": payload["options"]}
+    assert variant_request(payload, "A")["format"] and messages[0]["content"] == "Original"
+
+
+def test_format_probe_separates_echo_invalid_json_and_abstention():
+    def score(variant, text, facts):
+        return classify(variant, {"message": {"content": text}}, [], "LAB3 service3", facts)
+
+    assert score("D", "LAB3 service3 [1]", {13: "LAB3"}) == "Offen"
+    assert score("D", "Port 8003 [1]", {13: "LAB3"}) == "Wertsignal"
+    assert score("E", "Port 8003 [1]", {13: "LAB3"}) == "JSON/Schema"
+    assert score("D", "NICHT_BELEGT", {}) == "Enthaltung"
+    assert score("D", "NICHT_BELEGT und Port 8003", {}) == "Negativantwort"
+
+
+def test_prompt_diagnostic_distinguishes_invalid_output_from_voluntary_abstention():
+    evidence = [{"text": "Team Nord"}, {"text": "Team Ost"}]
+
+    def classify(claims):
+        return generation({"message": {"content": json.dumps({"claims": claims})}}, evidence)
+
+    assert classify([]) == "Enthaltung"
+    assert classify([{"source": 1}]) == "JSON/Schema"
+    claim = {"text": "Team Ost", "quote": "Team Ost", "source": 1}
+    assert classify([claim]) == "Zitat"
+    assert classify([{**claim, "source": 2}]) == "Claims"
+    assert classify([{**claim, "source": 3}]) == "Quellennummer"
 
 
 def test_fact_check_requires_the_value_on_the_correct_source_line():
@@ -176,13 +338,218 @@ async def test_two_topics_share_one_batch_and_keep_both_sources(joiner):
         "search_query: Alpha",
         "search_query: Beta",
     ]
-    assert found == docs[:3] and excerpts == [doc.text for doc in found]
+    assert found == docs[:3] and [r.matches for r in excerpts] == [doc.text for doc in found]
     assert all(call.args[:2] == (1, conn) for call in store.search.await_args_list)
 
     store.search.side_effect = [[a, Hit(b.document, b.revision, b.digest, 0.25)], [a], []]
     docs[0].revision += 1
     with pytest.raises(OutlineError, match="Keine aktuellen"):
         await action._retrieve(1, conn, question)
+
+
+def test_reading_preserves_split_order_and_merges_neighbor_windows():
+    chunks = passages("Test", "# A\nAlpha\n# B\nBravo\n# C\nCharlie\n# D\nDelta\n# E\nEcho\n# F\nFoxtrot")
+    _, b, _, d, _, _ = chunks
+    reading = _reading(chunks, [d, b + b"1", b + b"0"])
+    assert reading and reading.matches == "# B\nBravo\n\n# D\nDelta"
+    assert reading.window == "\n\n".join(list(chunks.values())[:5])
+    assert _reading(chunks, [d, b + b"2"]) is None
+
+
+def test_reading_reserves_late_hits_before_expanding_short_pages():
+    now = datetime.now(UTC)
+    texts = ["# A\nStart\n# B\nEnde", "Vorlauf\n" * 800 + "# C\nNachbar\n# D\nTreffer"]
+    docs = [
+        Document(
+            id=uuid4(),
+            title="Test",
+            text=text,
+            url="/doc/test",
+            revision=1,
+            publishedAt=now,
+            createdAt=now,
+            updatedAt=now,
+            archivedAt=None,
+            deletedAt=None,
+        )
+        for text in texts
+    ]
+    readings = []
+    for text in texts:
+        chunks = passages("Test", text)
+        reading = _reading(chunks, [next(reversed(chunks))])
+        assert reading
+        readings.append(reading)
+    assert _fit_readings(docs, readings, 200) == [texts[0], "# C\nNachbar\n\n# D\nTreffer"]
+    required = sum(count_tokens(r.matches) for r in readings)
+    assert _fit_readings(docs, readings, required) == [r.matches for r in readings]
+    with pytest.raises(OutlineError, match="Kontext zu klein"):
+        _fit_readings(docs, readings, required - 1)
+
+
+async def test_late_neighbor_is_citable_in_one_budgeted_request():
+    now = datetime.now(UTC)
+    text = 'Archiv: "alte Vorgabe" C:\\alt\\.\n' * 1000 + "# Alarm\nRufe die Leitstelle.\n# Kontakt\nDurchwahl 4817"
+    doc = Document(
+        id=uuid4(),
+        title="Alarmplan",
+        text=text,
+        url="/doc/alarm",
+        revision=1,
+        publishedAt=now,
+        createdAt=now,
+        updatedAt=now,
+        archivedAt=None,
+        deletedAt=None,
+    )
+    chunks = passages(doc.title, doc.text)
+    reading = _reading(chunks, [list(chunks)[-2]])
+    assert reading and "4817" not in reading.matches
+    model = AsyncMock()
+    model.post.return_value = httpx.Response(
+        200,
+        request=httpx.Request("POST", "http://localhost/api/chat"),
+        json={
+            "message": {"content": json.dumps({"claims": [{"text": "4817", "source": 1, "quote": "Durchwahl 4817"}]})}
+        },
+    )
+    action = Outline(AsyncMock(), AsyncMock(), model, _make_settings(llm_num_ctx=4096))
+    answer, used = await action._answer("Welche Durchwahl hat die Leitstelle?", [doc], [reading])
+    assert used == [0] and "4817 [1]" in answer
+    model.post.assert_awaited_once()
+    messages = model.post.await_args.kwargs["json"]["messages"]
+    assert "Leitstelle" in messages[1]["content"] and "Durchwahl 4817" in messages[1]["content"]
+    assert sum(count_tokens(m["content"]) for m in messages) + 850 <= 4096
+
+
+async def test_overview_fits_seven_long_pages_in_one_model_call():
+    now = datetime.now(UTC)
+    docs = [
+        Document(
+            id=uuid4(),
+            title=f"Projekt Orion - Planung und technische Dokumentation - Abschnitt {i}",
+            text=f"Marker{i} " + 'Ein "Zitat" mit Pfad C:\\Ordner\\Datei.\n' * 90,
+            url=f"/doc/test-{i}",
+            revision=1,
+            publishedAt=now,
+            createdAt=now,
+            updatedAt=now,
+            archivedAt=None,
+            deletedAt=None,
+        )
+        for i in range(7)
+    ]
+    model = AsyncMock()
+    model.post.return_value = httpx.Response(
+        200,
+        request=httpx.Request("POST", "http://localhost/api/chat"),
+        json={"message": {"content": json.dumps({"claims": [{"text": "Marker6", "source": 7, "quote": "Marker6"}]})}},
+    )
+    action = Outline(AsyncMock(), AsyncMock(), model, _make_settings(llm_num_ctx=4096))
+    text, used = await action._answer("Worum geht es in Projekt Orion?", docs, None)
+    assert used == [6] and "Marker6 [1]" in text and "gekürzten Auszügen" in text
+    model.post.assert_awaited_once()
+    payload = model.post.await_args.kwargs["json"]
+    assert sum(count_tokens(m["content"]) for m in payload["messages"]) + 850 <= payload["options"]["num_ctx"]
+    prompt = payload["messages"][1]["content"]
+    assert all(f"Marker{i}" in prompt for i in range(7))
+
+
+@pytest.mark.parametrize("mode", ["chapters", "overview", "empty", "revoked", "wrong_parent", "ambiguous", "short"])
+async def test_outline_overview_from_nested_hit(mode):
+    now = datetime.now(UTC)
+    store = AsyncMock()
+    store.origin = ORIGIN
+    store.get.return_value = Connection(uuid4(), uuid4(), KEY, uuid4(), now)
+
+    def page(title, text, parent=None):
+        return Document(
+            id=uuid4(),
+            title=title,
+            text=text,
+            url=f"/doc/{uuid4()}",
+            revision=1,
+            parentDocumentId=parent,
+            publishedAt=now,
+            createdAt=now,
+            updatedAt=now,
+            deletedAt=None,
+            archivedAt=None,
+        )
+
+    root = page("Projekt Orion", "")
+    if mode == "short":
+        root.title = "Projekt Orion - Planung & Betrieb"
+    network = page("Netzwerk", "Ein lokales Funknetz.", root.id)
+    energy = page("Energie", "Solarstrom für Sensoren.", root.id)
+    if mode == "overview":
+        energy.text = " test" * 5000 + " Solarstrom am Ende."
+    detail = page("Details", "Einzelmessung", network.id)
+    if mode == "short":
+        detail.title = root.title + " - Tools"
+    other = page(root.title, "Andere Seite")
+    pages = {str(p.id): p for p in (root, network, energy, detail, other)}
+    found = [detail, other] if mode == "ambiguous" else [detail]
+    store.search.return_value = [Hit(d.id, 1, next(iter(passages(d.title, d.text))), 0.7) for d in found]
+    generated = False
+
+    def wiki(request):
+        data = json.loads(request.content)
+        if request.url.path == "/api/documents.list":
+            assert data["parentDocumentId"] == str(root.id)
+            children = [network, detail if mode == "wrong_parent" else energy]
+            return httpx.Response(
+                200,
+                json={
+                    "data": [p.model_dump(mode="json") for p in children],
+                    "pagination": {"offset": 0, "total": 2, "nextPath": None},
+                },
+            )
+        if generated and mode == "revoked" and data["id"] == str(root.id):
+            return httpx.Response(403)
+        return httpx.Response(200, json={"data": {"document": pages[data["id"]].model_dump(mode="json")}})
+
+    def model(request):
+        nonlocal generated
+        if request.url.path == "/api/embed":
+            return httpx.Response(200, json={"embeddings": [[1.0] * 768]})
+        assert not generated
+        generated = True
+        prompt = json.loads(request.content)["messages"][1]["content"]
+        assert network.text in prompt and energy.text in prompt and detail.text not in prompt
+        claims = [] if mode == "empty" else [{"text": "Solarstrom", "quote": "Solarstrom", "source": 2}]
+        return httpx.Response(200, json={"message": {"content": json.dumps({"claims": claims})}})
+
+    question = (
+        "Projekt Orion - was sind die Haupt-Kapitel?" if mode == "chapters" else "Worum geht es in Projekt Orion?"
+    )
+    if mode == "overview":
+        question = 'Welche Inhalte habe ich über "Projekt Orion"?'
+        assert wants_outline(question)
+    if mode == "short":
+        question = "Worum geht es in Projekt Orion - Planung Kapitel?"
+    async with (
+        httpx.AsyncClient(base_url=ORIGIN, transport=httpx.MockTransport(wiki)) as client,
+        httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(model)) as ollama,
+    ):
+        action = Outline(store, client, ollama, _make_settings(llm_num_ctx=8192))
+        results = [r async for r in action.stream_outline(1, question)]
+    result = results[-1]
+    assert generated == (mode in {"overview", "empty", "revoked", "short"})
+    if mode in {"revoked", "wrong_parent", "ambiguous"}:
+        assert not result.hits and not result.sources and "Solarstrom" not in result.text
+    elif mode in {"overview", "short"}:
+        assert "Solarstrom [1]" in result.text and result.sources[0]["url"] == ORIGIN + energy.url
+        assert "gekürzten Auszügen" not in result.text
+    else:
+        assert "Netzwerk [2]" in result.text and "Energie [3]" in result.text and "Details" not in result.text
+        assert [s["url"] for s in result.sources] == [ORIGIN + p.url for p in (root, network, energy)]
+
+
+def test_only_personal_overviews_implicitly_select_outline():
+    assert wants_outline("What notes do I have on Orion?")
+    assert not wants_outline("Welche Notizen habe ich zu Orion in Notion?")
+    assert not wants_outline("Worum geht es in Orion?")
 
 
 async def test_private_stream_clears_hits_if_chat_access_changes():

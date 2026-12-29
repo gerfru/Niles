@@ -174,12 +174,17 @@ curl http://localhost:11434/v1/models
 The default values in `.env` work for most setups:
 
 ```bash
-# Adjust the host if necessary. Older model overrides are ignored with a warning.
+# Adjust the host if necessary. The dialogue model is fixed to qwen3:8b.
 #LLM_BASE_URL=http://host.docker.internal:11434/v1
-#LLM_MODEL=qwen3:8b
+LLM_NUM_CTX=8192
 ```
 
 `host.docker.internal` is Docker's internal address for the host system -- this is how Niles Core (in the container) reaches the Ollama server (on the host).
+
+The example sets 8,192 tokens for chat and Outline. Existing installations
+without `LLM_NUM_CTX` keep 4,096. Larger windows need more memory. Recreate
+`niles_core` with the intended image after changing `.env`; a restart alone
+does not apply environment changes. No Outline reindex is needed.
 
 ### Outline pilot
 
@@ -1254,7 +1259,8 @@ For the full stack, use the homelab-gateway wiring above.
 | `LLM_MODEL` | `qwen3:8b` | Required Ollama dialogue model |
 | `LLM_TEMPERATURE_TOOLS` | `0.35` | LLM temperature when tools are active |
 | `LLM_TEMPERATURE_CHAT` | `0.3` | LLM temperature for pure chat (no tools) |
-| `LLM_MAX_TOKENS` | `4096` | Max completion tokens per LLM call (up to 512 after web results) |
+| `LLM_MAX_TOKENS` | `4096` | Max completion tokens for normal chat (up to 512 after web results). Outline separately allows up to 768 output tokens. |
+| `LLM_TIMEOUT` | `120` | Timeout in seconds for local model requests |
 | `LLM_NUM_CTX` | `4096` | Input and output budget. Match the actual model window; check `ollama ps` because the OpenAI-compatible endpoint may ignore overrides. |
 | `LOG_LEVEL` | `INFO` | Log level (DEBUG, INFO, WARNING, ERROR) |
 
