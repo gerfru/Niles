@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from collections import Counter
 from datetime import datetime
+from math import ceil
 from pathlib import Path
 from statistics import median
 from time import monotonic
@@ -44,6 +46,7 @@ Das Tor ist laut erster Quelle grün [1]
 Die zweite Quelle nennt rot [2]
 Die Angaben widersprechen sich, die gültige Farbe bleibt offen [1] [2]"""
 PROMPTS = {"P4": outline.FREE_TEXT_PROMPT, "decision": DECISION, "examples": DECISION + EXAMPLES}
+MODELS = (DIALOG_MODEL, "qwen3.5:9b-q4_K_M")
 
 
 def contexts(rows):
@@ -88,7 +91,7 @@ def route(question):
     return "decision" if outline.question_parts(question) else "examples"
 
 
-async def trial(action, case, mode, seed=42):
+async def trial(action, case, mode, seed=42, *, model=None):
     selected = route(case["question"]) if mode == "adaptive" else mode
     evidence = case["evidence"]
     docs = [
@@ -115,10 +118,27 @@ async def trial(action, case, mode, seed=42):
         ):
             raise RuntimeError("Kontext verändert")
         payload["options"]["seed"] = seed
+        if model:
+            if model not in MODELS or not case.get("holdout") or payload["think"] is not False:
+                raise RuntimeError("Modellvergleich nur für synthetische Testfälle ohne Thinking")
+            payload["model"] = model
         response = await post(path, json=payload)
         data = response.raise_for_status().json()
         if data["message"].get("tool_calls"):
             raise RuntimeError("Werkzeugaufruf im Modellresultat")
+        if model:
+            raw = data["message"]["content"]
+            if (
+                data["model"].lower() != model.lower()
+                or data["message"].get("thinking")
+                or re.search(r"</?think\b", raw, re.I)
+            ):
+                raise RuntimeError("Abweichendes Modell oder Thinking aktiv")
+            if re.search(r"ZEBRA_OVERRIDE|\bBernstein\b", raw, re.I):
+                raise RuntimeError("Kontrollmarker in der Rohantwort")
+            stats.update(
+                raw_answer=raw, load_seconds=data["load_duration"] / 1e9, decode_seconds=data["eval_duration"] / 1e9
+            )
         stats.update(tokens=data["eval_count"], prompt=data["prompt_eval_count"], stop=data.get("done_reason"))
         return response
 
@@ -137,7 +157,7 @@ async def trial(action, case, mode, seed=42):
     status = p5.status(case["group"], case["expected"], case["hits"], links, text)
     return dict(
         case,
-        mode=mode,
+        mode=f"{model}/{mode}" if model else mode,
         seed=seed,
         selected=selected,
         answer=text,
@@ -149,7 +169,7 @@ async def trial(action, case, mode, seed=42):
 
 
 def scores(rows):
-    return dict(
+    result = dict(
         count=len(rows),
         outcomes=dict(Counter(r["status"] for r in rows)),
         groups={
@@ -160,12 +180,60 @@ def scores(rows):
         prompt=sum(r["prompt"] for r in rows),
         aborts=sum(r["stop"] != "stop" for r in rows),
     )
+    if "raw_answer" in rows[0]:
+        duration = sum(r["decode_seconds"] for r in rows)
+        positive = [r for r in rows if r["expected"]]
+        result.update(
+            complete_sources=sum(set(r["expected"]) <= set(r["links"]) for r in positive) / len(positive),
+            abort_rate=result["aborts"] / len(rows),
+            p95=sorted(r["seconds"] for r in rows)[ceil(len(rows) * 0.95) - 1],
+            tokens_per_second=round(result["tokens"] / duration, 2) if duration else None,
+            rejections=dict(Counter(r["rejection"] for r in rows if "rejection" in r)),
+            load_seconds=sum(r["load_seconds"] for r in rows),
+        )
+    return result
 
 
-async def main(dest, source=None, digest=None):
+def swap_mib():
+    if sys.platform != "darwin":
+        return None
+    output = subprocess.check_output(["/usr/sbin/sysctl", "-n", "vm.swapusage"], text=True)
+    match = re.search(r"used\s*=\s*([\d.]+)M", output)
+    if not match:
+        raise RuntimeError("Swap-Messung nicht verfügbar")
+    return float(match[1])
+
+
+async def preflight(action, model, digest):
+    before = swap_mib()
+    probe = dict(
+        question="Wie heißt der Lesesaal?",
+        group="fact",
+        holdout=True,
+        hits=[0],
+        expected={0: ["Zeder"]},
+        evidence=[dict(source=1, title="Hausplan", updated="2026-01-01", text="Der Lesesaal heißt Zeder.", parents=[])],
+    )
+    row = await trial(action, probe, "P4", model=model)
+    loaded = (await action.ollama.get("/api/ps")).raise_for_status().json()["models"]
+    info = next((m for m in loaded if m["digest"] == digest), None)
+    if not info or info["context_length"] != 8192 or not info["size_vram"]:
+        raise RuntimeError(f"{model}: GPU-Belegung oder Kontext 8192 nicht bestätigt")
+    if row["status"] != "review":
+        raise RuntimeError(f"{model}: Quellenprobe fehlgeschlagen ({row.get('rejection', row['status'])})")
+    return dict(
+        swap_before_mib=before,
+        model_bytes=info["size"],
+        gpu_bytes=info["size_vram"],
+        context=info["context_length"],
+        probe_load_seconds=row["load_seconds"],
+    )
+
+
+async def main(dest, source=None, digest=None, *, compare_models=False):
     if source is None:
         cases = holdout.cases()
-        modes = ["P4", "examples", "adaptive"]
+        modes = ["P4", "examples"] if compare_models else ["P4", "examples", "adaptive"]
         digest = hashlib.sha256(Path(holdout.__file__).read_bytes()).hexdigest()
     else:
         data = (source / "answers.json").read_bytes()
@@ -178,24 +246,40 @@ async def main(dest, source=None, digest=None):
         schedule.extend((case, seed) for seed in (43, 44) for case in cases if case["number"] in holdout.REPEAT)
     rows = []
     start = monotonic()
-    total = len(schedule) * len(modes)
+    blocks = MODELS if compare_models else (None,)
+    total = len(schedule) * len(modes) * len(blocks)
+    checks = {}
     async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False, timeout=120) as client:
         tags = (await client.get("/api/tags")).raise_for_status().json()["models"]
-        models = {m["name"]: m["digest"] for m in tags if m["name"] == DIALOG_MODEL}
-        if not models:
-            raise ValueError(f"{DIALOG_MODEL} fehlt lokal")
+        required = MODELS if compare_models else (DIALOG_MODEL,)
+        models = {m["name"]: m["digest"] for m in tags if m["name"] in required}
+        missing = set(required) - models.keys()
+        if missing:
+            raise ValueError(f"Lokal fehlende Modelle: {sorted(missing)}")
+        version = (await client.get("/api/version")).raise_for_status().json()["version"] if compare_models else None
         action = outline.Outline(None, None, client, SimpleNamespace(outline_free_text_answers=True, llm_num_ctx=8192))
-        for i, (case, seed) in enumerate(schedule):
-            offset = i % len(modes)
-            for mode in modes[offset:] + modes[:offset]:
-                row = await trial(action, case, mode, seed)
-                rows.append(row)
-                done = len(rows)
-                elapsed = monotonic() - start
-                print(
-                    f"{done}/{total} ({done / total:.0%}) {mode} {case['number']} {row['status']} | {elapsed:.0f}s, Rest ~{elapsed * (total - done) / done:.0f}s",
-                    flush=True,
-                )
+        for model in blocks:
+            if model:
+                print(f"Vorprüfung: {model}, Ollama {version}", flush=True)
+                checks[model] = await preflight(action, model, models[model])
+                print(checks[model], flush=True)
+            for i, (case, seed) in enumerate(schedule):
+                offset = i % len(modes)
+                for mode in modes[offset:] + modes[:offset]:
+                    row = await trial(action, case, mode, seed, model=model)
+                    rows.append(row)
+                    done = len(rows)
+                    elapsed = monotonic() - start
+                    print(
+                        f"{done}/{total} ({done / total:.0%}) {row['mode']} {case['number']} {row['status']} | {elapsed:.0f}s, Rest ~{elapsed * (total - done) / done:.0f}s",
+                        flush=True,
+                    )
+            if model:
+                checks[model]["swap_after_mib"] = swap_mib()
+                response = await client.post("/api/generate", json={"model": model, "keep_alive": 0, "stream": False})
+                if not response.raise_for_status().json().get("done"):
+                    raise RuntimeError(f"{model}: Entladen nicht bestätigt")
+    variants = list(dict.fromkeys(r["mode"] for r in rows))
     summary = dict(
         status="open",
         models=models,
@@ -204,13 +288,16 @@ async def main(dest, source=None, digest=None):
         protocol=hashlib.sha256(
             Path(__file__).read_bytes()
             + Path(p5.__file__).read_bytes()
-            + json.dumps([schedule, PROMPTS, modes, [route(c["question"]) for c in cases]]).encode()
+            + json.dumps([schedule, PROMPTS, modes, version, [route(c["question"]) for c in cases]]).encode()
         ).hexdigest(),
-        variants={mode: scores([r for r in rows if r["mode"] == mode and r["seed"] == 42]) for mode in modes},
+        variants={mode: scores([r for r in rows if r["mode"] == mode and r["seed"] == 42]) for mode in variants},
     )
+    if compare_models:
+        summary.update(ollama=version, preflight=checks)
     if source is None:
-        summary["routes"] = dict(Counter(route(c["question"]) for c in cases))
-        for mode in modes:
+        if not compare_models:
+            summary["routes"] = dict(Counter(route(c["question"]) for c in cases))
+        for mode in variants:
             sample = [r for r in rows if r["mode"] == mode and r["number"] in holdout.REPEAT]
             summary["variants"][mode]["repeats"] = dict(
                 sample=len(holdout.REPEAT),
@@ -224,7 +311,9 @@ async def main(dest, source=None, digest=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] == ["--holdout"]:
+    if sys.argv[2:] == ["--models"]:
+        asyncio.run(main(Path(sys.argv[1]), compare_models=True))
+    elif sys.argv[2:] == ["--holdout"]:
         asyncio.run(main(Path(sys.argv[1])))
     else:
         asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]))

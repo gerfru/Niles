@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
-OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout")
+OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models")
 HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
 make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
@@ -36,6 +36,7 @@ Einzelprüfung: make eval FIELD=memory
   Outline:     outline (JSON und P4, Docker und lokales Ollama, 243 Fälle)
                outline-prompts (P6: drei Prompts mit identischen lokalen P5-Auszügen)
                outline-holdout (P6.4: P4, Beispiele und adaptive Auswahl, 192 Aufrufe)
+               outline-models (P6.5: Qwen3 8B vs. Qwen3.5 9B, Vorprüfung + 256 Aufrufe)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -500,8 +501,9 @@ def main(mode, targets=()):
         dest = folder / "outline"
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
-        if mode == "outline-holdout":
-            command([*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), "--holdout"], check=True)
+        if mode in ("outline-holdout", "outline-models"):
+            flag = "--models" if mode == "outline-models" else "--holdout"
+            command([*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), flag], check=True)
         elif mode == "outline-prompts":
             source = next((r for r in history() if r["mode"] == "outline"), None)
             ensure(source, "Zuerst einen Einzellauf mit FIELD=outline abschließen")

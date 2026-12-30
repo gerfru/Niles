@@ -336,6 +336,65 @@ async def test_outline_holdout_schedule_and_blind_sources(tmp_path, monkeypatch)
             assert system == p6.PROMPTS[row["mode"]]
 
 
+async def test_outline_model_blocks_preserve_context_and_separate_rejected_raw_answers(tmp_path, monkeypatch):
+    from tests.evals import outline_prompts_p6 as p6
+
+    calls = []
+    unloaded = []
+
+    def respond(request):
+        path = request.url.path
+        if path == "/api/tags":
+            return httpx.Response(200, json={"models": [dict(name=m, digest=m) for m in p6.MODELS]})
+        if path == "/api/version":
+            return httpx.Response(200, json={"version": "test"})
+        if path == "/api/ps":
+            return httpx.Response(
+                200, json={"models": [dict(digest=calls[-1]["model"], size=10, size_vram=9, context_length=8192)]}
+            )
+        payload = json.loads(request.content)
+        if path == "/api/generate":
+            assert payload["keep_alive"] == 0
+            unloaded.append(payload["model"])
+            return httpx.Response(200, json={"done": True})
+        assert path == "/api/chat"
+        calls.append(payload)
+        content = "Zeder [1]" if "Lesesaal" in payload["messages"][1]["content"] else "Antwort ohne Quelle"
+        return httpx.Response(
+            200,
+            json=dict(
+                model=payload["model"],
+                message=dict(content=content),
+                eval_count=4,
+                prompt_eval_count=80,
+                eval_duration=200000000,
+                load_duration=1000000,
+                done_reason="stop",
+            ),
+        )
+
+    client = httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(p6.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(p6, "swap_mib", lambda: 123)
+    await p6.main(tmp_path, compare_models=True)
+    assert len(calls) == 258 and unloaded == list(p6.MODELS)
+    for a, b in zip(calls[:129], calls[129:], strict=True):
+        assert (a.pop("model"), b.pop("model")) == p6.MODELS
+        assert a == b and not a["think"] and "tools" not in a
+    rows = json.loads((tmp_path / "answers.json").read_text())
+    blind = {r["id"]: r for r in json.loads((tmp_path / "blind.json").read_text())}
+    assert len(blind) == 512 and len(rows) == 256
+    for r in rows:
+        assert blind[r["raw_review_id"]]["answer"] == "Antwort ohne Quelle"
+        assert "Keine geprüfte" in blind[r["review_id"]]["answer"]
+        assert r["status"] == "error" and r["rejection"]
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert len(summary["variants"]) == 4
+    for variant in summary["variants"].values():
+        assert variant["count"] == 40 and variant["tokens_per_second"] == 20
+        assert variant["complete_sources"] == 0
+
+
 def test_outline_p5_primary_metrics_and_blinding():
     from tests.evals.outline_p5 import BASE, metrics, review_sample
 

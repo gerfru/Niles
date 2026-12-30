@@ -71,15 +71,15 @@ def prompt_review(folder):
     labels = {"correct", "irrelevant", "unsupported", "conflict", "partial", "abstention", "error"}
     run.require(
         isinstance(reviews, dict)
-        and reviews.keys() <= {r["review_id"] for r in rows}
+        and reviews.keys() <= {r[key] for r in rows for key in ("review_id", "raw_review_id") if key in r}
         and all(isinstance(v, str) and v in labels for v in reviews.values())
     )
     result = {}
     for mode in sorted({r["mode"] for r in rows}):
         group = [r for r in rows if r["mode"] == mode]
 
-        def counts(items):
-            return Counter(reviews.get(r["review_id"], "open") for r in items)
+        def counts(items, key="review_id"):
+            return Counter(reviews.get(r[key], "open") for r in items)
 
         if not group[0].get("holdout"):
             result[mode] = dict(counts(group))
@@ -90,6 +90,25 @@ def prompt_review(folder):
             repeats=dict(counts(r for r in group if r["seed"] != 42)),
             accuracy=None if primary["open"] else primary["correct"] / primary.total(),
         )
+        if "raw_review_id" in group[0]:
+            main = [r for r in group if r["seed"] == 42]
+            raw = counts(main, "raw_review_id")
+            result[mode].update(
+                raw_primary=dict(raw),
+                raw_accuracy=None if raw["open"] else raw["correct"] / raw.total(),
+                raw_repeats=dict(counts((r for r in group if r["seed"] != 42), "raw_review_id")),
+                correct_raw_rejected=None
+                if raw["open"]
+                else sum("rejection" in r and reviews[r["raw_review_id"]] == "correct" for r in main),
+                incorrect_passed=None
+                if primary["open"]
+                else sum("rejection" not in r and reviews[r["review_id"]] != "correct" for r in main),
+            )
+            for key, subset in (
+                ("conflicts", [r for r in main if r["group"] == "conflict"]),
+                ("missing", [r for r in main if not r["expected"]]),
+            ):
+                result[mode][key] = dict(counts(subset))
     return result
 
 

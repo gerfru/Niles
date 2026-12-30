@@ -226,6 +226,29 @@ class Workflow(unittest.TestCase):
         path.write_text(json.dumps({"a": "correct", "b": "partial", "c": "correct"}))
         self.assertEqual(suite.prompt_review(self.base)["adaptive"]["accuracy"], 0.5)
 
+    def test_model_review_separates_parser_and_answer_failures(self):
+        local.save(
+            self.base / "answers.json",
+            [
+                dict(
+                    mode="A",
+                    holdout=True,
+                    review_id="a",
+                    raw_review_id="x",
+                    seed=42,
+                    group="fact",
+                    expected={"0": ["1"]},
+                    rejection="format",
+                ),
+                dict(mode="A", holdout=True, review_id="b", raw_review_id="y", seed=42, group="missing", expected={}),
+            ],
+        )
+        self.assertIsNone(suite.prompt_review(self.base)["A"]["raw_accuracy"])
+        local.save(self.base / "reviews.json", dict(a="error", x="correct", b="unsupported", y="unsupported"))
+        result = suite.prompt_review(self.base)["A"]
+        self.assertEqual((result["raw_accuracy"], result["accuracy"]), (0.5, 0))
+        self.assertEqual((result["correct_raw_rejected"], result["incorrect_passed"]), (1, 1))
+
     def test_invalid_extra_collection(self):
         self.assertEqual(suite.status({"lab": {"error": "ValueError"}}), 2)
         for node in ("a.py::test_s6_p01", "a.py::test_duplicate"):

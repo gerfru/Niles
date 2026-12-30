@@ -313,6 +313,16 @@ def review_sample(rows, *, all_cases=False):
                 group=row["group"],
             )
         )
+        if "raw_answer" in row:
+            row["raw_review_id"] = secrets.token_hex(8)
+            sample.append(
+                dict(
+                    sample[-1],
+                    id=row["raw_review_id"],
+                    answer=row["raw_answer"],
+                    sources=[pages[i] for i in row["hits"]],
+                )
+            )
     secrets.SystemRandom().shuffle(sample)
     return sample
 

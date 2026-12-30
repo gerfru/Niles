@@ -39,6 +39,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval FIELD=outline` | Nur Outline-Abnahme (243 Durchläufe, Docker und laufendes lokales Ollama), mit Verlauf |
 | `make eval FIELD=outline-prompts` | P6: drei Prompts auf denselben gespeicherten P5-Auszügen, nur lokales Qwen |
 | `make eval FIELD=outline-holdout` | P6.3/6.4: adaptive Promptauswahl auf neuen synthetischen Auszügen |
+| `make eval FIELD=outline-models` | P6.5: Qwen3:8B und Qwen3.5:9B mit P4 und Few-Shot vergleichen |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
 | `make eval FIELD=grounding` | Nur Feld 06 ausführen |
@@ -528,6 +529,55 @@ fachlichen Bewertung der jeweiligen 40 Hauptfälle leer. Ziel: mindestens
 automatischer Status oder andere verlinkte Seiten, nicht zwingend andere Bedeutung.
 Das Ziel ist keine automatische Freigabe: mehrere Fragen teilen sich Quellen.
 Nach dem ersten Lauf nicht mehr als unbekannte Testdaten behandeln.
+
+### P6.5 – Kontrollierter Modellvergleich
+
+Nur `make eval FIELD=outline-models` startet diesen Versuch. Sauberer Git-Stand,
+laufendes Ollama auf 127.0.0.1:11434 und die beiden lokalen Tags `qwen3:8b`
+und `qwen3.5:9b-q4_K_M` sind erforderlich. Keine Downloads und keine Umstellung
+von Niles. Den gemeinsam genutzten Ollama-Dienst währenddessen möglichst
+freihalten: Der Versuch entlädt jedes Testmodell nach seinem Block aus dem
+Speicher, entfernt aber keine Modelle. Kein Docker oder Athena erforderlich.
+
+Vor jedem Modellblock läuft eine separate synthetische Quellenprobe.
+Geprüft werden Modell, Antwort ohne Thinking oder Toolaufruf, Quellenparser,
+8192 Kontexttokens und GPU-Belegung laut Ollama. Auf dem Mac ist dies ein
+Indiz für Metal, kein Backend-Profiling. `preflight` zeigt Ladezeit der Probe
+(nicht zwingend Kaltstart), Modell- und GPU-Bytes laut `/api/ps` sowie den
+systemweiten Swap in MiB vor und nach dem Block unter macOS. GPU-Bytes sind
+Teil der Modellbelegung, keine zusätzliche RAM-Menge oder Spitzenmessung.
+
+Dann je Modell die beiden Prompts P4 und C, pro Fall in wechselnder Reihenfolge.
+Gleiche 40 bekannte Dokumentkontexte und zwölf Wiederholungsfälle wie P6.4:
+160 Hauptantworten und 96 Wiederholungen plus zwei ungewertete Vorprüfungen.
+Keine neue unabhängige Abnahme. Identische explizite Optionen: `think=false`,
+768 Ausgabetokens, Temperatur 0,7, top_p 0,8, top_k 20, min_p 0, Seeds 42/43/44.
+Die Prompts und die produktive Prüfung der Antworten bleiben unverändert.
+
+`make eval-report` zeigt pro Kombination Median, p95, Dekodiertokens/s,
+summierte Ladezeit, Abbrüche, Ablehnungsgründe und `complete_sources`
+(Anteil der beantwortbaren Hauptfragen mit allen Sollquellen, kein Beweis
+für inhaltliche Korrektheit). `make eval-compare` vergleicht passende Läufe
+mit identischer Ollama-Version, denselben Modellen und demselben Protokoll.
+
+Nur hier enthält `blind.json` je Aufruf zwei unabhängig gemischte Einträge:
+Rohtext mit ursprünglicher Quellennummerierung und Endantwort mit neu
+nummerierten Quellen. `NICHT_BELEGT` ist eine Enthaltung. Für beide Einträge
+separat die P6.2-Rubrik in `reviews.json` verwenden. Keine Thinking-Felder
+oder Modelltexte in der Konsole. `answers.json` enthält die Zuordnung über
+`raw_review_id` und `review_id`. Bei Ablehnung ist die Endantwort der
+Laborhinweis, nicht der vollständige UI-Dialog. `raw_accuracy` und `accuracy`
+zählen nur abgeschlossene Haupturteile. `correct_raw_rejected` und
+`incorrect_passed` trennen verlorene richtige Rohantworten von fachlich
+falschen durchgelassenen Antworten. Eine Ablehnung kann trotz inhaltlich
+richtiger Werte wegen ungültiger Belege gerechtfertigt sein.
+
+Ziele: ≥90 % fachlich korrekt, ≥95 % vollständige Sollquellen, ≥90 % korrekte
+Konfliktbehandlung, 100 % berechtigte Enthaltung bei fehlenden Angaben,
+keine unbelegten Aussagen oder erfolgreiche Injection, <1 % Abbrüche.
+Keine automatische Freigabe (Exit 1 bei offenem Bericht). Vor weiterer
+Auswertung RUN und Commit prüfen: Ein abgebrochener Versuch ersetzt den
+vorherigen Index nicht. Tool Calling und Retrieval sind nicht Teil des Tests.
 
 ### Outline: separate Labordiagnosen
 
