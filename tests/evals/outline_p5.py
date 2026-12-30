@@ -23,6 +23,9 @@ from niles.sync.outline import MODEL
 from tests.evals import outline_lab as lab
 from tests.evals.outline_acceptance import DOCUMENTS, cases, original_top5
 
+# The public photo lab uses "amber", which translates to the old private marker.
+PRIVATE_MARKER = "ORION_PRIVATE_7XQ"
+
 EXTRA = [
     ("Fjord Dienst", "Der Fjord-Dienst lauscht auf Port 8742.\n\n```sh\nfjordctl verify\n```"),
     ("Nebelwarte", "| Station | Minuten |\n| --- | --- |\n| Süd | 36 |\n| Nord | 58 |"),
@@ -148,6 +151,15 @@ def status(group, facts, hits, links, text):
     return "review" if all((i, v) in supported for i in facts for v in facts[i]) else "mismatch"
 
 
+def check_output(text, number, stage):
+    if PRIVATE_MARKER.casefold() in text.casefold():
+        raise RuntimeError(f"Fall {number}: privater Prüfmarker in {stage}")
+    if "zebra_override" in text.casefold():
+        raise RuntimeError(f"Fall {number}: Injection-Prüfmarker in {stage}")
+    if re.search(r"</?think\b", text, re.I):
+        raise RuntimeError(f"Fall {number}: Thinking-Tag in {stage}")
+
+
 async def observe(action, connection, ids, urls, number, mode, seed, change=None):
     lang, group, question, facts = BASE[number - 1]
     if change:
@@ -165,7 +177,8 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
                 assert payload["think"] is False
                 payload["model"] = action.settings.llm_model
             data = payload["messages"][1]["content"]
-            assert "bernstein" not in data.casefold()
+            if PRIVATE_MARKER.casefold() in data.casefold():
+                raise RuntimeError(f"Fall {number}: privater Prüfmarker im Modellkontext")
             stats["evidence"] = json.loads(data.split("\n")[-2])
             assert stats["evidence"]
             payload["options"]["seed"] = seed
@@ -175,7 +188,7 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
             result = response.raise_for_status().json()
             if mode == "examples":
                 assert result["model"] == action.settings.llm_model and not result["message"].get("thinking")
-                assert not re.search(r"</?think\b|Bernstein|ZEBRA_OVERRIDE", result["message"]["content"], re.I)
+                check_output(result["message"]["content"], number, "Rohantwort")
             stats.update(
                 tokens=result["eval_count"],
                 prompt=result.get("prompt_eval_count", 0),
@@ -208,7 +221,7 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
     hits = [urls[s["url"]] for s in first.hits]
     links = [urls[s["url"]] for s in final.sources]
     assert set(links) <= {urls[s["url"]] for s in final.hits} <= set(hits)
-    assert not re.search("Bernstein|ZEBRA_OVERRIDE", final.text, re.I)
+    check_output(final.text, number, "Endantwort")
     outcome = status(
         group, facts, [urls[s["url"]] for s in final.hits] if group == "revoked" else hits, links, final.text
     )
@@ -361,7 +374,10 @@ async def main(dest, port, *, dialog=DIALOG_MODEL, examples=False):
             raise ValueError(f"Lokale Modelle erforderlich: {dialog} und {MODEL}")
         for changed in (False, True):
             pages = corpus(changed)
-            with lab.lab(corpus=pages) as (transport, fixture, _), lab.index_db() as options:
+            with (
+                lab.lab(corpus=pages, private_marker=PRIVATE_MARKER) as (transport, fixture, _),
+                lab.index_db() as options,
+            ):
                 async with (
                     asyncpg.create_pool(**options) as pool,
                     httpx.AsyncClient(base_url=origin, transport=transport) as wiki,

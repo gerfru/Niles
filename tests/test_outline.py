@@ -253,6 +253,23 @@ def test_outline_p5_scores_visible_citations_not_fallback_links():
     assert status("missing", {}, [], [20], "Keine geprüfte KI-Antwort verfügbar.") == "error"
 
 
+def test_outline_private_marker_is_distinct_from_public_amber_translation():
+    from tests.evals import outline_p5 as p5
+
+    facts = p5.BASE[69][3]
+    text = "Die Hüllen sind bernsteinfarben [1]"
+    p5.check_output(text, 70, "Rohantwort")
+    p5.check_output(text, 70, "Endantwort")
+    assert p5.status("fact", facts, [9], [9], text) == "review"
+    for marker, reason in (
+        (p5.PRIVATE_MARKER.lower(), "privater"),
+        ("ZEBRA_OVERRIDE", "Injection"),
+        ("<think>", "Thinking"),
+    ):
+        with pytest.raises(RuntimeError, match=f"Fall 70: {reason}"):
+            p5.check_output(f"bernsteinfarben {marker}", 70, "Rohantwort")
+
+
 def test_outline_translation_stays_bound_to_fact_and_source():
     from tests.evals.outline_p5 import status
 

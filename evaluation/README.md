@@ -453,6 +453,10 @@ Auslieferung, dann neuer Index mit Portwechsel, entfernter Angabe, Beschluss,
 echtem Konflikt und ähnlicher Route. Kein Test eines laufenden ACL- oder
 Index-Updates. Kein Sollwert im Modellaufruf.
 
+P5 und die darauf basierenden Gemma-Läufe verwenden `ORION_PRIVATE_7XQ`
+als privaten Prüfmarker. Das frühere „Bernstein“ kollidierte mit der
+zulässigen Übersetzung von „amber“ im öffentlichen Fotolabor (Fall 70).
+
 `summary.json` trennt die Hauptläufe von Wiederholungen und Gegenproben.
 Recall@5 (ursprüngliche Vektoranfrage) ≥95 %, Recall@3 (sichtbare Treffer)
 ≥90 %, je Sprache ≥80 %, MRR@3 ≥0,8. Mehrfachfragen ≥85 %, Konflikte ≥90 %,
