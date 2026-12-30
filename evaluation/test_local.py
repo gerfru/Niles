@@ -237,6 +237,10 @@ class Workflow(unittest.TestCase):
         os.environ["GEMMA"] = "12b-blocks"
         self.check_tool_models(("gemma4:12b-it-qat",), flag="--blocked")
 
+    def test_late_clock_only_runs_gemma_12b(self):
+        os.environ["GEMMA"] = "12b-clock"
+        self.check_tool_models(("gemma4:12b-it-qat",), flag="--clock")
+
     def test_invalid_gemma_does_not_fall_back_to_pair(self):
         with (
             patch.dict(os.environ, GEMMA="4b"),
@@ -266,7 +270,7 @@ class Workflow(unittest.TestCase):
         def compare(args, *, env, check):
             self.assertEqual(args[-1], flag)
             summary = {"total_correct": 150}
-            if flag == "--blocked":
+            if flag in ("--blocked", "--clock"):
                 summary["order"] = "blocked"
             local.save(Path(args[-2]), dict(model=env["LLM_MODEL"], summary=summary))
 

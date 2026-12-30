@@ -8,10 +8,12 @@ import statistics
 import sys
 import time
 from collections.abc import AsyncIterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from jsonschema import Draft202012Validator
 
@@ -232,13 +234,28 @@ def schedule(blocked: bool):
     return trials
 
 
-async def run(path: Path, *, compare=False, blocked=False) -> None:
+async def clock_probes(agent, schemas):
+    case = {"id": "clock", "input": "Wie spät ist es jetzt? Antworte nur mit HH:MM.", "on": None}
+    probes = []
+    for minute in (34, 35):
+        now = datetime(2026, 12, 30, 12, minute, tzinfo=ZoneInfo(agent._ctx.config.timezone))
+        with patch("niles.agent.context.local_now", return_value=now):
+            row = await measure(agent, case, "on", len(probes) + 1, schemas, timed=True)
+        row["expected_time"] = now.strftime("%H:%M")
+        row["correct"] = row["correct"] and row["answer"].strip() == row["expected_time"]
+        probes.append(row)
+    return probes
+
+
+async def run(path: Path, *, compare=False, blocked=False, late_clock=False) -> None:
+    blocked = blocked or late_clock
     compare = compare or blocked
     if compare:
         from .outline_prompts_p6 import swap_mib
 
         before = swap_mib()
     agent = await make_agent(compare=compare)
+    agent._ctx.late_clock = late_clock
     rows: list[dict] = []
     report = {
         "model": agent.model,
@@ -280,13 +297,25 @@ async def run(path: Path, *, compare=False, blocked=False) -> None:
                     "Please introduce yourself in one short sentence.",
                 )
             ]
+        if late_clock:
+            report["clock_probes"] = await clock_probes(agent, schemas["on"])
     finally:
         await agent.llm.close()
     report["summary"] = summarize(rows)
     if blocked:
+        cached = [r["cached_tokens"] for r in rows]
         report["summary"].update(
             order="blocked",
+            late_clock=late_clock,
+            cache_misses=cached.count(0) if None not in cached else None,
             tool_median_seconds=statistics.median(r["seconds"] for r in rows if r["expected"]),
+        )
+    if late_clock:
+        probes = report["clock_probes"]
+        report["summary"].update(
+            clock_correct=sum(p["correct"] for p in probes),
+            clock_change_cached_tokens=probes[1]["cached_tokens"],
+            clock_change_prompt_ms=probes[1]["prompt_ms"],
         )
     if compare:
         report["summary"].update(
@@ -322,4 +351,12 @@ async def run(path: Path, *, compare=False, blocked=False) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(run(Path(sys.argv[1]), compare=sys.argv[2:] == ["--compare"], blocked=sys.argv[2:] == ["--blocked"]))
+    flags = sys.argv[2:]
+    asyncio.run(
+        run(
+            Path(sys.argv[1]),
+            compare=flags == ["--compare"],
+            blocked=flags == ["--blocked"],
+            late_clock=flags == ["--clock"],
+        )
+    )

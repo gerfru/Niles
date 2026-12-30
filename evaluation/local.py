@@ -44,6 +44,7 @@ Einzelprüfung: make eval FIELD=memory
   Werkzeuge:   tool-models (P6.7: Qwen3 vs. Gemma, isoliertes Ollama, simulierte Dienste)
   P6.8:        GEMMA=e4b bei outline-gemma oder tool-models für Gemma E4B allein
   P6.9:        FIELD=tool-models GEMMA=12b-blocks (Web an, dann aus, mit Ollama-Zeiten)
+  P6.10:       FIELD=tool-models GEMMA=12b-clock (Uhrzeit nach den Werkzeugen)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -517,8 +518,8 @@ def main(mode, targets=()):
     if gemma is not None:
         ensure(
             (mode in ("outline-gemma", "tool-models") and gemma == "e4b")
-            or (mode == "tool-models" and gemma == "12b-blocks"),
-            "GEMMA=e4b für outline-gemma oder tool-models; GEMMA=12b-blocks nur für tool-models",
+            or (mode == "tool-models" and gemma in ("12b-blocks", "12b-clock")),
+            "GEMMA=e4b für outline-gemma oder tool-models; 12b-blocks und 12b-clock nur für tool-models",
         )
     pin = git("rev-parse", "HEAD")
     ensure(not git("status", "--porcelain", "--untracked-files=all"), "Git-Arbeitsverzeichnis nicht sauber")
@@ -541,8 +542,8 @@ def main(mode, targets=()):
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
         summary = {}
-        models = {None: TOOL_MODELS, "e4b": (E4B,), "12b-blocks": (GEMMA_12B,)}[gemma]
-        flag = "--blocked" if gemma == "12b-blocks" else "--compare"
+        models = TOOL_MODELS if gemma is None else (E4B if gemma == "e4b" else GEMMA_12B,)
+        flag = {"12b-blocks": "--blocked", "12b-clock": "--clock"}.get(gemma, "--compare")
         for name in models:
             block = dest / name.split(":")[0]
             block.mkdir(mode=0o700)

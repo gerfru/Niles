@@ -72,9 +72,12 @@ def build_system_prompt(
     memories: list[MemoryEntry],
     timezone: str = "Europe/Vienna",
     calendar_sources: list[str] | None = None,
+    *,
+    now: datetime | None = None,
+    include_time: bool = True,
 ) -> str:
-    """Build full system prompt with current datetime and memory context."""
-    now = local_now(timezone)
+    """Build the system prompt with local date, optional clock and memory."""
+    now = now or local_now(timezone)
     timezone = str(now.tzinfo)
     weekdays_de = [
         "Montag",
@@ -87,7 +90,8 @@ def build_system_prompt(
     ]
     weekday = weekdays_de[now.weekday()]
 
-    time_section = f"\nHeute ist {weekday} {now:%d.%m.%Y %H:%M} ({timezone})."
+    clock = f" {now:%H:%M}" if include_time else ""
+    time_section = f"\nHeute ist {weekday} {now:%d.%m.%Y}{clock} ({timezone})."
 
     # Add upcoming 7 days so the LLM doesn't have to calculate weekday→date
     upcoming_lines = []

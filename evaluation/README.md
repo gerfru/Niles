@@ -665,6 +665,24 @@ Ziel: insgesamt höchstens 4 s Median und mindestens 171/180 korrekt.
 Argumente, Datenschutz und Dialoge weiterhin separat prüfen. Die Reihenfolge
 allein beweist keinen Cache-Effekt; Systemlast und Antwortlänge mitprüfen.
 
+### P6.10 – Uhrzeit nach den Werkzeugen
+
+`make eval FIELD=tool-models GEMMA=12b-clock` wiederholt P6.9 mit gleichem
+Modell und gleicher Reihenfolge. Nur in diesem Lauf steht die Uhrzeit als
+eigene Systemnachricht nach dem Verlauf direkt vor der unveränderten Frage.
+Datum, Zeitzone und kommende Tage bleiben im ersten Systemprompt.
+
+`make eval-report` mit P6.9 vergleichen: 176/180 korrekt, Median 3,73 s,
+p95 mit/ohne Web 20,88/18,15 s, 24 Anfragen ohne Cache-Treffer.
+Ziel: mindestens 171/180, Median höchstens 4 s, weniger `cache_misses`
+und niedrigeres p95. Der Webwechsel kann weiterhin den Cache leeren.
+Zwei separate Zeitfragen nach den Dialogen simulieren 12:34 und 12:35.
+`clock_correct` muss 2 sein; bei der zweiten Frage hohe
+`clock_change_cached_tokens` und kurze `clock_change_prompt_ms` prüfen.
+Fehlende Cache-Daten (`null`) sind kein Erfolgsnachweis. Die Zeitfragen
+zählen nicht zu den 180 Fällen. Kalenderargumente und Dialoge wie bei
+P6.7 fachlich prüfen. Keine automatische Freigabe (Exit 1 erwartet).
+
 ### Outline: separate Labordiagnosen
 
 Die folgenden Forschungsversuche laufen weder bei `make eval` noch bei
