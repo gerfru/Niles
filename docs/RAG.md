@@ -363,7 +363,10 @@ quotes or semantic correctness. It removes echoed question lines matching
 the request or its parts, normalizes standalone abstentions, and replaces
 leading labels like `Source 2 states` with unnumbered wording only when
 the sole citation agrees. Derived numbers still need explicit evidence.
-Invalid output is withheld in full; after
+For a multipart question, a standalone `NICHT_BELEGT` line alongside
+verified claims produces a labelled partial answer. Only cited pages are
+numbered. An uncited introduction or any invalid claim still rejects the
+whole answer. After
 revalidation the reader gets the document links instead of a retry.
 
 Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or

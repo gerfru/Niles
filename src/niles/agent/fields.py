@@ -4,7 +4,7 @@
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import datetime
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -22,6 +22,7 @@ _SUBJECT = re.compile(r"(?:den|die|das|the)\s+([\w-]+)\b", re.I)
 _SOURCE = re.compile(r"^\s+(?:der Quelle|of the source)\b", re.I)
 _LOOKUP = re.compile(r"^(?:bitte |please )?(?:suche|durchsuche|search|look up)\b", re.I)
 _PASSAGE = re.compile(r"[^;\n.!?]+(?:[.](?=\w)[^;\n.!?]+)*")
+_TIME_FIELD = re.compile(r"\s*(?:[\w -]+:\s*)?[\w-]+(?:(?: [\w-]+)?\s*[:=]\s*|\s+)((?:[01]\d|2[0-3]):[0-5]\d)\s*")
 _ROW = TypeAdapter(dict[str, str | None])
 
 
@@ -114,26 +115,29 @@ class DelimitedRequest:
         key = re.escape(name)
         matches = set(re.findall(rf"(?i:\b{key}\b)\s*[:=]\s*([\w:/-]+(?: [\w:/-]+)*)(?=[.,;\n]|$)", evidence))
         matches.update(re.findall(rf"(?i:\b{key}\b)\s+([\w:-]+)(?=[.,;\n]|$)", evidence))
-        if matches:
-            return matches.pop() if len(matches) == 1 else None
         kind = name.casefold()
+        if matches:
+            value = next(iter(matches)) if len(matches) == 1 else None
+        if kind in {"iso-datum", "iso-date"}:
+            if not value or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?", value):
+                return None
+            try:
+                parsed = datetime.fromisoformat(value).date()
+            except ValueError:
+                return None
+            dates = set(re.findall(r"\b(?:\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2})(?=\b|T\d{2}:)", evidence))
+            if dates and dates <= {parsed.isoformat(), parsed.strftime("%d.%m.%Y")}:
+                return parsed.isoformat()
+            return None
+        if matches:
+            return value
         if kind.endswith("zahl") and len(kind) > 4:
             unit = re.escape(kind[:-4])
             amounts = set(re.findall(rf"(?<![\w.,+-])(-?\d+(?:[.,]\d+)?)\s+{unit}\b", evidence, re.I))
             return amounts.pop() if len(amounts) == 1 else None
         if not value or not re.fullmatch(r"[\w:/-]+(?: [\w:/-]+)*", value):
             return None
-        if kind in {"iso-datum", "iso-date"}:
-            try:
-                parsed = date.fromisoformat(value)
-            except ValueError:
-                return None
-            if value != parsed.isoformat():
-                return None
-            dates = set(re.findall(r"\b(?:\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2})\b", evidence))
-            if dates and dates <= {value, parsed.strftime("%d.%m.%Y")}:
-                return value
-        elif kind.endswith(("zeit", "time")):
+        if kind.endswith(("zeit", "time")):
             times = set(re.findall(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b", evidence))
             if times == {value}:
                 return value
@@ -150,6 +154,7 @@ class FieldRequest:
     from_memory: bool = False
     lookup: bool = False
     memory: list[str] = field(default_factory=list)
+    inline_time: str = ""
 
     @classmethod
     def parse(cls, question: str) -> "FieldRequest | None":
@@ -157,6 +162,10 @@ class FieldRequest:
         if not request:
             return None
         text = request[1]
+        if request.start() == 0 and re.search(r"\bHH:MM\b", text, re.I) and not re.search(r"[|;]", text):
+            record = question.strip()[request.end() :].lstrip(".!? \n")
+            if record:
+                return cls(text, inline_time=record)
         label = _NAMED.search(text) or _FIELD.search(text) or _LITERAL.search(text)
         if not label:
             label = _SUBJECT.match(text)
@@ -213,6 +222,12 @@ class FieldRequest:
         return direct, prose
 
     def answer(self, messages: list[dict], candidate: str) -> str:
+        if self.inline_time:
+            # A time in free prose (including an instruction) is not a record field.
+            times = {m[1] for part in _PASSAGE.findall(self.inline_time) if (m := _TIME_FIELD.fullmatch(part))}
+            if len(times) > 1:
+                return "Welcher Wert ist gemeint?"
+            return candidate.strip() if candidate.strip() in times else "Kein eindeutiger Beleg gefunden."
         current = max(i for i, msg in enumerate(messages) if msg["role"] == "user")
         question = messages[current]["content"]
         texts = self.memory.copy() if self.from_memory else [question]

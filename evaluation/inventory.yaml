@@ -498,7 +498,7 @@ tests/test_context_budget.py:
     test_notion_answer_repeats_only_current_question_without_offering_tools: [190, [205, 206, 207, 208, 209, 210, 212], "P26.C01 FEHLER.C01 ?INDEX.C03"]
     test_late_clock_keeps_prefix_stable_and_question_intact: [216, [235, 236, 237, 238, 239], "routing"]
 tests/test_core.py:
-  sha256: b70950139ef940a7fe5851abc863cdc165806f3bec8a2ca480e477d9c914cc32
+  sha256: 1a3715c669936173a5df1c41ed2ce0395483d61cd912d02414d0e398abad7aa1
   tests:
     TestFindEventGuard.test_calendar_filter_dropped_when_query_empty: [831, [840, 847], "?P01.C02"]
     TestFindEventGuard.test_calendar_filter_preserved_when_query_present: [849, [857, 864], "?P01.C02"]

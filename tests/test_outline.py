@@ -814,7 +814,21 @@ async def test_late_neighbor_is_citable_in_one_budgeted_request():
     assert sum(count_tokens(m["content"]) for m in messages) + 850 <= 4096
 
 
-@pytest.mark.parametrize("reply", ["valid", "invalid", "empty", "length", "tool", "missing_stop"])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "valid",
+        "invalid",
+        "empty",
+        "length",
+        "tool",
+        "missing_stop",
+        "partial_first",
+        "partial_last",
+        "partial_invalid",
+        "intro",
+    ],
+)
 async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
     now = datetime.now(UTC)
     store, model = AsyncMock(), AsyncMock()
@@ -844,21 +858,32 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
         message["content"] += "\nFalsche Angabe 9999 [3]"
     if reply == "empty":
         message["content"] = "NICHT_BELEGT"
+    if reply.startswith("partial"):
+        line = "Port 9999 [2]" if reply == "partial_invalid" else "Port 8004 [2]"
+        message["content"] = f"NICHT_BELEGT\n{line}" if reply == "partial_first" else f"{line}\nNICHT_BELEGT"
+    if reply == "intro":
+        message["content"] = "Das steht fest.\n" + message["content"]
     if reply == "tool":
         message["tool_calls"] = [{"function": {"name": "search"}}]
     result = {"message": message, "done_reason": "length" if reply == "length" else "stop"}
     if reply == "missing_stop":
         del result["done_reason"]
+    count = 3 if reply.startswith("partial") else 1
     model.post.side_effect = [
         httpx.Response(
-            200, request=httpx.Request("POST", "http://localhost/api/embed"), json={"embeddings": [[1] * 768]}
+            200, request=httpx.Request("POST", "http://localhost/api/embed"), json={"embeddings": [[1] * 768] * count}
         ),
         httpx.Response(200, request=httpx.Request("POST", "http://localhost/api/chat"), json=result),
     ]
     action = Outline(store, AsyncMock(), model, _make_settings())
     by_id = {d.id: d for d in docs}
     action._with_path = AsyncMock(side_effect=lambda key, uid: by_id[uid])
-    _, final = [r async for r in action.stream_outline(1, "Welcher Port für Gateway4 in Ost?")]
+    question = (
+        "Welcher Port für Gateway4 in Ost und welche Sicherung?"
+        if reply.startswith("partial")
+        else "Welcher Port für Gateway4 in Ost?"
+    )
+    _, final = [r async for r in action.stream_outline(1, question)]
     text, sources = final.text, final.sources
     assert len(final.hits) == 3
     assert action._with_path.await_count == 6 and store.get.await_count >= 2
@@ -873,6 +898,9 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
     if reply == "valid":
         assert text == "Port 8004 [1]\nGateway4 am Port 8004 [2] [1]"
         assert [s["url"] for s in sources] == [ORIGIN + docs[i].url for i in (2, 1)]
+    elif reply in ("partial_first", "partial_last"):
+        assert "Teilantwort" in text and "Port 8004 [1]" in text and "NICHT_BELEGT" not in text
+        assert [s["url"] for s in sources] == [ORIGIN + docs[2].url]
     else:
         assert "8004" not in text and "9999" not in text and not sources
         assert ("nicht belegt" in text) == (reply == "empty")

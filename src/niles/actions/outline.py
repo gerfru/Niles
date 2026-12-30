@@ -39,7 +39,7 @@ Bei Teilbelegen beantworte nur die belegten Teile. Kombiniere ergänzende Angabe
 Trenne Rollen und Entwurf von Beschluss. Nur ausdrücklich belegte Ablösung entscheidet, nicht das Änderungsdatum.
 Bei unvereinbaren Angaben zum selben Sachverhalt nenne beide mit Quellen und sage ausdrücklich,
 dass sie sich widersprechen und die Gültigkeit offen ist. Wähle nicht selbst.
-Gib nur die Antwort aus, eine Aussage pro Zeile mit ihren Quellen am Ende, z. B. [1] oder [1] [2]."""
+Keine Einleitung. Jede Aussage steht in einer eigenen Zeile mit ihren Quellen am Ende, z. B. [1] oder [1] [2]."""
 FREE_TEXT_PROMPT = (
     DECISION
     + """
@@ -670,10 +670,17 @@ class Outline:
         message = result["message"]
         if message.get("tool_calls"):
             raise OutlineError("Werkzeugaufruf in der Antwort blockiert.")
+        partial = False
         if free:
             raw = message["content"]
             if not isinstance(raw, str) or result.get("done_reason") != "stop":
                 raise OutlineError("Keine vollständige Outline-Antwort verfügbar.")
+            if not overview and "NICHT_BELEGT" in raw and question_parts(question):
+                parts = [line.strip() for line in raw.splitlines() if line.strip()]
+                if len(parts) > 1 and parts.count("NICHT_BELEGT") == 1:
+                    parts.remove("NICHT_BELEGT")
+                    raw = "\n".join(parts)
+                    partial = True
             claims = parse_citations(raw, evidence, scoped=True, question=question)
         else:
             claims = Answer.model_validate_json(message["content"]).verified(excerpts)
@@ -691,6 +698,8 @@ class Outline:
             if excerpts != originals:
                 heading += " aus gekürzten Auszügen"
             lines.insert(0, heading + ":")
+        elif partial:
+            lines.insert(0, "Teilantwort: Nicht alle Angaben konnten belegt werden.")
         elif not free:
             lines.insert(0, f"Teilauswertung ({len(labels)} von {len(docs)} Treffern belegt):")
         return "\n".join(lines), list(labels)

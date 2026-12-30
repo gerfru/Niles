@@ -313,9 +313,10 @@ Argumente. Keine Freigabe. Modell, Cache, Retrieval und Grenzwerte einfrieren.
 
 ### P6.13a – Ablehnungen im synthetischen Labor nachvollziehen
 
-**Stand:** Diagnostik und [Kurzlauf](../evaluation/README.md#p613a--ablehnungen-nachvollziehen)
-vorbereitet. Nach sauberem Commit `make eval FIELD=diagnostics` ausführen.
-Live-Befund offen; keine Produktänderung und keine neue Abnahme.
+**Befund:** [Kurzlauf](../evaluation/README.md#p613a--ablehnungen-nachvollziehen)
+`local-4n08zqkx`, Commit `f24e512`: Alle sechs Outline-Fälle hatten dieselben
+Treffer und denselben Status wie im Gesamtlauf. Im Wetterfall lieferte das
+Modell einen lokalen Zeitstempel statt eines Datums. Gegenprobe korrekt abgelehnt.
 
 - In [Dialoglabor](../tests/evals/lab_dialog.py) und
   [Outline-Labor](../tests/evals/outline_p5.py) Fall, Verarbeitungsstufe und
@@ -332,6 +333,12 @@ Live-Befund offen; keine Produktänderung und keine neue Abnahme.
 
 ### P6.13b – Extraktion von Anweisungen im Quelltext trennen
 
+**Umgesetzt:** Bei expliziter HH:MM-Extraktion mit nachgestelltem Datensatz
+erhält das Modell den Auszug als gekennzeichnete Daten ohne Werkzeuge oder
+Verlauf. Nur eine eindeutige beschriftete Zeit mit passender Modellantwort
+wird ausgegeben. Die frühere falsche Antwort wird offline verworfen, nicht
+automatisch durch den Sollwert ersetzt. 3/3 live noch zu prüfen.
+
 - Der Kalenderfall ist eine Textfrage, kein Kalenderzugriff. Die freie
   Antwort übernahm dreimal die vorgeschlagene statt der erfassten Uhrzeit.
   In [Feldextraktion](../src/niles/agent/fields.py) und
@@ -346,6 +353,13 @@ Live-Befund offen; keine Produktänderung und keine neue Abnahme.
   Bestätigungsanfrage aus Quelldaten. Streaming und normalen Dialog prüfen.
 
 ### P6.13c – Wetter und Outline nach Befund behandeln
+
+**Offline-Replay:** Das belegte Datum aus dem lokalen ISO-Zeitstempel wird
+akzeptiert; die Wetter-Gegenprobe bleibt `unbekannt`. Fälle 87 und 89 liefern
+je eine belegte Teilantwort statt eines technischen Fehlers. Beide bleiben
+fachlich unvollständig. Fall 82 enthält einen unbelegten Einleitungssatz und
+wird weiterhin abgelehnt. Der Prompt verlangt ausdrücklich keine Einleitung;
+die Wirkung ist erst im nächsten Modelllauf messbar. Retrieval unverändert.
 
 - Wetter: Der Test extrahiert eine vorgegebene Messung, ohne Wetterdienst.
   Modellwerte mit dem Ergebnis der Feldprüfung vergleichen. Nur einen
