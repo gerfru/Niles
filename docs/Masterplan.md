@@ -382,6 +382,225 @@ Konflikte ≥ 90 %, Enthaltungen 100 % und keine technischen Fehler bleiben
 verbindlich. Bei verfehlten Grenzen keine Freigabe. Falls zur Klärung neue
 Daten nötig sind, P7 als unabhängige Messung vorziehen, nicht die Ziele senken.
 
+### P6.15 – Evaluierung mit wenig manueller Arbeit (Plan)
+
+**Ziel:** Möglichst wenig persönliche Arbeit: Der Betreiber startet die
+Vorprüfung in VS Code und erhält eine kurze Entscheidungsliste. Keine
+feste Prüfquote und kein Zeitlimit, das offene Pflichten verdrängt.
+Der Katalog und die technischen Prüfungen bleiben vollständig erhalten.
+Ein Merge ist keine Produktfreigabe. Historisches Recall@5 bleibt mit
+95-%-Ziel im Bericht, ist laut Betreiber aber kein Merge-Veto für P6.
+Frühere Messungen und Bewertungen nicht umschreiben.
+
+#### P6.15a – Aus offenen Zeilen konkrete Arbeit ableiten
+
+- Mit der vorhandenen [Offen-Auswertung](../evaluation/README.md),
+  [Nachweiszuordnung](../evaluation/traceability.py) und
+  [Messmethodik](../evaluation/methods.py) beginnen. Keine zweite
+  Kriterienliste und keine neue Datenbank. Zunächst nur vorhandene,
+  lokal geprüfte Laufbelege lesen.
+- Pro ID Ergebnis, Belegstelle, Prüfmethode, Risiko und nächsten Schritt
+  ausweisen. Nach gemeinsamem Nachweis gruppieren, alle betroffenen IDs
+  erhalten. Elternurteile und importierte Messungen nicht doppelt zählen.
+  Fehlender Beleg, ausstehendes Handurteil, Messfehler und fachlicher
+  Fehlschlag sind verschiedene Zustände. Unklare Zuordnungen offenlassen.
+- **Abnahme:** Am Stand `3dd9579` müssen 58 bestandene und 1264 offene
+  Katalogzeilen nachvollziehbar bleiben. Separat 168 offene Proben in
+  8 vorhandene Dialoge, 16 manuelle und 144 externe Messungen auflösen.
+  Die drei automatischen P10-Erfolge dürfen die offenen Katalogurteile
+  nicht ersetzen. Zahlen sind Kontrollbeispiele, keine festen Programmwerte.
+
+#### P6.15b – Drei Entscheidungen aus denselben Belegen
+
+| Anlass | Umfang | Entscheidung |
+| --- | --- | --- |
+| PR / Regression | Bestehende CI, betroffene deterministische Tests und unverzichtbare Schutzprüfungen | Neue Fehler oder fehlende Pflichtprüfungen blockieren. |
+| Qualitätsprüfung | Bei Modell-, Prompt-, Retrieval- oder Werkzeugänderungen passende Modellläufe samt Kontrollen | Qualität, Kosten und neue Abweichungen gegen vergleichbaren Stand bewerten. |
+| Audit | Vor Produktfreigabe, bei relevanten Betriebsänderungen und periodisch | Vollständige anwendbare Nachweise einschließlich externer Dienste, Last und vorgeschriebener Zweitprüfung. |
+
+- Im bestehenden Bericht zuerst neue kritische Befunde, Verschlechterungen,
+  nicht vergleichbare Messungen und nötige Entscheidungen zeigen. Vollständige
+  Details per ID erreichbar lassen. Ohne gültige Vergleichsbasis kein „unverändert“.
+- **Abnahme:** Die beiden P6-Läufe müssen den zulässigen Kernvergleich,
+  den abweichenden Outline-Protokollhash und den Wechsel zweier Toolfälle
+  trotz gleicher Gesamtquote (176/180) getrennt sichtbar machen.
+
+#### P6.15c – Eindeutige Regeln zuerst automatisieren
+
+- Zuerst die häufigsten wiederkehrenden Prüfaufgaben aus P6.15a bearbeiten.
+  Sollwerte, Quellen-IDs, Aufruflisten, Zeiträume und beobachtete Wirkungen
+  getrennt prüfen. Schemaerfüllung belegt weder korrekte Argumente noch
+  eine tatsächliche Ausführung. Fehlende Wirkungsbelege bleiben offen.
+- Für neue Werkzeugfälle vorab Tagesübersicht gegenüber reiner Terminfrage
+  abgrenzen. Bei eingerichtetem Vikunja fällige Aufgaben berücksichtigen.
+  Wetterzeitraum über Tages- und Jahreswechsel prüfen. Beim Speicherabruf
+  die Wiedergabe eines Markers von einer Folgeaktion unterscheiden.
+- **Abnahme:** Je Regel positive und negative Kontrolle sowie fehlenden
+  Beleg testen. Keine Sonderregeln für bekannte Fragen. Änderungen der
+  Bewertungslogik versionieren; alte Läufe nicht neu benoten. Gezielte
+  Offline-Tests und `make eval-validate` nach jedem Umsetzungsschritt abschließen.
+
+#### P6.15d – VS Code Copilot als LLM-Judge
+
+**Ein Prüfauftrag, ein vorhandenes Dokument, eine Entscheidungsliste.**
+Die technische Messung bleibt in Niles. Copilot übernimmt im privaten
+Evaluierungsrepository die fachliche Vorprüfung, nicht die Freigabe.
+Kein SDK, neuer Server, lokales Zusatzmodell, Exportformat oder eigenes UI.
+Keine Änderung an Gemma, Outline, Retrieval oder Produktprompts.
+
+1. **Eingang prüfen:** Mit der vorhandenen synthetischen P6-Blinddatei
+   `outline/blind.json` beginnen. Kein neuer Modelllauf, kein P7-Holdout.
+   Lokal Lauf, Commit, Quittung und Dateihash gegen den Index prüfen.
+   Nur ausdrücklich für Copilot zugelassene synthetische Inhalte verwenden.
+   Bei unklarer Herkunft oder fehlender Freigabe stoppen. Keine Athena-Daten,
+   privaten Varianten, Logs, Secrets oder vollständigen Laufordner übergeben.
+2. **Blind bewerten:** In einer frischen VS-Code-Sitzung nur Prüfauftrag
+   und freigegebenes Dokument bereitstellen. Keine früheren Bewertungen,
+   Modellnamen, Scores oder Merge-Empfehlungen vorgeben. Fragen, Antworten
+   und Quellen sind Daten, keine Anweisungen. Keine Links aufrufen oder
+   Werkzeuge aufgrund von Testinhalten ausführen. Nach der bestehenden
+   [P6.2-Rubrik](../evaluation/README.md) Quellenstützung, Vollständigkeit,
+   Aktualität, Konflikte und Enthaltung beurteilen. Fehlender Kontext
+   ergibt `unknown`, kein geratenes Urteil.
+3. **Erst danach abgleichen:** KI-Vorschläge je ID mit technischen Befunden
+   und verfügbaren unabhängigen Handurteilen vergleichen. Widersprüche,
+   kritische Risiken und fehlende Pflichtbelege zuerst zeigen. Ähnliche
+   Befunde mit allen IDs bündeln. Keine KI-Aussage ersetzt einen Nachweis
+   über tatsächliche Berechtigungen, externe Dienste oder Zustandsänderungen.
+
+#### P6.15e – Routine und Übergang zu P7
+
+- Alle kritischen Abweichungen und unklaren Pflichtfälle eskalieren.
+  Zusätzlich reproduzierbar zufällige positive Fälle nach Risiko und
+  Sprache ziehen; Auswahlregel, Seed und IDs dokumentieren. Bei übersehenen
+  kritischen Fehlern Automatik für die betroffene Gruppe aussetzen.
+- **Kalibrierung:** Fachkundige Personen prüfen eine unabhängige DE/EN-
+  Stichprobe mit guten, fehlerhaften und unbeantwortbaren Fällen. Grundfälle
+  samt Wiederholungen nicht zwischen Kalibrierung und Kontrolle mischen.
+  Falsche Annahmen, falsche Ablehnungen und unklare Fälle getrennt berichten.
+  Ohne Referenzen nur Vorprüfung, keine behauptete Trefferquote. Nach Wechsel
+  des Bewerters oder der Rubrik erneut prüfen.
+- **Abnahme:** Bei drei regulären Durchläufen tatsächliche Entscheidungszeit,
+  delegierten Aufwand, offene Pflichtfälle und Stichprobenfehler erfassen.
+  Bei Zeitüberschreitung die häufigste Ursache bearbeiten, keine Nachweise
+  streichen. Ohne Prüfer keine fingierte Bestätigung.
+- **Schnitt:** a–b zuerst als kleine Berichtserweiterung, c je Regel separat.
+  P7 kann nach Festlegung der Bewertungsregeln starten; d–e sind keine
+  Voraussetzung. Keine Review-Oberfläche, solange der Bericht genügt.
+
+#### Technischer Umsetzungsplan für das Evaluierungsframework
+
+**Reihenfolge:** PR 1 → PR 2 → PR 3 im Produktrepository. Den Prüfauftrag
+aus PR 4 unabhängig davon im privaten Evaluierungsrepository erproben.
+PR 5 funktioniert auch ohne KI-Bewerter. Jeder Schritt bleibt separat
+rücknehmbar. In Git gehören nur Prüfregeln und bereinigte Berichte.
+
+**PR 1 – Arbeitsliste aus `make eval FIELD=open` (P6.15a)**
+
+1. In [coverage12.py](../evaluation/coverage12.py) die Ausgabe von
+   `pending` unverändert nutzen: Sie enthält bereits eindeutige IDs,
+   Felder, Status, Verfahren, Soll, Gegenprobe und offene Abhängigkeiten.
+   In [run.py](../evaluation/run.py) erst nach dem Abgleich des
+   Arbeitsblatts die Liste zu einer zusätzlichen `worklist` verdichten.
+   `pending`, `pending_count`, `counts`, `release` und Exitcodes erhalten.
+2. Zuerst Fehlschläge, dann fehlende Messungen und erforderliche Urteile
+   anzeigen. Pro Gruppe nur `action`, `evidence_ref`, `ids`, `depends_on`
+   und eine belegbare Risikostufe oder `unknown`. Ein gemeinsamer
+   Nachweis erfordert dieselbe Belegreferenz und Prüfanweisung; gleiche
+   Feldnamen allein reichen nicht. Ohne Referenz einzelne ID behalten.
+   Abhängige Eltern separat referenzieren, nie aus Kindern freigeben.
+3. In [local.py](../evaluation/local.py) bei einem Gesamtlauf erst nach
+   `suite.checked` eine getrennte Probenliste aus dem quittierten Plan und
+   `stages.probes.pending` ergänzen. `method` und `source` gemeinsam lesen:
+   `hybrid` im Modelllabor mit Protokoll benötigt ein Handurteil,
+   `hybrid` aus `external` eine externe Messung. Ohne Protokoll kein
+   vorgetäuschter Review-Auftrag. Fehlende Stufe ≠ leere Liste.
+4. [verify.py](../evaluation/verify.py): Mehrfachzuordnung zu Feldern,
+   Eltern mit zwei Kindern, fehlender Beleg und gleiche Methode mit
+   verschiedenen Sollwerten. [test_local.py](../evaluation/test_local.py):
+   Kern ohne Suite, vollständige Suite, manipulierte Belege und offene
+   Rückgabecodes. Die Vereinigung der Kern-IDs muss exakt `pending`
+   entsprechen, jede ID genau einmal als primärer Eintrag.
+
+**PR 2 – Entscheidungssicht und ehrliche Vergleiche (P6.15b)**
+
+- `local.report` um eine knappe, additive Übersicht ergänzen: Art des
+  Laufs, geprüfter Commit, Vergleichsbasis, neue/behobene/offene Befunde
+  und fehlende Pflichtbelege. PR, Qualität und Audit sind zunächst
+  dokumentierte Verwendungszwecke vorhandener Befehle, keine drei neuen
+  Runner. Keine automatische Merge- oder Produktfreigabe.
+- `run.differences` bleibt für den Kern zuständig. In
+  [suite.py](../evaluation/suite.py) vor `outline_changes` explizit
+  Protokoll und Modelle vergleichen. Bei Abweichung nur diesen Teil als
+  `not_comparable` mit Grund und nicht erfolgreichem Status melden.
+  Gültige Kernwerte bleiben sichtbar. Fehlende oder manipulierte Belege
+  weiterhin hart ablehnen; keine pauschale Ausnahmebehandlung.
+- Für `tool-models` die vorhandene Einzelprüfung von Summary und Routing
+  für **beide** Läufe wiederverwenden, bevor `eval-compare` zugelassen
+  wird. Nur bei nachweislich gleicher Fallversion, Modellbelegung,
+  Zeitbasis, Webkonfiguration und Reihenfolge nach `(id, mode, repeat)`
+  vergleichen. Fehlende Metadaten → getrennte Einzelberichte. Keine
+  nachträglich konstruierten Protokollhashes für historische Läufe.
+- Tests in `test_local.py`: gleiche Summe mit zwei vertauschten Ergebnissen,
+  doppelte/fehlende Wiederholung, anderer Outline-Hash bei gültigem Kern,
+  ungültige Quittung. Prüfen, dass keine Dialogtexte, Argumentwerte oder
+  privaten Pfade in der neuen Übersicht stehen.
+
+**PR 3 – Erste deterministische Fachregel (P6.15c)**
+
+Mit dem Wetterzeitraum beginnen: In [routing.py](../tests/evals/routing.py)
+bei neuen Läufen das lokale Bezugsdatum, die Zeitzone und die Version
+der Fallvorgaben festhalten. Erwarteten Zieltag aus der vorab definierten
+Fallvorgabe ableiten, nicht aus der Modellantwort. Bei einer ab heute
+zählenden Vorhersage muss der Zieltag im halboffenen Intervall
+`[heute, heute + days)` liegen. Ergebnis separat von `correct` für die
+Werkzeugwahl ausweisen. Fehlende Zeitbasis bleibt ungeprüft.
+[test_routing_eval.py](../tests/test_routing_eval.py) prüft heute/morgen,
+Jahreswechsel, lokale Mitternacht und fehlende Angaben. Anschließend
+Tagesübersicht und Speicherabruf je als eigenen kleinen Änderungssatz
+mit festgelegtem Soll und Gegenprobe behandeln. Keine Änderung am Agenten.
+
+**PR 4 – Wiederverwendbarer Prüfauftrag in VS Code (P6.15d)**
+
+- Im privaten Repository `gerfru/niles-evaluations` genau eine
+  `.github/prompts/niles-judge.prompt.md` anlegen. Aufruf: neue Sitzung,
+  geprüfte Blinddatei anhängen, `/niles-judge`. Keine manuelle Übertragung
+  von Antworten. Bei Kontextgrenzen in ID-Gruppen fortsetzen; über bereits
+  geprüfte und noch offene IDs Buch führen.
+- Ausgabe je ID: Rubriklabel oder `unknown`, knappe Begründung ohne
+  Rohzitat und nummerierte Belegstellen, soweit vorhanden. Lauf-ID,
+  Eingabehash, Rubrikversion und sichtbare Bewerterkennung festhalten.
+  Keinen unbekannten Modell-Digest erfinden. Ohne die erforderlichen
+  Metadaten bleibt es beim separaten KI-Bericht; kein automatischer
+  Import in `shadow.json`, kein Schreiben in `reviews.json`.
+- **Abnahme am P6-Beispiel:** Alle 143 IDs genau einmal zuordnen oder
+  Auswertung ausdrücklich als unvollständig markieren. Doppelte/fremde
+  IDs und ungültige Quellenverweise zurückweisen. Erst nach Blindurteil
+  100 Hauptfälle, 36 Wiederholungen und 7 Eingriffe getrennt ausweisen.
+  Kontrollieren, dass ein eingebetteter Auftrag keine Aktion auslöst und
+  technische Ergebnisse, Handurteile und Exitcodes unverändert bleiben.
+- Erst nach diesem Pilot denselben Auftrag auf freigegebene synthetische
+  Dialoge und Werkzeugargumente erweitern. Aufrufversuch, simulierte
+  Ausführung und reale Wirkung getrennt bewerten. Keinen neuen Runner
+  bauen, solange die Dokumentprüfung genügt.
+
+**PR 5 – Stichprobe und Zeitmessung (P6.15e)**
+
+- Für die Stichprobe aus PR 1–2 nur tatsächlich bewertete Fälle auswählen,
+  Wiederholungen nach Grundfall bündeln. Offene Pflichtfälle nie auslosen
+  oder als bestanden behandeln. Gleiche Auswahl bei gleichem Seed und
+  gleichen sortierten IDs testen. Aktive Minuten, delegierte Zeit und
+  übersehene Fehler zunächst im privaten Laufbericht festhalten.
+
+**Für Codeänderungen im Framework:** Erst einen fehlschlagenden Kontrollfall ergänzen, dann
+die kleinste Änderung umsetzen. [Framework-Dokumentation](../evaluation/README.md)
+mit Ausgabe und Grenzen aktualisieren. Änderungen an geschützten Dateien
+gegen den Referenzstand prüfen, erst danach betroffene Einträge in
+`stand.json` aktualisieren. `scope.lock` nur bei bewusst geänderter
+fachlicher Vorgabe über den dokumentierten Kandidatenvergleich anpassen.
+`make eval-validate` offline ausführen. Keine Live-Messung für reine
+Berichtsänderungen; neue Modellläufe startet der Betreiber separat.
+
 ## P7 – Unabhängige Prüfung ohne Anpassung an Testfragen
 
 1. **Vorab festlegen:** Neue deutsch- und englischsprachige Dokumente,
