@@ -1,5 +1,7 @@
 """Supplement the full receipt. Never promote lab or pytest results to manual judgments."""
 
+import hashlib
+import re
 import shutil
 import subprocess
 from collections import Counter
@@ -69,15 +71,43 @@ def outline_changes(before, after):
     return {key: [before[key], after[key]] for key in keys if before[key] != after[key]}
 
 
+LABELS = {"correct", "irrelevant", "unsupported", "conflict", "partial", "abstention", "error"}
+
+
+def shadow(folder, reviews):
+    """Compare optional suggestions without contributing to human verdicts."""
+    path = folder / "shadow.json"
+    run.require(not path.is_symlink())
+    pilot = run.read(path)
+    run.require(pilot["blind_sha256"] == run.digest(folder / "blind.json"))
+    run.require(re.fullmatch(run.HEX, pilot["model_digest"]) and re.fullmatch(r"v[1-9]\d*", pilot["rubric"]))
+    blind = run.read(folder / "blind.json")
+    sources = {row["id"]: len(row["sources"]) for row in blind}
+    proposals = pilot["proposals"]
+    run.require(len(sources) == len(blind) and isinstance(proposals, dict) and proposals.keys() <= sources.keys())
+    counts = Counter(compared=0, false_accept=0, false_reject=0, unknown=0)
+    for key, proposal in proposals.items():
+        label, refs = proposal["label"], proposal["sources"]
+        run.require(label in LABELS | {"unknown"} and isinstance(refs, list))
+        run.require(all(type(i) is int and 1 <= i <= sources[key] for i in refs))
+        run.require(label == "unknown" or refs or not sources[key])
+        if label == "unknown":
+            counts["unknown"] += 1
+        elif key in reviews:
+            counts["compared"] += 1
+            counts["false_accept"] += label == "correct" and reviews[key] != "correct"
+            counts["false_reject"] += label != "correct" and reviews[key] == "correct"
+    return dict(counts, proposed=len(proposals), model_digest=pilot["model_digest"], rubric=pilot["rubric"])
+
+
 def prompt_review(folder):
     path = folder / "reviews.json"
     reviews = run.read(path) if path.exists() else {}
     rows = run.read(folder / "answers.json")
-    labels = {"correct", "irrelevant", "unsupported", "conflict", "partial", "abstention", "error"}
     run.require(
         isinstance(reviews, dict)
         and reviews.keys() <= {r[key] for r in rows for key in ("review_id", "raw_review_id") if key in r}
-        and all(isinstance(v, str) and v in labels for v in reviews.values())
+        and all(isinstance(v, str) and v in LABELS for v in reviews.values())
     )
     result = {}
     for mode in sorted({r["mode"] for r in rows}):
@@ -116,6 +146,27 @@ def prompt_review(folder):
                 ("missing", [r for r in main if not r["expected"]]),
             ):
                 result[mode][key] = dict(counts(subset))
+    return result
+
+
+def review_supplement(folder):
+    result = {"review": prompt_review(folder)}
+    path = folder / "reviews.json"
+    reviews = run.read(path) if path.exists() else {}
+    strata = {}
+    seed = 42
+    for row in run.read(folder / "answers.json"):
+        if not row.get("retrieval_test") or row["seed"] != 42 or row["intervention"]:
+            continue
+        if reviews.get(row["review_id"]) != "correct":
+            continue
+        group = (row["mode"], row["lang"], row["group"])
+        rank = hashlib.sha256(f"{seed}:{row['number']}".encode()).digest()
+        if group not in strata or rank < strata[group][0]:
+            strata[group] = (rank, row["review_id"])
+    result["sample"] = dict(seed=seed, ids=[strata[k][1] for k in sorted(strata)])
+    if (folder / "shadow.json").exists():
+        result["shadow"] = shadow(folder, reviews)
     return result
 
 
@@ -199,7 +250,41 @@ def checked(folder, record):
         run.require(run.digest(folder / name) == digest)
     required = {"lab", "lab_dialog", "technical", "pairs", "probes"}
     run.require(set(data["stages"]) in (required, required | {"outline"}))
+    for name, files in (("probes", ("plan.json",)), ("outline", ("answers.json", "blind.json"))):
+        stage = data["stages"].get(name)
+        if stage and "error" not in stage and (name == "probes" or "variants" in stage):
+            run.require(all(f"{stage['folder']}/{file}" in data["files"] for file in files))
     return data["stages"]
+
+
+def probe_worklist(folder, stages):
+    stage = stages["probes"]
+    if "error" in stage:
+        return [dict(action="investigate", stage="probes", error=stage["error"])]
+    dest = folder / stage["folder"]
+    plan = run.read(dest / "plan.json")
+    tasks = []
+    for key, state in sorted(stage["pending"].items(), key=lambda item: (item[1] != "fail", item[0])):
+        case = plan["cases"][key]
+        proof = plan["measurements"].get(key)
+        if state == "fail":
+            action = "investigate"
+        elif case["source"] == "external":
+            action = "manual" if case["method"] == "manual" else "external"
+        elif proof and case["method"] == "hybrid":
+            run.require(re.fullmatch(run.HEX, proof) and run.digest(dest / proof) == proof)
+            action = "review"
+        else:
+            action = "measure"
+        tasks.append(dict(id=key, action=action, evidence_ref=proof, method=case["method"]))
+    return tasks
+
+
+def outline_delta(before, after):
+    different = [key for key in ("protocol", "models") if before[key] != after[key]]
+    if different:
+        return dict(status="not_comparable", reasons=different)
+    return outline_changes(before, after)
 
 
 def changes(previous, current):
@@ -227,7 +312,7 @@ def changes(previous, current):
         k: [before.get(k), after.get(k)] for k in sorted(before.keys() | after.keys()) if before.get(k) != after.get(k)
     }
     if a and b:
-        changes.update({f"outline/{k}": v for k, v in outline_changes(a, b).items()})
+        changes.update({f"outline/{k}": v for k, v in outline_delta(a, b).items()})
     elif a or b:
         changes["outline"] = [bool(a), bool(b)]
     return changes
