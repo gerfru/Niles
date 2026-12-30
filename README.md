@@ -148,6 +148,7 @@ ICS subscriptions import untitled events as **Ohne Titel**. Active exceptions wi
 | **[Deployment Guide](docs/Deployment.md)** | Complete setup: Ollama, OAuth, WhatsApp, Signal, CalDAV, Vikunja, Notion, Tailscale |
 | **[API Reference](docs/API.md)** | Every endpoint, auth methods, webhook configuration, request tracing |
 | **[Development Guide](docs/Development.md)** | Local dev, testing, Docker workflow, conventions |
+| **[Niles Simplification](docs/SIMPLIFICATION.md)** | Planned changes to routing, tools and retrieval; acceptance criteria |
 | **[Technical Spec](docs/Niles-Core-Spec.md)** | Architecture, components, database schema, configuration reference |
 | **[RAG Architecture](docs/RAG.md)** | Notion knowledge base: pipeline, chunking, embedding, retrieval |
 | **[LLM Evaluation](docs/LLM-Evaluation.md)** | Model comparison (llama3.1:8b vs mistral:7b), Claude-as-Judge framework |
