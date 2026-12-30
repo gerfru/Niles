@@ -1,0 +1,40 @@
+# Niles
+
+Read [README.md](README.md) and the relevant [development notes](docs/Development.md).
+
+## Decisions
+
+- Let the local model interpret intent and propose tools. Code validates arguments,
+  permissions, confirmations, source evidence and resource limits. Never delegate consent.
+- Explicit source choices win. Protect private turns before generating titles, saving
+  history, loading unrelated context or sending anything externally.
+- Prefer the existing tool loop and direct, verified retrieval. No extra inference,
+  framework or paid service to replace a rule. Keep useful deterministic fast paths.
+- Test unfamiliar paraphrases, not individual benchmark answers. Compare quality,
+  model calls and median/p95 latency before removing a guard or changing routing.
+  Synthetic CI checks do not replace local model runs.
+
+## Resume Niles Simplification
+
+Starter for a new chat:
+
+> Lies AGENTS.md und docs/SIMPLIFICATION.md. Prüfe Issues, Kommentare und PRs
+> im Meilenstein „Niles Simplification“. Bearbeite das nächste freie Arbeitspaket,
+> prüfe die Abnahmekriterien und dokumentiere die Übergabe im Issue. Antworte auf Deutsch.
+
+The [milestone](https://github.com/gerfru/Niles/milestone/1) tracks progress, not chat history.
+Read the [decision record](docs/SIMPLIFICATION.md) for scope and trade-offs.
+Start with [01 (baseline)](https://github.com/gerfru/Niles/issues/30) before product changes.
+
+```sh
+gh api 'repos/gerfru/Niles/issues?milestone=1&state=open' --jq 'sort_by(.title)[] | [.number,.title] | @tsv'
+```
+
+Read the first unblocked issue, comments and linked PRs. Check `git status -sb`
+and the latest commits before resuming. If GitHub is unavailable, do not guess
+completion. See [evaluation](evaluation/README.md) and [known findings](docs/OPEN-ISSUES.md).
+
+Before pausing, comment on the issue: branch/commit or PR, completed work,
+commands and results, blockers, next concrete step. Never publish private data.
+Link partial PRs without auto-closing the issue. Close only after merge and
+verified acceptance; missing measurements are not a pass.
