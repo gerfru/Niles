@@ -97,3 +97,41 @@ def test_quality_thresholds_and_incomplete_run() -> None:
     direct[2].update(correct=True, requested=[])
     rows[6].update(correct=False, requested=[])
     assert not summarize(rows)["passed"]
+
+
+def test_blocked_schedule_preserves_all_trials_in_each_mode():
+    from tests.evals.routing import schedule
+
+    original = schedule(False)
+    blocked = schedule(True)
+    assert [mode for _, mode, _ in blocked] == ["on"] * 90 + ["off"] * 90
+    assert blocked == [trial for mode in ("on", "off") for trial in original if trial[1] == mode]
+
+
+async def test_blocked_measurement_reads_ollama_finish_chunk():
+    from openai.types.chat import ChatCompletionChunk
+
+    agent = _make_agent()
+    agent.llm = AsyncMock()
+    finish = ChatCompletionChunk.model_validate(
+        {
+            "id": "test",
+            "model": "test",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": 80,
+                "completion_tokens": 2,
+                "total_tokens": 82,
+                "prompt_tokens_details": {"cached_tokens": 72},
+            },
+            "timings": {"prompt_ms": 110, "predicted_ms": 45},
+        }
+    )
+    agent.llm.chat.completions.create.return_value = _aiter([_make_delta(content="Hallo"), finish])
+    row = await measure(agent, CASES[0], "off", 1, timed=True)
+    assert (row["prompt_ms"], row["decode_ms"], row["cached_tokens"]) == (110, 45, 72)
+    agent.llm.chat.completions.create.return_value = _aiter([_make_delta(content="Hallo", finish_reason="stop")])
+    with pytest.raises(RuntimeError, match="Ollama-Stream"):
+        await measure(agent, CASES[0], "off", 1, timed=True)

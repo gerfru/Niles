@@ -233,6 +233,10 @@ class Workflow(unittest.TestCase):
         os.environ["GEMMA"] = "e4b"
         self.check_tool_models(("gemma4:e4b-it-qat",))
 
+    def test_blocked_latency_only_runs_gemma_12b(self):
+        os.environ["GEMMA"] = "12b-blocks"
+        self.check_tool_models(("gemma4:12b-it-qat",), flag="--blocked")
+
     def test_invalid_gemma_does_not_fall_back_to_pair(self):
         with (
             patch.dict(os.environ, GEMMA="4b"),
@@ -252,7 +256,7 @@ class Workflow(unittest.TestCase):
             local.main("outline-gemma")
         self.assertEqual(launch.call_args.args[0][-1], "--gemma-e4b")
 
-    def check_tool_models(self, models):
+    def check_tool_models(self, models, flag="--compare"):
         @contextlib.contextmanager
         def isolated(folder, *, tool_model):
             path = folder / "context.json"
@@ -260,8 +264,11 @@ class Workflow(unittest.TestCase):
             yield [], {"LLM_MODEL": tool_model}, path
 
         def compare(args, *, env, check):
-            self.assertEqual(args[-1], "--compare")
-            local.save(Path(args[-2]), dict(model=env["LLM_MODEL"], summary={"total_correct": 150}))
+            self.assertEqual(args[-1], flag)
+            summary = {"total_correct": 150}
+            if flag == "--blocked":
+                summary["order"] = "blocked"
+            local.save(Path(args[-2]), dict(model=env["LLM_MODEL"], summary=summary))
 
         with (
             patch.object(local, "git", side_effect=["pin", ""]),

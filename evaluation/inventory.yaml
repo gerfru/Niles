@@ -1111,12 +1111,14 @@ tests/test_redaction.py:
     TestRedactToolArgs.test_masks_sensitive_values: [38, [40, 41], "LOG.C04"]
     TestRedactToolArgs.test_non_dict: [47, [48], "helper"]
 tests/test_routing_eval.py:
-  sha256: a377f70ae4bb7e1570c299418c8a2d59d80ac1533b62d76b584c96741a37cff1
+  sha256: 23b912732d20ea73cf01845e8019fd6fd83a4eaea535acb01058899e12e0b8a8
   tests:
     test_first_round: [24, [34, 35, 36, 37], "routing"]
     test_model_comparison_rejects_right_tool_with_wrong_arguments: [40, [49], "routing"]
     test_model_dialogue_chains_mocked_reads_without_real_dispatch: [52, [62, 63, 64], "routing"]
     test_quality_thresholds_and_incomplete_run: [67, [87, 94, 96, 99], "BESTAND.C04"]
+    test_blocked_schedule_preserves_all_trials_in_each_mode: [102, [107, 108], "routing"]
+    test_blocked_measurement_reads_ollama_finish_chunk: [111, [134, 136], "routing"]
 tests/test_rrule_expansion.py:
   sha256: 6843e052ec783cc1fbb86f7810c89945e662825a73540eb08686f410d3d4db90
   tests:

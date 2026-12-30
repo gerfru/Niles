@@ -23,7 +23,8 @@ BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
 OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models", "outline-gemma")
-TOOL_MODELS = ("qwen3:8b", "gemma4:12b-it-qat")
+GEMMA_12B = "gemma4:12b-it-qat"
+TOOL_MODELS = ("qwen3:8b", GEMMA_12B)
 E4B = "gemma4:e4b-it-qat"
 HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
 make eval-quick      Synthetische Tests ohne Modell
@@ -42,6 +43,7 @@ Einzelprüfung: make eval FIELD=memory
                outline-gemma (P6.6: Gemma Few-Shot, Docker und Ollama, 143 Fälle)
   Werkzeuge:   tool-models (P6.7: Qwen3 vs. Gemma, isoliertes Ollama, simulierte Dienste)
   P6.8:        GEMMA=e4b bei outline-gemma oder tool-models für Gemma E4B allein
+  P6.9:        FIELD=tool-models GEMMA=12b-blocks (Web an, dann aus, mit Ollama-Zeiten)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -391,7 +393,11 @@ def report(record, old=None, *, pending=False):
         folder = Path(record["run"])
         ensure(sha(folder / "summary.json") == record["receipt"], "Werkzeugbericht verändert")
         summary = json.loads((folder / "summary.json").read_text())
-        ensure(set(summary) in (set(TOOL_MODELS), {E4B}), "Ungültige Modellgruppe")
+        ensure(
+            set(summary) in (set(TOOL_MODELS), {E4B})
+            or (set(summary) == {GEMMA_12B} and summary[GEMMA_12B].get("order") == "blocked"),
+            "Ungültige Modellgruppe",
+        )
         for name, item in summary.items():
             ensure(
                 sha(folder / name.split(":")[0] / "routing.json") == item["sha256"],
@@ -510,8 +516,9 @@ def main(mode, targets=()):
     gemma = os.getenv("GEMMA")
     if gemma is not None:
         ensure(
-            mode in ("outline-gemma", "tool-models") and gemma == "e4b",
-            "Nur GEMMA=e4b mit FIELD=outline-gemma oder FIELD=tool-models unterstützt",
+            (mode in ("outline-gemma", "tool-models") and gemma == "e4b")
+            or (mode == "tool-models" and gemma == "12b-blocks"),
+            "GEMMA=e4b für outline-gemma oder tool-models; GEMMA=12b-blocks nur für tool-models",
         )
     pin = git("rev-parse", "HEAD")
     ensure(not git("status", "--porcelain", "--untracked-files=all"), "Git-Arbeitsverzeichnis nicht sauber")
@@ -534,14 +541,14 @@ def main(mode, targets=()):
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
         summary = {}
-        for name in (E4B,) if gemma else TOOL_MODELS:
+        models = {None: TOOL_MODELS, "e4b": (E4B,), "12b-blocks": (GEMMA_12B,)}[gemma]
+        flag = "--blocked" if gemma == "12b-blocks" else "--compare"
+        for name in models:
             block = dest / name.split(":")[0]
             block.mkdir(mode=0o700)
             with isolated(block, tool_model=name) as (prefix, env, path):
                 output = block / "routing.json"
-                command(
-                    [*prefix, *PY, "-u", "-m", "tests.evals.routing", str(output), "--compare"], env=env, check=True
-                )
+                command([*prefix, *PY, "-u", "-m", "tests.evals.routing", str(output), flag], env=env, check=True)
                 data = run.read(output)
                 ctx = run.read(path)
                 ensure(data["model"] == ctx["model"] == name, "Falsches Testmodell")

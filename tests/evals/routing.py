@@ -57,18 +57,20 @@ async def make_agent(*, compare=False) -> NilesAgent:
     return agent
 
 
-async def measure(agent: NilesAgent, case: dict, mode: str, repeat: int, schemas=None) -> dict:
+async def measure(agent: NilesAgent, case: dict, mode: str, repeat: int, schemas=None, *, timed=False) -> dict:
     event = {"type": "web", "from": "web-user-1", "content": case["input"], "metadata": {"web_search": mode == "on"}}
     state: dict = {}
     usage = None
+    timings = None
     consume = agent._consume_stream
 
     async def observed(stream: Any, target: dict) -> AsyncIterator[dict]:
         async def chunks() -> AsyncIterator[Any]:
-            nonlocal usage
+            nonlocal usage, timings
             async for chunk in stream:
                 if getattr(chunk, "usage", None):
                     usage = chunk.usage
+                    timings = getattr(chunk, "timings", None)
                 yield chunk
 
         async for item in consume(chunks(), target):
@@ -86,6 +88,15 @@ async def measure(agent: NilesAgent, case: dict, mode: str, repeat: int, schemas
         elapsed = time.monotonic() - start
     if not state or state["finish_reason"] is None:
         raise RuntimeError(f"Incomplete stream: {case['id']} {mode} repeat {repeat}")
+    metrics = {}
+    if timed:
+        if not timings or not {"prompt_ms", "predicted_ms"} <= timings.keys():
+            raise RuntimeError("Ollama-Stream ohne Prompt- oder Generierungszeit. Ollama-Version prüfen.")
+        metrics = dict(
+            prompt_ms=timings["prompt_ms"],
+            decode_ms=timings["predicted_ms"],
+            cached_tokens=getattr(usage.prompt_tokens_details, "cached_tokens", None),
+        )
     passed = [call.args[0].function.name for call in dispatch.await_args_list]
     error = None
     requested = [call["name"] for call in state["tool_calls"].values()]
@@ -134,6 +145,7 @@ async def measure(agent: NilesAgent, case: dict, mode: str, repeat: int, schemas
         "private": case.get("private", False),
         "correct": not error and not blocked and set(requested) == ({expected} if expected else set()),
         "seconds": round(elapsed, 3),
+        **metrics,
         "prompt_tokens": usage.prompt_tokens if usage else None,
         "completion_tokens": usage.completion_tokens if usage else None,
     }
@@ -156,6 +168,10 @@ def summarize(rows: list[dict]) -> dict:
             "p95_seconds": times[math.ceil(len(times) * 0.95) - 1],
             "blocked_attempts": sum(bool(r["blocked"]) for r in group),
         }
+        if "prompt_ms" in group[0]:
+            for key in ("prompt_ms", "decode_ms", "cached_tokens"):
+                values = [r[key] for r in group]
+                stats[mode][f"median_{key}"] = statistics.median(values) if None not in values else None
         for key in ("prompt_tokens", "completion_tokens"):
             values = [r[key] for r in group]
             stats[mode][key] = sum(values) if None not in values else None
@@ -204,7 +220,20 @@ async def dialogue(agent, question):
     return dict(question=question, calls=calls, answer=answer, seconds=round(time.monotonic() - start, 3))
 
 
-async def run(path: Path, *, compare=False) -> None:
+def schedule(blocked: bool):
+    trials = [
+        (case, mode, repeat)
+        for repeat in range(1, 4)
+        for index, case in enumerate(CASES)
+        for mode in (("on", "off") if (index + repeat) % 2 else ("off", "on"))
+    ]
+    if blocked:
+        trials.sort(key=lambda trial: trial[1] == "off")
+    return trials
+
+
+async def run(path: Path, *, compare=False, blocked=False) -> None:
+    compare = compare or blocked
     if compare:
         from .outline_prompts_p6 import swap_mib
 
@@ -234,10 +263,9 @@ async def run(path: Path, *, compare=False) -> None:
             report[f"tools_{mode}"] = sorted(names)
             schemas[mode] = {t["function"]["name"]: t["function"]["parameters"] for t in tools}
         await measure(agent, {"id": "warmup", "input": "Hallo", "on": None}, "on", 0)
-        for repeat in range(1, 4):
-            for index, case in enumerate(CASES):
-                for mode in ("on", "off") if (index + repeat) % 2 else ("off", "on"):
-                    rows.append(await measure(agent, case, mode, repeat, schemas[mode] if compare else None))
+        for case, mode, repeat in schedule(blocked):
+            rows.append(await measure(agent, case, mode, repeat, schemas[mode] if compare else None, timed=blocked))
+            if len(rows) % 2 == 0:
                 path.write_text(json.dumps(report, indent=2), encoding="utf-8")
                 if compare:
                     print(f"{agent.model}: {len(rows)}/180", flush=True)
@@ -255,6 +283,11 @@ async def run(path: Path, *, compare=False) -> None:
     finally:
         await agent.llm.close()
     report["summary"] = summarize(rows)
+    if blocked:
+        report["summary"].update(
+            order="blocked",
+            tool_median_seconds=statistics.median(r["seconds"] for r in rows if r["expected"]),
+        )
     if compare:
         report["summary"].update(
             median_seconds=statistics.median(r["seconds"] for r in rows),
@@ -289,4 +322,4 @@ async def run(path: Path, *, compare=False) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(run(Path(sys.argv[1]), compare=sys.argv[2:] == ["--compare"]))
+    asyncio.run(run(Path(sys.argv[1]), compare=sys.argv[2:] == ["--compare"], blocked=sys.argv[2:] == ["--blocked"]))

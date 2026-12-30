@@ -648,6 +648,23 @@ Modellübergreifend die Berichte separat vergleichen, nicht `make eval-compare`.
 Ziele: mindestens 90 % fachlich richtige RAG-Hauptfälle, mindestens 95 %
 korrekte Werkzeugentscheidungen und höchstens 4 s Median über alle 180.
 
+### P6.9 – Gemma 12B mit konstanten Werkzeugen
+
+`make eval FIELD=tool-models GEMMA=12b-blocks` startet nur Gemma 12B.
+Wie P6.7, aber nach einer Aufwärmanfrage zuerst 90 Entscheidungen mit Web,
+dann 90 ohne Web. Der erste Aufruf nach dem Wechsel zählt mit. Die fünf
+Dialoge bleiben separat. Keine anderen Modellläufe parallel starten.
+
+`make eval-report` zeigt je Block Median und p95 der Gesamtdauer in Sekunden,
+Median der Ollama-Zeiten für Prompt (`median_prompt_ms`) und Generierung
+(`median_decode_ms`) in Millisekunden sowie `median_cached_tokens` (null,
+falls nicht gemeldet). Fehlende Zeitmessungen brechen den Lauf ab.
+`median_seconds` über alle 180 und `tool_median_seconds` über die 72 Fälle
+mit Werkzeugbedarf mit P6.7 vergleichen (10,58 und 7,09 s; 177/180 korrekt).
+Ziel: insgesamt höchstens 4 s Median und mindestens 171/180 korrekt.
+Argumente, Datenschutz und Dialoge weiterhin separat prüfen. Die Reihenfolge
+allein beweist keinen Cache-Effekt; Systemlast und Antwortlänge mitprüfen.
+
 ### Outline: separate Labordiagnosen
 
 Die folgenden Forschungsversuche laufen weder bei `make eval` noch bei
