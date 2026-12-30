@@ -165,6 +165,29 @@ def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
             parse_citations(text, evidence, scoped=True)
 
 
+def test_scoped_citations_normalize_question_echoes_and_matching_source_labels():
+    evidence = [{"source": 1, "text": "Nord"}, {"source": 2, "text": "Süd 84"}]
+    question = "Wo ist A? Wo ist B?"
+    assert parse_citations(
+        "Wo ist A?\nSource 2 states Süd 84 [2]\nWo ist B?\nNord [1]", evidence, scoped=True, question=question
+    ) == [("The source states Süd 84", {2}), ("Nord", {1})]
+    for raw in (question + "\nNICHT_BELEGT", "NICHT_BELEGT [1] [2]", "Nicht belegt."):
+        assert parse_citations(raw, evidence, scoped=True, question=question) == []
+    for raw in (
+        "Wo ist C?\nNord [1]",
+        "Wo ist A?\nNICHT_BELEGT",
+        "Wo ist A?\nNord [1]\nWo ist B?",
+        "Source 1 states Süd 84 [2]",
+        "Source 2 states Süd 15 [2]",
+        "Source 2 states Süd [1] [2]",
+        "NICHT_BELEGT [3]",
+        "NICHT_BELEGT [1]\nNord [1]",
+        "Source 2 states Süd [2]\nUnbelegt",
+    ):
+        with pytest.raises(ValueError):
+            parse_citations(raw, evidence, scoped=True, question=question)
+
+
 def test_scoped_lab_does_not_infer_a_gateway_from_a_matching_project_number():
     evidence = [
         {"source": 1, "title": "Projekt 4", "text": "LAB4 nutzt Port 8004"},
@@ -336,16 +359,22 @@ async def test_outline_holdout_schedule_and_blind_sources(tmp_path, monkeypatch)
             assert system == p6.PROMPTS[row["mode"]]
 
 
-async def test_outline_model_blocks_preserve_context_and_separate_rejected_raw_answers(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pair", ["qwen", "granite-gemma"])
+async def test_outline_model_blocks_preserve_context_and_separate_rejected_raw_answers(tmp_path, monkeypatch, pair):
     from tests.evals import outline_prompts_p6 as p6
 
+    if pair == "qwen":
+        monkeypatch.delenv("OUTLINE_PAIR", raising=False)
+    else:
+        monkeypatch.setenv("OUTLINE_PAIR", pair)
+    models = p6.MODEL_PAIRS[pair]
     calls = []
     unloaded = []
 
     def respond(request):
         path = request.url.path
         if path == "/api/tags":
-            return httpx.Response(200, json={"models": [dict(name=m, digest=m) for m in p6.MODELS]})
+            return httpx.Response(200, json={"models": [dict(name=m, digest=m) for m in models]})
         if path == "/api/version":
             return httpx.Response(200, json={"version": "test"})
         if path == "/api/ps":
@@ -377,9 +406,9 @@ async def test_outline_model_blocks_preserve_context_and_separate_rejected_raw_a
     monkeypatch.setattr(p6.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(p6, "swap_mib", lambda: 123)
     await p6.main(tmp_path, compare_models=True)
-    assert len(calls) == 258 and unloaded == list(p6.MODELS)
+    assert len(calls) == 258 and unloaded == list(models)
     for a, b in zip(calls[:129], calls[129:], strict=True):
-        assert (a.pop("model"), b.pop("model")) == p6.MODELS
+        assert (a.pop("model"), b.pop("model")) == models
         assert a == b and not a["think"] and "tools" not in a
     rows = json.loads((tmp_path / "answers.json").read_text())
     blind = {r["id"]: r for r in json.loads((tmp_path / "blind.json").read_text())}

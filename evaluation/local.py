@@ -36,7 +36,7 @@ Einzelprüfung: make eval FIELD=memory
   Outline:     outline (JSON und P4, Docker und lokales Ollama, 243 Fälle)
                outline-prompts (P6: drei Prompts mit identischen lokalen P5-Auszügen)
                outline-holdout (P6.4: P4, Beispiele und adaptive Auswahl, 192 Aufrufe)
-               outline-models (P6.5: Qwen3 8B vs. Qwen3.5 9B, Vorprüfung + 256 Aufrufe)
+               outline-models (P6.5: Qwen-Paar oder OUTLINE_PAIR=granite-gemma, Vorprüfungen + 256 Aufrufe)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.

@@ -647,7 +647,7 @@ class Outline:
             raw = message["content"]
             if not isinstance(raw, str) or result.get("done_reason") != "stop":
                 raise OutlineError("Keine vollständige Outline-Antwort verfügbar.")
-            for text, refs in parse_citations(raw, evidence, scoped=True):
+            for text, refs in parse_citations(raw, evidence, scoped=True, question=question):
                 markers = []
                 for ref in sorted(refs):
                     if ref - 1 not in used:

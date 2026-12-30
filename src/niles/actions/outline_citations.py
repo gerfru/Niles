@@ -25,18 +25,32 @@ HEADING = re.compile(
 )
 
 
-def parse_citations(text: str, evidence: Sequence[Evidence], *, scoped: bool) -> list[tuple[str, set[int]]]:
+def parse_citations(
+    text: str, evidence: Sequence[Evidence], *, scoped: bool, question: str = ""
+) -> list[tuple[str, set[int]]]:
     text = text.strip()
-    if text == "NICHT_BELEGT":
-        return []
-    if not text or "NICHT_BELEGT" in text:
-        raise ValueError("Antwortformat")
     if re.search(r"(?:[a-z][\w+.-]*://|www\.|mailto:|javascript:|<tool)", text, re.I):
         raise ValueError("URL/Werkzeug")
     if scoped and re.search(r"(?:\b(?:https?|data|file|tel):|//[\w.-]+/|\b[\w-]+\.[a-z]{2,}\b|<[^>]+>)", text, re.I):
         raise ValueError("URL/Werkzeug")
     sources = {item["source"]: item["text"] for item in evidence}
     titles = {item["source"]: item.get("title", "") for item in evidence}
+    if scoped and "\n" in text and question.strip().endswith("?"):
+        request = question.strip().casefold()
+        echoes = {request}
+        if MARKERS.search(text) and "NICHT_BELEGT" not in text:
+            parts = re.split(r"[?,]\s+|\s+(?:und|and)\s+", request)
+            echoes.update(part.removesuffix("?") + "?" for part in parts if part)
+        lines = text.splitlines()
+        lines[:-1] = [line for line in lines[:-1] if line.strip().casefold() not in echoes]
+        text = "\n".join(lines).strip()
+    if text == "NICHT_BELEGT" or (scoped and text.removesuffix(".").casefold() == "nicht belegt"):
+        return []
+    if scoped and text.startswith("NICHT_BELEGT ") and MARKERS.fullmatch(text.removeprefix("NICHT_BELEGT ")):
+        if all(int(n) in sources for n in re.findall(r"[0-9]+", text)):
+            return []
+    if not text or "NICHT_BELEGT" in text:
+        raise ValueError("Antwortformat")
     claims = []
     for line in text.splitlines():
         if scoped and HEADING.fullmatch(line.strip()):
@@ -52,6 +66,13 @@ def parse_citations(text: str, evidence: Sequence[Evidence], *, scoped: bool) ->
             refs = {int(n) for n in re.findall(r"[0-9]+", match.group())}
             if not refs <= sources.keys():
                 raise ValueError("Quellennummer")
+            # Inline source numbers would become stale when citations are renumbered.
+            if scoped and (
+                label := re.match(r"(Source|Quelle) ([1-9][0-9]{0,3}) (?=states\b|says\b|nennt\b|sagt\b)", claim)
+            ):
+                if refs != {int(label[2])}:
+                    raise ValueError("Quellennummer")
+                claim = ("The source " if label[1] == "Source" else "Die Quelle ") + claim[label.end() :]
             numbers = {n for ref in refs for n in NUMBER.findall(sources[ref])}
             numeric_text = claim
             if scoped:

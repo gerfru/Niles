@@ -359,7 +359,11 @@ requests a citation per statement and separate accounts of unresolved
 conflicts. Edit time alone does not determine which account applies.
 The [parser](../src/niles/actions/outline_citations.py) checks references,
 numbers and simple identifiers against the cited excerpts, not verbatim
-quotes or semantic correctness. Invalid output is withheld in full; after
+quotes or semantic correctness. It removes echoed question lines matching
+the request or its parts, normalizes standalone abstentions, and replaces
+leading labels like `Source 2 states` with unnumbered wording only when
+the sole citation agrees. Derived numbers still need explicit evidence.
+Invalid output is withheld in full; after
 revalidation the reader gets the document links instead of a retry.
 
 Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or

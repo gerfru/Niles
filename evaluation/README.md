@@ -39,7 +39,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval FIELD=outline` | Nur Outline-Abnahme (243 Durchläufe, Docker und laufendes lokales Ollama), mit Verlauf |
 | `make eval FIELD=outline-prompts` | P6: drei Prompts auf denselben gespeicherten P5-Auszügen, nur lokales Qwen |
 | `make eval FIELD=outline-holdout` | P6.3/6.4: adaptive Promptauswahl auf neuen synthetischen Auszügen |
-| `make eval FIELD=outline-models` | P6.5: Qwen3:8B und Qwen3.5:9B mit P4 und Few-Shot vergleichen |
+| `make eval FIELD=outline-models` | P6.5: Qwen-Paar oder `OUTLINE_PAIR=granite-gemma` mit P4 und Few-Shot vergleichen |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
 | `make eval FIELD=grounding` | Nur Feld 06 ausführen |
@@ -532,9 +532,14 @@ Nach dem ersten Lauf nicht mehr als unbekannte Testdaten behandeln.
 
 ### P6.5 – Kontrollierter Modellvergleich
 
-Nur `make eval FIELD=outline-models` startet diesen Versuch. Sauberer Git-Stand,
-laufendes Ollama auf 127.0.0.1:11434 und die beiden lokalen Tags `qwen3:8b`
-und `qwen3.5:9b-q4_K_M` sind erforderlich. Keine Downloads und keine Umstellung
+Je Lauf ein Modellpaar, beide Tags müssen lokal vorliegen:
+
+- `make eval FIELD=outline-models` (Standard): `qwen3:8b` und `qwen3.5:9b-q4_K_M`.
+- `make eval FIELD=outline-models OUTLINE_PAIR=granite-gemma`: `granite4.1:8b-q4_K_M` und `gemma4:12b-it-qat`.
+
+Sauberer Git-Stand und laufendes Ollama auf 127.0.0.1:11434 sind erforderlich.
+Für direkte Vergleiche beide Paare mit demselben Parserstand auswerten.
+Keine Downloads und keine Umstellung
 von Niles. Den gemeinsam genutzten Ollama-Dienst währenddessen möglichst
 freihalten: Der Versuch entlädt jedes Testmodell nach seinem Block aus dem
 Speicher, entfernt aber keine Modelle. Kein Docker oder Athena erforderlich.

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,7 +47,10 @@ Das Tor ist laut erster Quelle grün [1]
 Die zweite Quelle nennt rot [2]
 Die Angaben widersprechen sich, die gültige Farbe bleibt offen [1] [2]"""
 PROMPTS = {"P4": outline.FREE_TEXT_PROMPT, "decision": DECISION, "examples": DECISION + EXAMPLES}
-MODELS = (DIALOG_MODEL, "qwen3.5:9b-q4_K_M")
+MODEL_PAIRS = {
+    "qwen": (DIALOG_MODEL, "qwen3.5:9b-q4_K_M"),
+    "granite-gemma": ("granite4.1:8b-q4_K_M", "gemma4:12b-it-qat"),
+}
 
 
 def contexts(rows):
@@ -119,7 +123,11 @@ async def trial(action, case, mode, seed=42, *, model=None):
             raise RuntimeError("Kontext verändert")
         payload["options"]["seed"] = seed
         if model:
-            if model not in MODELS or not case.get("holdout") or payload["think"] is not False:
+            if (
+                not any(model in pair for pair in MODEL_PAIRS.values())
+                or not case.get("holdout")
+                or payload["think"] is not False
+            ):
                 raise RuntimeError("Modellvergleich nur für synthetische Testfälle ohne Thinking")
             payload["model"] = model
         response = await post(path, json=payload)
@@ -246,12 +254,18 @@ async def main(dest, source=None, digest=None, *, compare_models=False):
         schedule.extend((case, seed) for seed in (43, 44) for case in cases if case["number"] in holdout.REPEAT)
     rows = []
     start = monotonic()
-    blocks = MODELS if compare_models else (None,)
+    if compare_models:
+        pair = os.getenv("OUTLINE_PAIR", "qwen")
+        if pair not in MODEL_PAIRS:
+            raise ValueError("OUTLINE_PAIR muss qwen oder granite-gemma sein")
+        blocks = MODEL_PAIRS[pair]
+    else:
+        blocks = (None,)
     total = len(schedule) * len(modes) * len(blocks)
     checks = {}
     async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False, timeout=120) as client:
         tags = (await client.get("/api/tags")).raise_for_status().json()["models"]
-        required = MODELS if compare_models else (DIALOG_MODEL,)
+        required = blocks if compare_models else (DIALOG_MODEL,)
         models = {m["name"]: m["digest"] for m in tags if m["name"] in required}
         missing = set(required) - models.keys()
         if missing:
