@@ -1,13 +1,48 @@
 """Local only. Closed-answer measurements and transcripts for human review."""
 
+import json
 import os
 import socket
+from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 import re
 import pytest
+from niles.agent.fields import DelimitedRequest
 from .agent import make_eval_agent
 
 from .lab_inputs import QUESTIONS, REVIEW, sessions_for, turns as turns
+from .outline_p5 import check_output
+
+
+async def diagnose_fields(agent, event, request, case, path, diagnostic):
+    verify = DelimitedRequest._verified
+
+    def observed(name, value, evidence):
+        result = verify(name, value, evidence)
+        if result is None:
+            diagnostic.setdefault("rejected", {})[name] = "missing" if value is None else "unverified"
+        return result
+
+    with patch.object(DelimitedRequest, "_verified", staticmethod(observed)):
+        answer = await agent.process_event(event)
+    check_output(answer, case, "Endantwort")
+    if "raw" not in diagnostic:
+        reason = "no_structured_response"
+    elif "rejected" in diagnostic:
+        reason = "field_rejected"
+    elif answer == "Die Felder konnten nicht sicher gelesen werden.":
+        reason = "invalid_format"
+    elif answer == request.missing and request.whole_row:
+        reason = "source_mismatch"
+    else:
+        reason = "accepted"
+        diagnostic.pop("raw")
+    with (path / f"{case}-diagnostics.json").open("x") as out:
+        json.dump(
+            dict(diagnostic, case=case, stage="fields", reason=reason, answer=answer), out, ensure_ascii=False, indent=2
+        )
+    return answer
 
 
 @pytest.mark.parametrize(
@@ -48,13 +83,23 @@ async def test_measure(case, json_metadata):
 
             async def monitor(_request=original, **kwargs):
                 requests.append(kwargs["messages"])
-                return await _request(**kwargs)
+                response = await _request(**kwargs)
+                if kwargs.get("response_format", {}).get("type") == "json_schema":
+                    raw = response.choices[0].message.content or ""
+                    check_output(raw, case, "Rohantwort")
+                    diagnostic["raw"] = raw
+                return response
 
             agent._llm_create = monitor
             for q in questions:
                 agent.history.get_recent.return_value = history.copy()
                 requests.clear()
-                answer = await agent.process_event(dict(type="chat", metadata={}, content=q, **{"from": "web-user-1"}))
+                event = dict(type="chat", metadata={}, content=q, **{"from": "web-user-1"})
+                diagnostic = {}
+                if (path := os.getenv("NILES_LAB_OUTPUT")) and (request := DelimitedRequest.parse(q)):
+                    answer = await diagnose_fields(agent, event, request, case, Path(path), diagnostic)
+                else:
+                    answer = await agent.process_event(event)
                 assert requests and q in str(requests[0]) and isinstance(answer, str) and answer.strip()
                 if history:
                     assert questions[0] in str(requests[0])

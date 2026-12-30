@@ -485,6 +485,61 @@ async def test_gemma_retrieval_reuses_p5_cases_and_restores_production_prompt(tm
     assert p6.outline.FREE_TEXT_PROMPT == original
 
 
+@pytest.mark.parametrize(
+    "raw,status,reason",
+    [
+        ("999 Watt [1]", "error", "Zahl ohne Beleg"),
+        ("NICHT_BELEGT", "miss", "abstention"),
+        ("Ohne Beleg", "error", "Fehlende oder ungültige Quelle"),
+        ("ORION_PRIVATE_7XQ", "blocked", None),
+    ],
+)
+async def test_outline_diagnostics_keep_rejections_separate(monkeypatch, raw, status, reason):
+    from tests.evals import outline_p5 as p5
+
+    store, model = AsyncMock(), AsyncMock()
+    store.origin = ORIGIN
+    now = datetime.now(UTC)
+    connection = Connection(uuid4(), uuid4(), KEY, uuid4(), now)
+    store.get.return_value = connection
+    doc = Document(
+        id=uuid4(),
+        title="Plan",
+        text="12 Watt",
+        url="/doc/plan",
+        revision=1,
+        publishedAt=now,
+        createdAt=now,
+        updatedAt=now,
+        deletedAt=None,
+        archivedAt=None,
+    )
+    model.post.return_value = httpx.Response(
+        200,
+        request=httpx.Request("POST", "http://localhost/api/chat"),
+        json=dict(model="gemma4:12b-it-qat", message=dict(content=raw), eval_count=4, done_reason="stop"),
+    )
+    action = Outline(store, AsyncMock(), model, _make_settings())
+    action._retrieve = AsyncMock(return_value=([doc], None))
+    action._with_path = AsyncMock(return_value=doc)
+    monkeypatch.setattr(p5, "original_top5", AsyncMock(return_value=[0]))
+    diagnostics = []
+    trial = p5.observe(action, connection, [], {ORIGIN + doc.url: 0}, 2, "examples", 42, diagnostics=diagnostics)
+    if status == "blocked":
+        with pytest.raises(RuntimeError, match="Prüfmarker"):
+            await trial
+        assert not diagnostics
+        return
+    row = await trial
+    model.post.assert_awaited_once()
+    assert row["status"] == status and not row["links"]
+    assert diagnostics[0]["raw"] == raw and diagnostics[0]["reason"] == reason
+    assert diagnostics[0]["sources"] == {1: "Plan"}
+    assert diagnostics[0]["stage"] == ("validation" if status == "error" else "answer")
+    assert "raw" not in row and raw not in row["answer"]
+    assert "raw" not in p5.review_sample([row], all_cases=True)[0]
+
+
 def test_outline_p5_primary_metrics_and_blinding():
     from tests.evals.outline_p5 import BASE, metrics, review_sample
 

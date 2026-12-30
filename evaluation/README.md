@@ -41,6 +41,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval FIELD=outline-holdout` | P6.3/6.4: adaptive Promptauswahl auf neuen synthetischen Auszügen |
 | `make eval FIELD=outline-models` | P6.5: Qwen-Paar oder `OUTLINE_PAIR=granite-gemma` mit P4 und Few-Shot vergleichen |
 | `make eval FIELD=outline-gemma` | P6.6: 143 Fälle mit Gemma Few-Shot und echtem Retrieval, optional `GEMMA=e4b` |
+| `make eval FIELD=diagnostics` | P6.13a: Wetterpaar und sechs Outline-Fälle untersuchen, kein Abnahmelauf |
 | `make eval FIELD=tool-models` | P6.7: Qwen3 und Gemma mit simulierten Diensten, mit `GEMMA=e4b` nur E4B |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
@@ -55,6 +56,28 @@ Die Produktbefehle wiederholen die Vorprüfung. Standard ist `gemma4:12b-it-qat`
 Der Ablauf startet einen temporären Ollama-Server auf einem freien Loopback-Port.
 Er benötigt zusätzlichen Arbeitsspeicher. Er beendet den eigenen Server beim Verlassen.
 Den Modellordner kannst du mit OLLAMA_MODELS angeben. Es gibt keinen automatischen Download.
+
+### P6.13a – Ablehnungen nachvollziehen
+
+Nach einem sauberen Commit `make eval FIELD=diagnostics` ausführen. Benötigt
+die Produktvorprüfung, Gemma 12B, Nomic v2 und dieselben Docker-Images wie
+P6.6. Kein Zugriff auf Athena. Der Kurzlauf verwendet den unveränderten
+synthetischen Grundbestand, Seed 42 für Outline und die Fälle 4, 13, 22
+(Suche), 82, 87, 89 (Antwort). Keine Wiederholungen oder Eingriffe.
+
+Im ausgegebenen `DIAGNOSE`-Ordner `WETTER.normal-diagnostics.json` mit
+`WETTER.control-diagnostics.json` vergleichen. `rejected` unterscheidet
+fehlende (`missing`) von nicht belegbaren (`unverified`) Feldwerten.
+`outline-diagnostics.json` enthält Fall, Stufe, Grund, erwartete Dokumente
+und Treffer. `sources` ordnet die lokalen Belegnummern den Titeln zu.
+Die Belegnummer ist nicht die Dokument-ID. `raw` nur bei Diagnosebedarf;
+bei fehlendem Modellaufruf gibt es keine Rohantwort. Marker stoppen den Lauf.
+Die Dateien bleiben privat, nicht hochladen oder als Blindurteile verwenden.
+
+Dieselben Diagnosen liegen beim Gesamtlauf in `lab_dialog` und `outline`.
+Keine zusätzlichen Modellaufrufe pro Fall. Der Kurzlauf erzeugt keinen
+Abnahmeindex: `make eval-report` zeigt weiterhin den letzten regulären Lauf.
+Exit 0 bestätigt die Durchführung, nicht die Richtigkeit der Antworten.
 
 ## Was prüft make eval?
 

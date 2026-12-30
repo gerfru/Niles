@@ -143,7 +143,8 @@ def collect(folder, pin, prefix, env, targets, receipt):
         model = name == "lab_dialog"
         if model:
             shutil.copyfile(folder / "context.json", dest / "context.json")
-        raw = measure(dest, prefix if model else offline, env, [f"tests/evals/{name}.py"])
+        lab_env = dict(env, NILES_LAB_OUTPUT=str(dest)) if model else env
+        raw = measure(dest, prefix if model else offline, lab_env, [f"tests/evals/{name}.py"])
         result = lab_runner.collect(dest, cases, pin, name, raw, raw["exitcode"])
         var = methods.LABS[name]
         sources[var] = str(dest)

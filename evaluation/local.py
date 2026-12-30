@@ -45,6 +45,7 @@ Einzelprüfung: make eval FIELD=memory
   P6.8:        GEMMA=e4b bei outline-gemma oder tool-models für Gemma E4B allein
   P6.9:        FIELD=tool-models GEMMA=12b-blocks (Web an, dann aus, mit Ollama-Zeiten)
   P6.10:       FIELD=tool-models GEMMA=12b-clock (Uhrzeit nach den Werkzeugen)
+  P6.13a:      FIELD=diagnostics (Wetterpaar und sechs Outline-Fälle, keine Abnahme)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit gemma4:12b-it-qat.
@@ -500,6 +501,7 @@ def main(mode, targets=()):
         in (
             "quick",
             "check",
+            "diagnostics",
             "grounding",
             "factuality",
             "moderation",
@@ -592,6 +594,20 @@ def main(mode, targets=()):
         image = field11.load_unique(field11.COMPOSE.read_text())["services"]["evolution_postgres"]["image"]
         ensure(re.fullmatch(r"pgvector/pgvector:pg15@sha256:[0-9a-f]{64}", image), "pgvector-Pin fehlt")
     with isolated(folder, image=image) as (prefix, env, path):
+        if mode == "diagnostics":
+            import suite
+
+            print(f"DIAGNOSE={folder}", flush=True)
+            save(folder / "commit.json", {"commit": pin})
+            targets = [f"tests/evals/lab_dialog.py::test_measure[WETTER.{phase}]" for phase in ("normal", "control")]
+            raw = suite.measure(folder, prefix, dict(env, NILES_LAB_OUTPUT=str(folder)), targets)
+            ensure(raw["summary"].get("passed") == 2 and not raw["exitcode"], "Wetterdiagnose unvollständig")
+            ensure(len(list(folder.glob("WETTER.*-diagnostics.json"))) == 2, "Felddiagnosen fehlen")
+            port = suite.run.local_port(env["LLM_BASE_URL"])
+            command([*PY, "-u", "-m", "tests.evals.outline_p5", str(folder), str(port), "--diagnostics"], check=True)
+            suite.run.pin(pin)
+            print("Diagnose abgeschlossen, keine Abnahme. Ergebnisse im angegebenen Ordner.")
+            return 0
         if mode == "check":
             print("Vorprüfung erfolgreich. Kein Testlauf gestartet.")
             return 0

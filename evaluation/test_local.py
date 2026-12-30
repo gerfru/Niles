@@ -230,6 +230,30 @@ class Workflow(unittest.TestCase):
     def test_tool_models_use_separate_blocks_and_verify_both_reports(self):
         self.check_tool_models(local.TOOL_MODELS)
 
+    def test_diagnostics_only_runs_weather_pair_and_outline_subset(self):
+        def measure(folder, prefix, env, targets):
+            self.assertEqual(env["NILES_LAB_OUTPUT"], str(folder))
+            self.assertEqual(
+                targets, [f"tests/evals/lab_dialog.py::test_measure[WETTER.{p}]" for p in ("normal", "control")]
+            )
+            for phase in ("normal", "control"):
+                local.save(folder / f"WETTER.{phase}-diagnostics.json", {})
+            return dict(summary=dict(passed=2), exitcode=0)
+
+        env = dict(LLM_BASE_URL="http://127.0.0.1:12345/v1")
+        with (
+            patch.object(local, "git", side_effect=["pin", ""]),
+            patch.object(local.os, "umask"),
+            patch.object(local, "isolated", return_value=contextlib.nullcontext(([], env, None))),
+            patch.object(suite, "measure", side_effect=measure),
+            patch.object(local, "command") as launch,
+            patch.object(run, "pin"),
+        ):
+            self.assertEqual(local.main("diagnostics"), 0)
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[0][-2:], ["12345", "--diagnostics"])
+        self.assertEqual(local.history(), [])
+
     def test_e4b_only_runs_one_block_and_report_needs_no_environment(self):
         os.environ["GEMMA"] = "e4b"
         self.check_tool_models(("gemma4:e4b-it-qat",))

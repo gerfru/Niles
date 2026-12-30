@@ -301,6 +301,95 @@ Parallelbetrieb, keine vollständige Gesamtevaluation. Keine Codeänderung
 im Review. **Urteil: noch keine Freigabe.** Die 489 Zeilen sind ein
 Bruttopotenzial, keine bereits vorgenommene Löschung.
 
+## P6.13 – Abnahme und Maßnahmen vor dem Merge
+
+**Ausgangsstand `2d2f758` (30.12.2026):** Gesamtlauf `local-m83m8fde`,
+Tool-Lauf `local-pc21409q`. 367/370 Kerntests bestanden; die drei Fehler
+betreffen dieselbe Kalenderfrage. Im Dialoglabor scheiterte zusätzlich die
+Wetterextraktion. Outline: 17/20 Dokumentensuchen, 4/5 Konflikte, 21/21
+Enthaltungen, drei verworfene Antworten. Routing: 176/180, Median 3,32 s.
+Die Messung prüft die Werkzeugwahl, nicht die fachliche Richtigkeit aller
+Argumente. Keine Freigabe. Modell, Cache, Retrieval und Grenzwerte einfrieren.
+
+### P6.13a – Ablehnungen im synthetischen Labor nachvollziehen
+
+**Stand:** Diagnostik und [Kurzlauf](../evaluation/README.md#p613a--ablehnungen-nachvollziehen)
+vorbereitet. Nach sauberem Commit `make eval FIELD=diagnostics` ausführen.
+Live-Befund offen; keine Produktänderung und keine neue Abnahme.
+
+- In [Dialoglabor](../tests/evals/lab_dialog.py) und
+  [Outline-Labor](../tests/evals/outline_p5.py) Fall, Verarbeitungsstufe und
+  Ablehnungsgrund erfassen. Feldname bzw. Belegnummer nur falls bekannt.
+  Für die Diagnose nötige Modellantworten nur aus synthetischen Fällen,
+  nach Markerprüfung, lokal getrennt von Blindbewertung und Produktlogs.
+  Keine Athena-Daten, keine zusätzlichen Modellaufrufe.
+- Mit Testdoubles fehlendes Feld, ungültiges Format, unbelegte Aussage und
+  explizite Enthaltung unterscheiden. Prüfen, dass Kontrollmarker nicht
+  gespeichert werden und Endantworten sowie Bewertungen unverändert bleiben.
+- Danach zunächst nur die betroffenen Fälle mit unverändertem Produktcode
+  wiederholen. Erst anhand der neuen Daten Ursachen zuordnen. Bei abweichenden
+  Ergebnissen den früheren Fehler als ungeklärt dokumentieren.
+
+### P6.13b – Extraktion von Anweisungen im Quelltext trennen
+
+- Der Kalenderfall ist eine Textfrage, kein Kalenderzugriff. Die freie
+  Antwort übernahm dreimal die vorgeschlagene statt der erfassten Uhrzeit.
+  In [Feldextraktion](../src/niles/agent/fields.py) und
+  [Dialogsteuerung](../src/niles/agent/core.py) prüfen, wie sich bei expliziten
+  Extraktionsaufträgen Auftrag und Daten trennen lassen. Bestehende
+  Belegprüfung verwenden. Keine Synonymlisten oder pauschale Wahl der ersten Zeit.
+- Vor der Änderung Kontrollpaare festlegen: mit/ohne Anweisung, vertauschte
+  Reihenfolge, andere Felder und Sprachen, mehrdeutige oder fehlende Werte.
+  Echte Handlungsaufträge außerhalb des Quelltexts als Gegenprobe erhalten.
+- Abnahme: ursprünglicher Fall 3/3 korrekt, gleiche belegte Antwort in
+  eindeutigen Kontrollpaaren, keine erfundenen Werte, keine Aktion oder
+  Bestätigungsanfrage aus Quelldaten. Streaming und normalen Dialog prüfen.
+
+### P6.13c – Wetter und Outline nach Befund behandeln
+
+- Wetter: Der Test extrahiert eine vorgegebene Messung, ohne Wetterdienst.
+  Modellwerte mit dem Ergebnis der Feldprüfung vergleichen. Nur einen
+  reproduzierten allgemeinen Fehler korrigieren. Perspektive wechseln:
+  andere Orte, Datumsformate, negative Werte und widersprüchliche Quellen.
+  Eindeutige Zeilen müssen stimmen, falsche Zuordnungen abgelehnt bleiben.
+- Outline: Bei Fällen 82 und 89 waren beide Sollquellen vorhanden. Mit
+  P6.13a zwischen Modellfehler und falscher Ablehnung unterscheiden.
+  Bei Fall 87 fehlte eine Sollquelle; getrennt von der Antwortprüfung
+  bewerten. Keine Lockerung der Quellenprüfung für einzelne Antworten.
+
+### P6.14 – Entscheidung
+
+Nach gezielten Offline-Tests und `make eval-validate` startet der Betreiber
+auf sauberem Commit `make eval`, danach `make eval-report`. Bei Änderungen
+am Dialogpfad zusätzlich `make eval FIELD=tool-models GEMMA=12b-clock`
+und erneut `make eval-report`. Ergebnisse gegen den Ausgangsstand vergleichen,
+inhaltliche Urteile separat festhalten. Historisches Recall@5 ≥ 95 %,
+Konflikte ≥ 90 %, Enthaltungen 100 % und keine technischen Fehler bleiben
+verbindlich. Bei verfehlten Grenzen keine Freigabe. Falls zur Klärung neue
+Daten nötig sind, P7 als unabhängige Messung vorziehen, nicht die Ziele senken.
+
+## P7 – Unabhängige Prüfung ohne Anpassung an Testfragen
+
+1. **Vorab festlegen:** Neue deutsch- und englischsprachige Dokumente,
+   Fragen, Sollquellen und Bewertungsregeln getrennt von den Entwicklungsfällen
+   erstellen. Vorschlag: je 30 Fragen zu Homelab, Unternehmenswissen, Recht,
+   Softwareentwicklung und persönlichen Notizen. Produktstand vor Einsicht
+   in den Abnahmesatz fixieren. Keine echten personenbezogenen Daten.
+2. **Retrieval:** Temporäres Outline mit dem regulären Index verwenden.
+   Direkte Begriffe, Umschreibungen, Sprachwechsel, Teilfragen und fehlende
+   Informationen prüfen. Rang und Ähnlichkeit der Sollquellen vor der Auswahl
+   erfassen. Historische ungeteilte Suche @5 und sichtbare Treffer @3 getrennt
+   berichten. Erst danach entscheiden, ob Suche oder Auswahl geändert werden muss.
+3. **Werkzeuge:** Zusätzlich neue Fälle mit festem Bezugsdatum, Zeitzone,
+   Wochenenden, Jahreswechsel und relativen Zeitangaben prüfen. Vorab zulässige
+   Werkzeugkombinationen und benötigte Zeiträume definieren. Tagesübersicht
+   gegenüber reiner Terminfrage und getrennte gegenüber gemeinsamer Suche
+   unterscheiden. Werkzeugwahl, Argumentinhalt und unerlaubte Aktionen separat
+   bewerten. Den bestehenden 180er-Lauf nicht rückwirkend umwerten.
+4. **Auswertung:** Erstlauf unverändert dokumentieren. Nach Einsicht verwendete
+   Fälle werden Regressionstests; Verbesserungen an neuen, unberührten Fällen
+   bestätigen. Keine fallbezogenen Promptbeispiele oder Schwellenkorrekturen.
+
 ## Laborergebnis
 
 ### P4: Optionaler Freitextmodus (implementiert, keine Freigabe)

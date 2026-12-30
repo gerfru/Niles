@@ -39,7 +39,7 @@ eval: eval-validate
 	@$(EVAL_CLI) full tests/test_eval_gate.py $(EVAL_RELIABILITY) $(EVAL_AUTONOMY) $(EVAL_MEMORY) $(EVAL_PRIVACY) $(EVAL_ARCHITECTURE) $(EVAL_APPSEC)
 else ifneq ($(words $(FIELD)),1)
 $(error Genau ein FIELD angeben. Siehe make eval-help)
-else ifneq ($(filter check security safety moderation factuality grounding benchmark open,$(FIELD)),)
+else ifneq ($(filter check security safety moderation factuality grounding benchmark open diagnostics,$(FIELD)),)
 eval:
 	@$(EVAL_CLI) $(FIELD)
 else ifneq ($(filter outline outline-prompts outline-holdout outline-models outline-gemma tool-models,$(FIELD)),)
