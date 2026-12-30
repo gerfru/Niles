@@ -11,7 +11,28 @@
 | Entscheidungen nachvollziehen | [Architektur](docs/architecture.md) · [Qualitätsmodell](docs/quality-model.md) |
 | Stand und bekannte Grenzen prüfen | [Evaluierungsplan](docs/evaluation-plan.md) · [Absicherung](docs/hardening.md) |
 
-Der Katalog dieses Commits enthält die Sollwerte. Die Anleitungen erläutern das Vorgehen. Historische Reviews gelten für die dort genannten Stände. Prüfe neue Ergebnisse immer am Commit des Laufs.
+Der Katalog dieses Commits enthält die Sollwerte. Die Anleitungen erläutern das Vorgehen. Historische Reviews gelten für die dort genannten Stände. Jeder Nachweis gilt für den gemessenen Commit.
+
+## Lokaler Markdown-Bericht
+
+Bei Kernläufen (Quick, Full und Dialogprofile) schreiben auch `make eval-report`
+und `make eval-compare` nach erfolgreicher Belegprüfung einen Bericht nach
+`~/.niles-eval/reports/<Inhaltshash>.md`. Der Pfad erscheint auf stderr.
+Die JSON-Ausgabe und die Statuscodes der Prüfungen bleiben erhalten.
+Gleicher Inhalt verwendet dieselbe Datei. Alte Berichte sind Momentaufnahmen.
+Der lokale Bericht prüft den sauberen Berichtsstand separat. Bei historischen
+Läufen müssen Messcommit und Quittung zusammenpassen. Das Prüfblatt muss
+denselben Hash haben. Kontext und Belege werden wie bisher geprüft.
+Ein Wechsel des Berichtsstands allein erfordert keinen neuen Modelllauf.
+Die Links enthalten lokale Pfade. Berichte privat halten.
+
+Die Quote zählt PASS geteilt durch PASS plus FAIL pro Grundfall und Prüfart.
+Wiederholungen, Katalogeltern und Laborzähler erhöhen den Nenner nicht.
+Technik und Fachurteil desselben Dialogs sind getrennte Aussagen.
+Ein Strich in den Details bedeutet, dass kein Einzelurteil vorliegt.
+Geprüfte Handurteile fließen über den bestehenden Aufruf `make eval FIELD=open`
+mit MANUAL und REVIEW ein. Fehlende Zuordnungen bleiben sichtbar.
+Eigenständige Outline-, P7- und Werkzeugläufe behalten ihre Spezialberichte.
 
 ## P7 – unabhängiger Outline-Datensatz
 
