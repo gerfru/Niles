@@ -110,6 +110,64 @@ als [vorher, nachher]. Ein fehlender Fall hat den Wert null. Ein Vergleich
 ohne vollständige Zusatzbelege liefert null statt einer leeren Änderungsliste.
 Die Änderungen sind Beobachtungen. Prüfe ihre Ursache gesondert.
 
+### P6.15 – Entscheidungen und Arbeitsliste
+
+- **PR:** `make eval-validate` und betroffene Offline-Tests. Neue Fehler
+  oder fehlende Pflichtprüfungen blockieren. Ein Merge ist keine Freigabe.
+- **Qualität:** `make eval-report` bzw. `make eval-compare` auf passenden
+  Läufen. `overview` nennt Modus, Commit und gegebenenfalls den vorherigen
+  Commit. Die Übersicht trennt neue und behobene automatische Kernfehler,
+  unvollständige Stufen, Katalogzahlen und Outline-Blocker. Ohne Basis
+  bedeutet `no_baseline` nicht „unverändert“. Bei abweichenden Outline-
+  Protokollen oder Modellen bleibt der Kernvergleich sichtbar, der
+  Outline-Teil meldet `not_comparable` mit Grund und der Befehl bleibt
+  nicht erfolgreich. Ungültige Quittungen werden weiterhin abgelehnt.
+- **Audit:** `make eval FIELD=open` für den Kernlauf. Wie bisher müssen
+  Commit und Prüfblatt passen. Für den letzten Gesamtlauf nach einem
+  Werkzeuglauf explizit RUN, RECEIPT, PIN und CONTEXT angeben.
+  `pending` ist die vollständige Liste. `worklist` bündelt nur gleiche
+  Belege mit gleichem Verfahren, Soll, Gegenprobe und Abhängigkeiten.
+  `overview.outstanding` zählt Gruppen, keine Katalogzeilen. `investigate`
+  = Fehler, `measure` = Messung fehlt, `review` = Beleg prüfen, `clarify`
+  = Zuordnung offen, `dependencies` = erst die genannten Kinder klären.
+  `risk: unknown` bedeutet keine belegte Einstufung, nicht geringes Risiko.
+  `probe_worklist` trennt vorhandene Laborprotokolle von manuellen und
+  externen Messungen. Importierte Laborfälle nicht nochmals zählen.
+  Ohne angeforderte Arbeitsliste sind die entsprechenden Zähler `null`.
+
+`sample` zieht reproduzierbar je Regel einen bestandenen Test bzw. Dialog
+(SHA-256-Rang mit Seed 42, Wiederholungen gebündelt). `outline_review`
+zeigt bei Gesamtläufen die lokalen Handurteile separat. Die Outline-
+Stichprobe enthält nur bereits als korrekt beurteilte Hauptfälle, je einen
+pro Modus, Sprache und Fallgruppe. Keine Stichprobe ersetzt offene
+Pflichtprüfungen. Bei kritischem übersehenem Fehler die betroffene
+Automatik aussetzen. Im privaten Bericht je Release aktive Minuten,
+delegierten Aufwand, offene Pflichten und Stichprobenfehler festhalten;
+nach drei regulären Läufen gegen das 15-Minuten-Ziel prüfen.
+
+**Optionaler Schattenvergleich:** Nur für synthetische Blinddaten.
+Kein Modell wird installiert oder aufgerufen. Erst unabhängige Referenzen
+einholen, Kalibrierung und Kontrolle nach Grundfall trennen und vorab
+Stichprobenumfang und Fehlertoleranzen festlegen. Für einen lokal erzeugten
+Kontrollsatz kann neben `blind.json` eine separate `shadow.json` liegen:
+
+```json
+{
+  "blind_sha256": "<SHA-256 der Blinddatei>",
+  "model_digest": "<64 kleine Hexzeichen des unabhängigen Bewerters>",
+  "rubric": "v1",
+  "proposals": {"<Blind-ID>": {"label": "correct", "sources": [1]}}
+}
+```
+
+Labels wie P6.2, zusätzlich `unknown`. Quellenpositionen sind einsbasiert;
+bei Unsicherheit oder leerer Quellenliste ist `[]` zulässig. `shadow`
+vergleicht nur die Überschneidung mit vorhandenen Handurteilen, trennt
+falsche Annahmen, falsche Ablehnungen und Enthaltungen. `compared: 0`
+belegt keine Übereinstimmung. Die Datei ist ein nicht quittierter Hinweis,
+kein Nachweis der Modellherkunft. Sie ändert weder `reviews.json` noch
+Abnahmequoten oder Freigaben. Keine privaten Belege an externe Dienste geben.
+
 Die Ausgabe RUN zeigt auf den Kernordner. Daneben liegen `index.json`,
 `suite.json` und die unter `folder` genannten Unterordner. Verwende
 `pairs-…` für PAIRS und `probes-…` für PROBES. Für die spätere Laborprüfung
@@ -667,7 +725,15 @@ Mit sauberem Git-Stand und lokalem `gemma4:e4b-it-qat` nacheinander starten:
 Qwen und Gemma 12B werden nicht benötigt. Ohne `GEMMA=e4b` gelten die
 ursprünglichen Läufe. `make eval-report` nach jedem Lauf ohne Zusatz aufrufen;
 Exit 1 bei offener Fachprüfung ist erwartet. Frühere Berichte bleiben erhalten.
-Modellübergreifend die Berichte separat vergleichen, nicht `make eval-compare`.
+`make eval-compare` prüft beide Werkzeugquittungen. Bei unterschiedlicher
+Modellgruppe, fehlender Zeitbasis (ältere Läufe), abweichendem lokalem Tag,
+Schema, Fallprotokoll, Modellprofil oder Reihenfolge nur Einzelwerte und
+`not_comparable` verwenden. `changes` trennt Routing und zusätzliche
+Zeit-/Aufgabenprüfung je ID, Webmodus und Wiederholung. Der historische
+`correct`-Wert bleibt unverändert. `scope` prüft nur deklarierte Fälle:
+Vorhersage ab heute einschließlich Zieltag, Kalenderdatum und bei einer
+Tagesübersicht zusätzlich Aufgaben. Ein Datumswechsel während der Messung
+bleibt offen. Die Prüfung belegt keine Vollständigkeit echter Vikunja-Daten.
 Ziele: mindestens 90 % fachlich richtige RAG-Hauptfälle, mindestens 95 %
 korrekte Werkzeugentscheidungen und höchstens 4 s Median über alle 180.
 
