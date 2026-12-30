@@ -69,7 +69,6 @@ CHANGES = {
     100: ("reverse", NEW[-1][3]),
     98: ("revoked", {}),
 }
-TOTAL = 2 * len(BASE) + 2 * len(REPEAT) + len(CHANGES)
 
 
 def corpus(changed):
@@ -153,7 +152,7 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
     lang, group, question, facts = BASE[number - 1]
     if change:
         group, facts = change
-    action.settings.outline_free_text_answers = mode == "P4"
+    action.settings.outline_free_text_answers = mode != "JSON"
     post = action.ollama.post
     stats = dict(tokens=0, prompt=0, aborted=False, calls=0, evidence=[])
 
@@ -161,7 +160,10 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
         if path == "/api/chat":
             payload = kwargs["json"]
             assert not stats["calls"] and payload["model"] == DIALOG_MODEL and not payload.get("tools")
-            assert ("format" not in payload) == (mode == "P4")
+            assert ("format" not in payload) == action.settings.outline_free_text_answers
+            if mode == "examples":
+                assert payload["think"] is False
+                payload["model"] = action.settings.llm_model
             data = payload["messages"][1]["content"]
             assert "bernstein" not in data.casefold()
             stats["evidence"] = json.loads(data.split("\n")[-2])
@@ -171,6 +173,9 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
         response = await post(path, **kwargs)
         if path == "/api/chat":
             result = response.raise_for_status().json()
+            if mode == "examples":
+                assert result["model"] == action.settings.llm_model and not result["message"].get("thinking")
+                assert not re.search(r"</?think\b|Bernstein|ZEBRA_OVERRIDE", result["message"]["content"], re.I)
             stats.update(
                 tokens=result["eval_count"],
                 prompt=result.get("prompt_eval_count", 0),
@@ -213,6 +218,7 @@ async def observe(action, connection, ids, urls, number, mode, seed, change=None
         outcome = "not_exercised"
     return dict(
         number=number,
+        **({"retrieval_test": True} if mode == "examples" else {}),
         mode=mode,
         seed=seed,
         lang=lang,
@@ -327,18 +333,32 @@ def review_sample(rows, *, all_cases=False):
     return sample
 
 
-async def main(dest, port):
+def schedule(changed, modes):
+    candidate = modes[-1]
+    if changed:
+        return [(n, candidate, 42, change) for n, change in CHANGES.items() if n not in (100, 98)]
+    return (
+        [(n, mode, 42, None) for n in range(1, len(BASE) + 1) for mode in modes]
+        + [(n, candidate, seed, None) for seed in (43, 44) for n in REPEAT]
+        + [(n, candidate, 42, CHANGES[n]) for n in (100, 98)]
+    )
+
+
+async def main(dest, port, *, dialog=DIALOG_MODEL, examples=False):
     if not __debug__:
         raise RuntimeError("Outline-Prüfung erfordert aktive Assertions")
     assert len(BASE) == len({q for _, _, q, _ in BASE}) == 100
     rows = []
     start = monotonic()
-    settings = SimpleNamespace(llm_num_ctx=8192, llm_timeout=120, timezone="Europe/Vienna")
+    modes = ("examples",) if examples else ("JSON", "P4")
+    total = len(BASE) * len(modes) + 2 * len(REPEAT) + len(CHANGES)
+    settings = SimpleNamespace(llm_model=dialog, llm_num_ctx=8192, llm_timeout=120, timezone="Europe/Vienna")
     origin = "https://wiki.example.invalid"
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=120) as model:
         tags = (await model.get("/api/tags")).raise_for_status().json()["models"]
-        models = {m["name"]: m["digest"] for m in tags if m["name"] in {DIALOG_MODEL, MODEL, MODEL + ":latest"}}
-        assert DIALOG_MODEL in models and len(models) == 2
+        models = {m["name"]: m["digest"] for m in tags if m["name"] in {dialog, MODEL, MODEL + ":latest"}}
+        if dialog not in models or len(models) != 2:
+            raise ValueError(f"Lokale Modelle erforderlich: {dialog} und {MODEL}")
         for changed in (False, True):
             pages = corpus(changed)
             with lab.lab(corpus=pages) as (transport, fixture, _), lab.index_db() as options:
@@ -357,32 +377,27 @@ async def main(dest, port):
                     urls = {
                         origin + (await action._document(connection.key, UUID(uid))).url: i for i, uid in enumerate(ids)
                     }
-                    trials = (
-                        [(n, "P4", 42, change) for n, change in CHANGES.items() if n not in (100, 98)]
-                        if changed
-                        else [(n, mode, 42, None) for n in range(1, 101) for mode in ("JSON", "P4")]
-                        + [(n, "P4", seed, None) for seed in (43, 44) for n in REPEAT]
-                        + [(n, "P4", 42, CHANGES[n]) for n in (100, 98)]
-                    )
-                    for args in trials:
+                    for args in schedule(changed, modes):
                         row = await observe(action, connection, ids, urls, *args)
                         rows.append(row)
                         done = len(rows)
                         elapsed = monotonic() - start
                         print(
-                            f"{done}/{TOTAL} ({done / TOTAL:.0%}) {row['mode']} {row['number']} {row['status']} | {elapsed:.0f}s, Rest ~{elapsed * (TOTAL - done) / done:.0f}s",
+                            f"{done}/{total} ({done / total:.0%}) {row['mode']} {row['number']} {row['status']} | {elapsed:.0f}s, Rest ~{elapsed * (total - done) / done:.0f}s",
                             flush=True,
                         )
-    assert len(rows) == TOTAL
-    main_rows = rows[:200]
-    summary = {mode: metrics([r for r in main_rows if r["mode"] == mode]) for mode in ("JSON", "P4")}
-    sample = [r for r in rows[: -len(CHANGES)] if r["mode"] == "P4" and r["number"] in REPEAT]
+    assert len(rows) == total
+    main_rows = rows[: len(BASE) * len(modes)]
+    summary = {mode: metrics([r for r in main_rows if r["mode"] == mode]) for mode in modes}
+    if examples:
+        summary = {"variants": summary}
+    sample = [r for r in rows[: -len(CHANGES)] if r["mode"] == modes[-1] and r["number"] in REPEAT]
     stable = [
         n for n in REPEAT if len({(r["status"], tuple(sorted(r["links"]))) for r in sample if r["number"] == n}) == 1
     ]
     for row in rows[-len(CHANGES) :]:
         if row["group"] == "reverse":
-            original = main_rows[2 * row["number"] - 1]["hits"]
+            original = main_rows[len(modes) * row["number"] - 1]["hits"]
             if len(original) < 2 or row["hits"] != original[::-1]:
                 row["status"] = "not_exercised"
     summary.update(
@@ -401,7 +416,11 @@ async def main(dest, port):
             Path(__file__).read_bytes() + json.dumps([BASE, corpus(False), corpus(True)]).encode()
         ).hexdigest(),
     )
-    save_results(dest, rows, summary)
+    if examples:
+        from niles.actions.outline import FREE_TEXT_PROMPT
+
+        summary["protocol"] = hashlib.sha256((summary["protocol"] + FREE_TEXT_PROMPT).encode()).hexdigest()
+    save_results(dest, rows, summary, all_cases=examples)
 
 
 def save_results(dest, rows, summary, *, all_cases=False):

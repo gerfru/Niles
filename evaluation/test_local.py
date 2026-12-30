@@ -226,6 +226,45 @@ class Workflow(unittest.TestCase):
         path.write_text(json.dumps({"a": "correct", "b": "partial", "c": "correct"}))
         self.assertEqual(suite.prompt_review(self.base)["adaptive"]["accuracy"], 0.5)
 
+    def test_tool_models_use_separate_blocks_and_verify_both_reports(self):
+        @contextlib.contextmanager
+        def isolated(folder, *, tool_model):
+            path = folder / "context.json"
+            local.save(path, dict(model=tool_model, model_digest="ab" * 32))
+            yield [], {"LLM_MODEL": tool_model}, path
+
+        def compare(args, *, env, check):
+            self.assertEqual(args[-1], "--compare")
+            local.save(Path(args[-2]), dict(model=env["LLM_MODEL"], summary={"total_correct": 150}))
+
+        with (
+            patch.object(local, "git", side_effect=["pin", ""]),
+            patch.object(local, "isolated", isolated),
+            patch.object(local, "command", compare),
+            patch.object(run, "pin"),
+            patch.object(local.os, "umask"),
+        ):
+            self.assertEqual(local.main("tool-models"), 1)
+        record = local.history()[0]
+        folder = Path(record["run"])
+        self.assertEqual(set(run.read(folder / "summary.json")), set(local.TOOL_MODELS))
+        (folder / "gemma4" / "routing.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Werkzeugantworten"):
+            local.report(record)
+
+    def test_retrieval_interventions_do_not_inflate_primary_accuracy(self):
+        local.save(
+            self.base / "answers.json",
+            [
+                dict(mode="examples", retrieval_test=True, review_id=k, seed=42, intervention=k == "b")
+                for k in ("a", "b")
+            ],
+        )
+        local.save(self.base / "reviews.json", {"a": "partial", "b": "correct"})
+        result = suite.prompt_review(self.base)["examples"]
+        self.assertEqual(result["accuracy"], 0)
+        self.assertEqual(result["interventions"], {"correct": 1})
+
     def test_model_review_separates_parser_and_answer_failures(self):
         local.save(
             self.base / "answers.json",

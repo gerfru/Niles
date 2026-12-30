@@ -324,8 +324,15 @@ async def main(dest, source=None, digest=None, *, compare_models=False):
     p5.save_results(dest, rows, summary, all_cases=True)
 
 
+async def gemma_retrieval(dest):
+    with patch.object(outline, "FREE_TEXT_PROMPT", PROMPTS["examples"]):
+        await p5.main(dest, 11434, dialog=MODEL_PAIRS["granite-gemma"][1], examples=True)
+
+
 if __name__ == "__main__":
-    if sys.argv[2:] == ["--models"]:
+    if sys.argv[2:] == ["--gemma"]:
+        asyncio.run(gemma_retrieval(Path(sys.argv[1])))
+    elif sys.argv[2:] == ["--models"]:
         asyncio.run(main(Path(sys.argv[1]), compare_models=True))
     elif sys.argv[2:] == ["--holdout"]:
         asyncio.run(main(Path(sys.argv[1])))

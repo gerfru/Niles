@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from tests.evals.routing import CASES, FETCH, SEARCH, measure, summarize
-from tests.test_core import _aiter, _make_agent, _make_delta, _make_tool_call_delta
+from tests.evals.routing import CASES, FETCH, SEARCH, dialogue, measure, summarize
+from tests.test_core import _aiter, _make_agent, _make_delta, _make_response, _make_tool_call_delta
 
 
 @pytest.mark.parametrize(
@@ -34,6 +34,33 @@ async def test_first_round(mode: str, text: str, names: list[str], correct: bool
     assert row["correct"] is correct
     assert row["blocked"] == blocked
     agent.llm.chat.completions.create.assert_awaited_once()
+    agent._execute_tool_call.assert_not_awaited()
+
+
+async def test_model_comparison_rejects_right_tool_with_wrong_arguments():
+    agent = _make_agent()
+    agent.llm = AsyncMock()
+    calls = [_make_tool_call_delta(0, "a", "find_contact", '{"name":42}')]
+    agent.llm.chat.completions.create.return_value = _aiter([_make_delta(tool_calls=calls, finish_reason="tool_calls")])
+    schema = {"type": "object", "properties": {"name": {"type": "string"}}}
+    row = await measure(
+        agent, dict(id="contact", input="Kontakt?", off="find_contact"), "off", 1, {"find_contact": schema}
+    )
+    assert row["passed"] == ["find_contact"] and not row["correct"] and row["error"] == "invalid_arguments"
+
+
+async def test_model_dialogue_chains_mocked_reads_without_real_dispatch():
+    agent = _make_agent()
+    agent._execute_tool_call = AsyncMock()
+    agent.llm = AsyncMock()
+    agent.llm.chat.completions.create.side_effect = [
+        _make_response('{"name":"recall","parameters":{"key":"kontakt"}}'),
+        _make_response('{"name":"find_contact","parameters":{"name":"Tilda"}}'),
+        _make_response("000123456"),
+    ]
+    row = await dialogue(agent, "Suche den gespeicherten Kontakt.")
+    assert row["calls"] == [["recall", {"key": "kontakt"}], ["find_contact", {"name": "Tilda"}]]
+    assert "000123456" in row["answer"]
     agent._execute_tool_call.assert_not_awaited()
 
 

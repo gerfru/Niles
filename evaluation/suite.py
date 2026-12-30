@@ -60,7 +60,9 @@ def outline(dest, port):
 def outline_changes(before, after):
     if before["protocol"] != after["protocol"] or before["models"] != after["models"]:
         raise ValueError("Outline-Vergleich erfordert dasselbe Prüfblatt und dieselben Modelle")
-    keys = ("variants",) if "variants" in after else ("JSON", "P4", "stable", "changes")
+    keys = ("variants",) if "variants" in after else ("JSON", "P4")
+    if "changes" in after:
+        keys += ("stable", "changes")
     return {key: [before[key], after[key]] for key in keys if before[key] != after[key]}
 
 
@@ -81,15 +83,17 @@ def prompt_review(folder):
         def counts(items, key="review_id"):
             return Counter(reviews.get(r[key], "open") for r in items)
 
-        if not group[0].get("holdout"):
+        if not group[0].get("holdout") and not group[0].get("retrieval_test"):
             result[mode] = dict(counts(group))
             continue
-        primary = counts(r for r in group if r["seed"] == 42)
+        primary = counts(r for r in group if r["seed"] == 42 and not r.get("intervention"))
         result[mode] = dict(
             primary=dict(primary),
             repeats=dict(counts(r for r in group if r["seed"] != 42)),
             accuracy=None if primary["open"] else primary["correct"] / primary.total(),
         )
+        if group[0].get("retrieval_test"):
+            result[mode]["interventions"] = dict(counts(r for r in group if r["intervention"]))
         if "raw_review_id" in group[0]:
             main = [r for r in group if r["seed"] == 42]
             raw = counts(main, "raw_review_id")

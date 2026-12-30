@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
-OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models")
+OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models", "outline-gemma")
+TOOL_MODELS = ("qwen3:8b", "gemma4:12b-it-qat")
 HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
 make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
@@ -37,6 +38,8 @@ Einzelprüfung: make eval FIELD=memory
                outline-prompts (P6: drei Prompts mit identischen lokalen P5-Auszügen)
                outline-holdout (P6.4: P4, Beispiele und adaptive Auswahl, 192 Aufrufe)
                outline-models (P6.5: Qwen-Paar oder OUTLINE_PAIR=granite-gemma, Vorprüfungen + 256 Aufrufe)
+               outline-gemma (P6.6: Gemma Few-Shot, Docker und Ollama, 143 Fälle)
+  Werkzeuge:   tool-models (P6.7: Qwen3 vs. Gemma, isoliertes Ollama, simulierte Dienste)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -139,7 +142,7 @@ def context(folder, model, ollama, database=None):
     values.update(
         model=model["name"],
         model_digest=model["digest"],
-        models=run.model_set({"dialog": os.environ.get("LLM_MODEL", "qwen3:8b")}, [model]),
+        models=run.model_set({"dialog": model["name"]}, [model]),
         quantization=model["details"]["quantization_level"],
         prompt=sha(ROOT / "config/soul.md"),
     )
@@ -253,7 +256,7 @@ def postgres(image, env):
 
 
 @contextmanager
-def isolated(folder, *, image=None):
+def isolated(folder, *, image=None, tool_model=None):
     ensure(
         sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file(),
         "Automatische Isolation benötigt macOS und sandbox-exec.",
@@ -263,8 +266,8 @@ def isolated(folder, *, image=None):
         importlib.metadata.version(package)
     ollama = shutil.which("ollama")
     ensure(ollama, "Ollama fehlt im PATH")
-    name = os.getenv("LLM_MODEL", "qwen3:8b")
-    ensure(name == "qwen3:8b", "Niles benötigt qwen3:8b")
+    name = tool_model or os.getenv("LLM_MODEL", "qwen3:8b")
+    ensure(name in TOOL_MODELS if tool_model else name == "qwen3:8b", "Nicht unterstütztes Dialogmodell")
     models = Path(os.getenv("OLLAMA_MODELS", Path.home() / ".ollama/models")).resolve()
     ensure(models.is_dir(), "Lokaler Ollama-Modellordner fehlt")
     import field11
@@ -299,6 +302,8 @@ def isolated(folder, *, image=None):
         OLLAMA_NUM_PARALLEL="1",
         OLLAMA_MAX_LOADED_MODELS="2" if image else "1",
     )
+    if tool_model:
+        server["OLLAMA_CONTEXT_LENGTH"] = env["LLM_NUM_CTX"] = "8192"
     with (folder / "ollama.log").open("x") as log:
         proc = subprocess.Popen(  # noqa: S603
             [*sandbox(), ollama, "serve"],
@@ -325,6 +330,8 @@ def isolated(folder, *, image=None):
                 database = dict(image=image, embedding=embedding["digest"], sandbox="localhost:dynamic-db-port")
             api(port, "generate", {"model": name, "prompt": "", "stream": False, "keep_alive": "30m"})
             (model,) = [m for m in api(port, "ps")["models"] if m["name"] == name]
+            if tool_model:
+                ensure(model["context_length"] == 8192, "Werkzeugvergleich benötigt 8192 Kontexttokens")
             ensure(proc.poll() is None, "Ollama wurde beendet")
             path = context(folder, model, ollama, database)
             print("Modell", name, model["digest"], "Kontext", path, flush=True)
@@ -350,7 +357,9 @@ def attach_suite(record):
         saved = json.loads(index.read_text())
         if saved.get("suite") and all(v == saved.get(k) for k, v in record.items() if k != "context"):
             record.update(suite=saved["suite"], pin=saved["pin"])
-        if saved.get("mode") in OUTLINE_MODES and all(v == saved.get(k) for k, v in record.items() if k != "context"):
+        if saved.get("mode") in (*OUTLINE_MODES, "tool-models") and all(
+            v == saved.get(k) for k, v in record.items() if k != "context"
+        ):
             record.update(saved)
 
 
@@ -375,6 +384,20 @@ def select(compare):
 
 
 def report(record, old=None, *, pending=False):
+    if record.get("mode") == "tool-models":
+        ensure(not old, "Der Werkzeugvergleich enthält bereits beide Modelle. make eval-report verwenden.")
+        folder = Path(record["run"])
+        ensure(sha(folder / "summary.json") == record["receipt"], "Werkzeugbericht verändert")
+        summary = json.loads((folder / "summary.json").read_text())
+        for name, item in summary.items():
+            ensure(
+                name in TOOL_MODELS and sha(folder / name.split(":")[0] / "routing.json") == item["sha256"],
+                "Werkzeugantworten verändert",
+            )
+        ensure(set(summary) == set(TOOL_MODELS), "Modellpaar unvollständig")
+        print(json.dumps(dict(run=str(folder), commit=record["pin"], tools=summary), indent=2))
+        print("Keine Freigabe: Dialoge und Werkzeugargumente fachlich prüfen.", file=sys.stderr)
+        return 1
     if record.get("mode") in OUTLINE_MODES:
         import suite
 
@@ -476,6 +499,7 @@ def main(mode, targets=()):
             "safety",
             "security",
             "benchmark",
+            "tool-models",
             "full",
             *OUTLINE_MODES,
         ),
@@ -495,14 +519,37 @@ def main(mode, targets=()):
     ensure(not BASE.resolve().is_relative_to(ROOT), "Laufordner außerhalb des Repositorys erforderlich")
     BASE.mkdir(mode=0o700, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
+    if mode == "tool-models":
+        import run
+
+        dest = folder / "tools"
+        dest.mkdir(mode=0o700)
+        print(f"RUN={dest}", flush=True)
+        summary = {}
+        for name in TOOL_MODELS:
+            block = dest / name.split(":")[0]
+            block.mkdir(mode=0o700)
+            with isolated(block, tool_model=name) as (prefix, env, path):
+                output = block / "routing.json"
+                command(
+                    [*prefix, *PY, "-u", "-m", "tests.evals.routing", str(output), "--compare"], env=env, check=True
+                )
+                data = run.read(output)
+                ctx = run.read(path)
+                ensure(data["model"] == ctx["model"] == name, "Falsches Testmodell")
+                summary[name] = dict(data["summary"], digest=ctx["model_digest"], sha256=sha(output))
+        run.pin(pin)
+        record = dict(mode=mode, pin=pin, run=str(dest), receipt=save(dest / "summary.json", summary))
+        save(folder / "index.json", record)
+        return report(record)
     if mode in OUTLINE_MODES:
         import suite
 
         dest = folder / "outline"
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
-        if mode in ("outline-holdout", "outline-models"):
-            flag = "--models" if mode == "outline-models" else "--holdout"
+        if mode in ("outline-holdout", "outline-models", "outline-gemma"):
+            flag = "--" + mode.removeprefix("outline-")
             command([*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), flag], check=True)
         elif mode == "outline-prompts":
             source = next((r for r in history() if r["mode"] == "outline"), None)
