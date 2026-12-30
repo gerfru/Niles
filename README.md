@@ -57,9 +57,9 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 
 ### Intelligence
 
-- Local LLM agent with tool-call loop (Ollama, qwen3:8b, max 5 rounds)
+- Local LLM agent with tool-call loop (Ollama, gemma4:12b-it-qat, max 5 rounds)
 - Notion RAG knowledge base: sync, chunk, embed, pgvector search (nomic-embed-text-v2-moe)
-- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Qwen; answers are optional. Read-only, web chat only, disabled by default. [Results and limitations](docs/Masterplan.md#laborergebnis).
+- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Gemma; answers are optional. Read-only, web chat only, disabled by default. [Results and limitations](docs/Masterplan.md#laborergebnis).
 - Web search (Brave LLM Context API) + web page extraction (trafilatura, SSRF-protected)
   - When enabled globally, the chat magnifier lets the model search as needed (default) or blocks both search and page fetching. The browser remembers this choice across reloads.
   - Each search returns extracted passages from up to five sources, with a target budget of 2,048 tokens. The local model can request a time filter or read a specific page if needed. No automatic second search or page fetch.
@@ -109,7 +109,7 @@ cp .env.example .env
 # Also set independent NILES_API_KEY, SESSION_SECRET and VIKUNJA_JWT_SECRET values.
 
 # 2. Pull the LLM model
-ollama pull qwen3:8b
+ollama pull gemma4:12b-it-qat
 
 # 3. Verify the gateway networks on the Docker host
 docker network inspect proxy gateway-niles gateway-whatsapp gateway-vikunja >/dev/null
@@ -173,7 +173,7 @@ in CI (bandit, semgrep, pip-audit, Trivy, gitleaks, detect-secrets).
 |-------|-----------|
 | Backend | FastAPI (Python 3.14) · uvicorn |
 | Web UI | Jinja2 · htmx · Tailwind CSS · SSE |
-| LLM | Ollama (local, qwen3:8b) |
+| LLM | Ollama (local, gemma4:12b-it-qat) |
 | Embeddings | nomic-embed-text-v2-moe (Ollama, 768d) |
 | Database | PostgreSQL 15 · pgvector · Alembic |
 | WhatsApp | Evolution API v2.3.7 |
@@ -219,7 +219,7 @@ uv sync --frozen --extra dev
 # Run tests
 uv run pytest tests/ -v
 
-# Optional local routing benchmark (Ollama on 127.0.0.1:11434, qwen3:8b)
+# Optional local routing benchmark (Ollama on 127.0.0.1:11434, gemma4:12b-it-qat)
 uv run --frozen python -m tests.evals.routing /tmp/niles-routing.json
 
 # Run pre-commit hooks

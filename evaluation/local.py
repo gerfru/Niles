@@ -47,7 +47,7 @@ Einzelprüfung: make eval FIELD=memory
   P6.10:       FIELD=tool-models GEMMA=12b-clock (Uhrzeit nach den Werkzeugen)
   Auswertung:  open trace pairs probes
 
-Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
+Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit gemma4:12b-it-qat.
 Details und manuelle Parameter siehe evaluation/README.md."""
 PROFILE = r"""(version 1)
 (allow default)
@@ -271,8 +271,8 @@ def isolated(folder, *, image=None, tool_model=None):
         importlib.metadata.version(package)
     ollama = shutil.which("ollama")
     ensure(ollama, "Ollama fehlt im PATH")
-    name = tool_model or os.getenv("LLM_MODEL", "qwen3:8b")
-    ensure(name in (*TOOL_MODELS, E4B) if tool_model else name == "qwen3:8b", "Nicht unterstütztes Dialogmodell")
+    name = tool_model or os.getenv("LLM_MODEL", GEMMA_12B)
+    ensure(name in (*TOOL_MODELS, E4B) if tool_model else name == GEMMA_12B, "Nicht unterstütztes Dialogmodell")
     models = Path(os.getenv("OLLAMA_MODELS", Path.home() / ".ollama/models")).resolve()
     ensure(models.is_dir(), "Lokaler Ollama-Modellordner fehlt")
     import field11
@@ -307,8 +307,7 @@ def isolated(folder, *, image=None, tool_model=None):
         OLLAMA_NUM_PARALLEL="1",
         OLLAMA_MAX_LOADED_MODELS="2" if image else "1",
     )
-    if tool_model:
-        server["OLLAMA_CONTEXT_LENGTH"] = env["LLM_NUM_CTX"] = "8192"
+    server["OLLAMA_CONTEXT_LENGTH"] = env["LLM_NUM_CTX"] = "8192"
     with (folder / "ollama.log").open("x") as log:
         proc = subprocess.Popen(  # noqa: S603
             [*sandbox(), ollama, "serve"],
@@ -335,8 +334,7 @@ def isolated(folder, *, image=None, tool_model=None):
                 database = dict(image=image, embedding=embedding["digest"], sandbox="localhost:dynamic-db-port")
             api(port, "generate", {"model": name, "prompt": "", "stream": False, "keep_alive": "30m"})
             (model,) = [m for m in api(port, "ps")["models"] if m["name"] == name]
-            if tool_model:
-                ensure(model["context_length"] == 8192, "Werkzeugvergleich benötigt 8192 Kontexttokens")
+            ensure(model["context_length"] == 8192, "Evaluation benötigt 8192 Kontexttokens")
             ensure(proc.poll() is None, "Ollama wurde beendet")
             path = context(folder, model, ollama, database)
             print("Modell", name, model["digest"], "Kontext", path, flush=True)

@@ -262,7 +262,7 @@ def context(path):
     require(type(data) is dict and set(data) == FIELDS | {"model", "quantization", "models"})
     for key in FIELDS:
         require(re.fullmatch(HEX, data[key]) and len(set(data[key])) > 1)
-    require(data["model"] in ("qwen3:8b", "llama3.1:8b"))
+    require(data["model"] in ("gemma4:12b-it-qat", "qwen3:8b", "llama3.1:8b"))
     require(re.fullmatch(r"[A-Za-z0-9_.-]{2,32}", data["quantization"]))
     validate_models(data["models"])
     require(data["models"]["roles"] == {"dialog": data["model"]})

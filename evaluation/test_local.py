@@ -89,7 +89,7 @@ class Workflow(unittest.TestCase):
         from methods import SUITES
 
         ctx = dict.fromkeys(run.FIELDS, "ab" * 32)
-        model = "qwen3:8b"
+        model = local.GEMMA_12B
         ctx.update(
             model=model,
             quantization="Q4",
@@ -141,11 +141,12 @@ class Workflow(unittest.TestCase):
                 suite,
                 "outline",
                 return_value=dict(status="open", protocol="test", models={}, JSON={}, P4={}, stable=0, changes={}),
-            ),
+            ) as outline_stage,
             patch.object(run, "pin"),
             patch.dict(os.environ, LAB_MODEL="stale"),
         ):
             digest = suite.collect(self.base, "pin", [], {"LLM_BASE_URL": "http://127.0.0.1:11434/v1"}, ["a.py"], "abc")
+        self.assertTrue(outline_stage.call_args.kwargs["production"])
         record = dict(suite=digest, pin="pin", receipt="abc")
         stages = suite.checked(self.base, record)
         self.assertEqual(calls, ["lab", "lab_dialog", "technical"])

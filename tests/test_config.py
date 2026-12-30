@@ -36,10 +36,10 @@ def test_settings_from_env(monkeypatch):
     monkeypatch.setenv("EVOLUTION_POSTGRES_PASSWORD", "my-secret")
     monkeypatch.setenv("EVOLUTION_API_KEY", "my-key")
     monkeypatch.setenv("LLM_BASE_URL", "http://custom:9999/v1")
-    monkeypatch.setenv("OUTLINE_FREE_TEXT_ANSWERS", "true")
+    monkeypatch.setenv("OUTLINE_FREE_TEXT_ANSWERS", "false")
 
     settings = Settings(_env_file=None)
-    assert settings.outline_free_text_answers is True
+    assert settings.outline_free_text_answers is False
     assert settings.postgres_password == "my-secret"
     assert settings.evolution_api_key == "my-key"
     assert settings.llm_base_url == "http://custom:9999/v1"

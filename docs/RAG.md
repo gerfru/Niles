@@ -346,15 +346,15 @@ once. Split embeddings refer back to the original passage. If even the matches
 do not fit, Niles asks for a narrower question rather than silently losing a hit.
 This uses the already authorized text, not a second lookup or a new index.
 The web stream sends links before
-any Qwen call. By default only verified quotations can support an answer; matching a quote
+any Gemma call. With `OUTLINE_FREE_TEXT_ANSWERS=false` only verified quotations can support an answer; matching a quote
 does not establish that the claim follows from it. Permissions and revisions
 are checked again before sending the answer. See [setup](Deployment.md#outline-pilot).
 
-The opt-in `OUTLINE_FREE_TEXT_ANSWERS` candidate reorders verified pages
+The default few-shot prompt uses verified pages ordered
 by exact title or identifier matches, then title word overlap, keeping
 ties in retrieval order. It does not discard lower-ranked sources. Page
 titles, readable parents and edit dates are separate fields. One local
-Qwen call (no thinking, temperature 0.7, top-p 0.8, top-k 20, min-p 0)
+Gemma call (no thinking, temperature 0.7, top-p 0.8, top-k 20, min-p 0)
 requests a citation per statement and separate accounts of unresolved
 conflicts. Edit time alone does not determine which account applies.
 The [parser](../src/niles/actions/outline_citations.py) checks references,
@@ -383,14 +383,8 @@ pages leave more room for long ones. If needed, Niles uses opening excerpts
 and labels the overview as shortened. It sends at most one chat request.
 If no summary can be verified, Niles can still show the linked chapter list.
 
-`.venv/bin/python -m tests.evals.outline_intents` compares the rule path, local Nomic nearest
-examples and a hybrid on 150 synthetic inputs after separate calibration.
-It measures intent only, not title resolution or answer quality. For rules,
-multipart retrieval is a proxy for comparison; unmatched questions use the
-fact path. The hybrid keeps explicit rules and uses Nomic otherwise.
-The latency excludes embedding. A nonzero exit signals a failed gate
-(95% overall, summary and structure; warm p95 below 10 ms) or a run error.
-The semantic classifier is experimental and not used at runtime.
+The discarded intent classifiers and their reproduction instructions are
+available at commit `d7245c9` in `evaluation/README.md`.
 
 ### 3.1 Architecture Overview
 

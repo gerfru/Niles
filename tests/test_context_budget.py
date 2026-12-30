@@ -224,9 +224,10 @@ async def test_late_clock_keeps_prefix_stable_and_question_intact():
     event = {"from": "web-user-1", "content": "Wie spät ist es?"}
     start = datetime(2026, 12, 31, 23, 58, tzinfo=ZoneInfo("Europe/Vienna"))
     with patch("niles.agent.context.local_now", return_value=start) as clock:
+        _, first, _ = await ctx.prepare_messages(event, [])
+        ctx.late_clock = False
         _, original, _ = await ctx.prepare_messages(event, [])
         ctx.late_clock = True
-        _, first, _ = await ctx.prepare_messages(event, [])
         clock.return_value = start + timedelta(minutes=1)
         _, second, _ = await ctx.prepare_messages(event, [])
         clock.return_value = start + timedelta(minutes=2)

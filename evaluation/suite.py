@@ -52,8 +52,11 @@ def technical(raw):
     return dict(counts=dict(counts), pending={k: v for k, v in states.items() if v != "passed"})
 
 
-def outline(dest, port):
-    local.command([*local.PY, "-u", "-m", "tests.evals.outline_p5", str(dest), str(port)], check=True)
+def outline(dest, port, *, production=False):
+    args = [*local.PY, "-u", "-m", "tests.evals.outline_p5", str(dest), str(port)]
+    if production:
+        args.append("--production")
+    local.command(args, check=True)
     return run.read(dest / "summary.json")
 
 
@@ -175,7 +178,7 @@ def collect(folder, pin, prefix, env, targets, receipt):
     stage("technical", extra)
     stage("pairs", plans)
     stage("probes", guided)
-    stage("outline", lambda dest: outline(dest, run.local_port(env["LLM_BASE_URL"])))
+    stage("outline", lambda dest: outline(dest, run.local_port(env["LLM_BASE_URL"]), production=True))
     run.pin(pin)
     for stage_info in stages.values():
         for path in (folder / stage_info["folder"]).iterdir():

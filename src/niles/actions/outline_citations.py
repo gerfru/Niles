@@ -18,11 +18,16 @@ class Evidence(TypedDict):
 
 MARKERS = re.compile(r"(?:\[[1-9][0-9]{0,3}\][ \t]*)+")
 NUMBER = re.compile(r"(?<!\w)[+-]?\d+(?:[.,:]\d+)*(?!\w)")
+FILENAME = re.compile(r"(?<![\w./@-])[\w-]+\.(?:yaml|yml|sh)(?![\w/?#@-]|\.\w|:\d)")
 IDENTIFIER = re.compile(r"\b(?=\w*\d)(?=\w*[^\W\d_])\w+\b")
 HEADING = re.compile(
     r"(?:#{1,6}\s+)?(?:Überblick|Zusammenfassung|Antwort|Ergebnis|Schritte|Overview|Summary|Answer|Steps):?",
     re.I,
 )
+
+
+def numbers(text: str) -> set[str]:
+    return set(NUMBER.findall(text.replace("−", "-")))
 
 
 def parse_citations(
@@ -31,7 +36,7 @@ def parse_citations(
     text = text.strip()
     if re.search(r"(?:[a-z][\w+.-]*://|www\.|mailto:|javascript:|<tool)", text, re.I):
         raise ValueError("URL/Werkzeug")
-    if scoped and re.search(r"(?:\b(?:https?|data|file|tel):|//[\w.-]+/|\b[\w-]+\.[a-z]{2,}\b|<[^>]+>)", text, re.I):
+    if scoped and re.search(r"(?:\b(?:https?|data|file|tel):|//[\w.-]+/|<[^>]+>)", text, re.I):
         raise ValueError("URL/Werkzeug")
     sources = {item["source"]: item["text"] for item in evidence}
     titles = {item["source"]: item.get("title", "") for item in evidence}
@@ -73,9 +78,19 @@ def parse_citations(
                 if refs != {int(label[2])}:
                     raise ValueError("Quellennummer")
                 claim = ("The source " if label[1] == "Source" else "Die Quelle ") + claim[label.end() :]
-            numbers = {n for ref in refs for n in NUMBER.findall(sources[ref])}
+            cited = "\n".join(sources[ref] for ref in refs)
             numeric_text = claim
             if scoped:
+                if re.search(r"\b[\w-]+\.[a-z]{2,}\b", FILENAME.sub(" ", claim), re.I) or any(
+                    name not in FILENAME.findall(cited)
+                    or (
+                        name.endswith(".sh")
+                        and f"`{name}`" not in cited
+                        and not re.search(rf"\b(?:Skript|Script|Datei|File) {re.escape(name)}\b", cited, re.I)
+                    )
+                    for name in FILENAME.findall(claim)
+                ):
+                    raise ValueError("URL oder unbelegter Dateiname")
                 identifiers = {
                     key.casefold() for ref in refs for key in IDENTIFIER.findall(titles[ref] + "\n" + sources[ref])
                 }
@@ -88,7 +103,7 @@ def parse_citations(
                         numeric_text = re.sub(
                             rf"(?<!\w){re.escape(title)}(?!\w|[.,:]\d)", " ", numeric_text, flags=re.I
                         )
-            if not set(NUMBER.findall(numeric_text)) <= numbers:
+            if not numbers(numeric_text) <= numbers(cited):
                 raise ValueError("Zahl ohne Beleg")
             claims.append((claim, refs))
             start = match.end()

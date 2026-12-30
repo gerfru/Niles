@@ -7,6 +7,8 @@ import logging
 
 import httpx
 
+from ..config import DIALOG_MODEL
+
 logger = logging.getLogger(__name__)
 
 _GENERATE_TIMEOUT = 60.0
@@ -33,7 +35,7 @@ class NotionSummarizer:
     def __init__(
         self,
         ollama_base_url: str,
-        model: str = "qwen3:8b",
+        model: str = DIALOG_MODEL,
         max_input_chars: int = 4000,
         max_tokens: int = 200,
     ):

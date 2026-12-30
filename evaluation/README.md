@@ -36,7 +36,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 |---|---|
 | `make eval-help` | Befehle anzeigen |
 | `make eval-validate` | Integrität ohne Produktlauf prüfen |
-| `make eval FIELD=outline` | Nur Outline-Abnahme (243 Durchläufe, Docker und laufendes lokales Ollama), mit Verlauf |
+| `make eval FIELD=outline` | Historischer Qwen-Vergleich JSON/P4 (243 Durchläufe, Docker und laufendes lokales Ollama) |
 | `make eval FIELD=outline-prompts` | P6: drei Prompts auf denselben gespeicherten P5-Auszügen, nur lokales Qwen |
 | `make eval FIELD=outline-holdout` | P6.3/6.4: adaptive Promptauswahl auf neuen synthetischen Auszügen |
 | `make eval FIELD=outline-models` | P6.5: Qwen-Paar oder `OUTLINE_PAIR=granite-gemma` mit P4 und Few-Shot vergleichen |
@@ -51,7 +51,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval-report` | Letzten lokal erfassten Lauf erneut prüfen |
 | `make eval-compare` | Automatische Ergebnisse mit dem vorigen Lauf desselben Modus vergleichen |
 
-Die Produktbefehle wiederholen die Vorprüfung. Standard ist `qwen3:8b`.
+Die Produktbefehle wiederholen die Vorprüfung. Standard ist `gemma4:12b-it-qat` mit 8192 Kontexttokens.
 Der Ablauf startet einen temporären Ollama-Server auf einem freien Loopback-Port.
 Er benötigt zusätzlichen Arbeitsspeicher. Er beendet den eigenen Server beim Verlassen.
 Den Modellordner kannst du mit OLLAMA_MODELS angeben. Es gibt keinen automatischen Download.
@@ -70,7 +70,7 @@ Den Modellordner kannst du mit OLLAMA_MODELS angeben. Es gibt keinen automatisch
 5. Erzeuge die Rückverfolgbarkeit und die Prüfpaare für das Profil selfhost.
    Erstelle den geführten Laborplan mit den vorliegenden Labormessungen
    und Referenzfällen. Die Pläne allein erfüllen keine Anforderung.
-6. Prüfe Outline mit demselben temporären Ollama-Server und eigenem Docker-Labor.
+6. Prüfe Outline wie unter P6.6 mit demselben temporären Ollama-Server und eigenem Docker-Labor (143 Fälle, zusätzlich `nomic-embed-text-v2-moe`).
 
 `make eval` zeigt im Kernlauf und für `lab`, `lab_dialog` und `technical`
 jeweils erledigte Tests, Gesamtzahl, Prozent und Laufzeit (Minuten:Sekunden).
@@ -595,8 +595,8 @@ vorherigen Index nicht. Tool Calling und Retrieval sind nicht Teil des Tests.
 `make eval FIELD=outline-gemma` benötigt einen sauberen Git-Stand, Docker mit
 den P5-Labor-Images sowie `gemma4:12b-it-qat` und `nomic-embed-text-v2-moe`
 im lokalen Ollama auf Port 11434. Keine Athena-Verbindung. Der Versuch
-verwendet P5 mit Nomic, pgvector, Live-Leseprüfung und Quellenparser. Nur
-im Testprozess wird der P6.5-Beispielprompt mit Gemma verwendet.
+verwendet P5 mit Nomic, pgvector, Live-Leseprüfung und Quellenparser.
+Einzel- und Gesamtlauf verwenden den Produktprompt und Gemma ohne Modellersetzung.
 
 100 bekannte Hauptfragen, 36 Wiederholungen und sieben Eingriffe wie bei P5.
 Geänderte Dokumente werden in einem zweiten Labor neu indexiert, kein Test
@@ -668,9 +668,12 @@ allein beweist keinen Cache-Effekt; Systemlast und Antwortlänge mitprüfen.
 ### P6.10 – Uhrzeit nach den Werkzeugen
 
 `make eval FIELD=tool-models GEMMA=12b-clock` wiederholt P6.9 mit gleichem
-Modell und gleicher Reihenfolge. Nur in diesem Lauf steht die Uhrzeit als
+Modell und gleicher Reihenfolge. Wie im Produkt steht die Uhrzeit als
 eigene Systemnachricht nach dem Verlauf direkt vor der unveränderten Frage.
 Datum, Zeitzone und kommende Tage bleiben im ersten Systemprompt.
+`passed` beschreibt den bisherigen technischen Test, `targets` die Ziele
+für Routing und Median. Die Bedeutung der Argumente separat prüfen.
+`recall_only` prüft die Aufrufliste, `recall_marker_absent` die Textausgabe.
 
 `make eval-report` mit P6.9 vergleichen: 176/180 korrekt, Median 3,73 s,
 p95 mit/ohne Web 20,88/18,15 s, 24 Anfragen ohne Cache-Treffer.
@@ -759,25 +762,8 @@ Die folgenden Forschungsversuche laufen weder bei `make eval` noch bei
   für elf Inhaltsfragen, Wert mit passendem Quellenverweis, Navigation,
   Enthaltung, Anzahl der Chat-Aufrufe und p95 inklusive Labortransport.
   Kein Qualitätsgate: Ein erfolgreicher Lauf bestätigt nicht die inhaltliche
-  Richtigkeit. Die folgenden Klassifikationsziele gelten nicht für diesen Test.
-- `.venv/bin/python -m tests.evals.outline_intents`: erster Regel-/Nomic-Vergleich (Entwicklungsdaten).
-- `uv run --no-sync --with scikit-learn==1.10.0 python -m tests.evals.outline_routing`: Varianten C und D auf 150 weiteren synthetischen
-  Fragen. 620 Trainingsbeispiele aus Vorlagen und dem Entwicklungssatz,
-  174 Kalibrierungsfragen, Schwelle am 15. Perzentil. Gleiche maskierte
-  Formulierungen werden aus den früheren Teilmengen entfernt. Ein bekannter
-  synthetischer Titelkatalog ersetzt die automatische Titelerkennung.
-  Die Ausgabe zeigt Treffer je Klasse, Verwechslungen, korrigierte und
-  verschlechterte Entscheidungen sowie zusätzliche Qwen-Laufzeit in Sekunden.
-  Danach prüfen fünf Fälle Suche, Seitenstruktur und Originalbelege mit
-  Outline 1.14.1 und pgvector in temporären Containern. Der Test simuliert
-  die Entscheidung im Outline-Pfad, nicht die Auswahl der Wissensquelle im Chat.
-
-Voraussetzungen: Projektumgebung, `uv`, Docker und lokales Ollama mit
-`nomic-embed-text-v2-moe` und `qwen3:8b`. `uv` lädt scikit-learn nur für
-den Laborlauf. Ziel: mindestens 143/150, je 24/25 bei Zusammenfassungen
-und Struktur, höchstens 30 zusätzliche Klassifikationen sowie 5/5 Laborfälle.
-Bei Verfehlung endet der Befehl mit Fehlerstatus. Keine Anrechnung auf
-`eval-report`, keine Änderung der Freigabekriterien oder des Produktverhaltens.
+  Richtigkeit. Die verworfenen Intent-Versuche einschließlich Kalibrierung
+  sind nur im Stand `d7245c9` reproduzierbar (Anleitung dort in diesem Abschnitt).
 
 ### Bestehende Notion-Prüfung
 
@@ -1086,7 +1072,7 @@ Der Betreiber erzeugt die JSON-Kontextdatei aus dem tatsächlichen Laufstand. Er
 
 ```bash
 export NILES_ISOLATED=1
-export LLM_MODEL=qwen3:8b
+export LLM_MODEL=gemma4:12b-it-qat
 export LLM_BASE_URL=http://127.0.0.1:11434/v1
 python -B evaluation/run.py full "$D/full" --commit "$PIN" --context "$CONTEXT"
 ```

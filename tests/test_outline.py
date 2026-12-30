@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from niles.actions.outline import (
+    Answer,
     Document,
     Outline,
     OutlineError,
@@ -163,6 +164,27 @@ def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
     ):
         with pytest.raises(ValueError):
             parse_citations(text, evidence, scoped=True)
+
+
+def test_technical_citations_require_exact_filenames_and_signed_values():
+    evidence = [{"source": 1, "title": "Plan", "text": "Skript backup.sh und config.yaml: −5 Grad"}]
+    for text in ("backup.sh und config.yaml: -5 Grad [1]", "Temperatur −5 Grad [1]"):
+        assert parse_citations(text, evidence, scoped=True) == [(text[:-4], {1})]
+    for text in ("5 Grad", "anderes.sh", "example.org", "https://backup.sh", "backup.sh/path", "backup.sh?x"):
+        with pytest.raises(ValueError):
+            parse_citations(text + " [1]", evidence, scoped=True)
+    evidence[0]["text"] = "5 Grad"
+    with pytest.raises(ValueError):
+        parse_citations("−5 Grad [1]", evidence, scoped=True)
+    with pytest.raises(OutlineError):
+        Answer(claims=[dict(text="−5 Grad", quote="5 Grad", source=1)]).verified(["5 Grad"])
+
+
+@pytest.mark.parametrize("count", [8, 9, 10])
+def test_json_overview_supports_all_selected_pages(count):
+    excerpts = [f"Seite {i}" for i in range(1, count + 1)]
+    answer = Answer(claims=[dict(text=t, quote=t, source=i) for i, t in enumerate(excerpts, 1)])
+    assert answer.verified(excerpts) == [(t, {i}) for i, t in enumerate(excerpts, 1)]
 
 
 def test_scoped_citations_normalize_question_echoes_and_matching_source_labels():
@@ -319,7 +341,10 @@ async def test_outline_prompt_trials_change_only_system_and_remap_sources():
 
     async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(respond)) as model:
         action = Outline(
-            AsyncMock(), AsyncMock(), model, SimpleNamespace(outline_free_text_answers=True, llm_num_ctx=8192)
+            AsyncMock(),
+            AsyncMock(),
+            model,
+            SimpleNamespace(llm_model="qwen3:8b", outline_free_text_answers=True, llm_num_ctx=8192),
         )
         for mode in PROMPTS:
             result = await trial(action, case, mode)
@@ -490,6 +515,13 @@ def test_outline_p5_primary_metrics_and_blinding():
         )
     assert len({r["question"] for r in rows}) == 100
     assert metrics(rows)["blockers"] == []
+    missing = [dict(r, top5=[]) for r in rows if r["expected"]][:4]
+    assert metrics(rows + missing)["blockers"] == []
+    assert metrics(rows + missing + missing[:1])["blockers"] == ["recall5"]
+    conflicts = [r for r in rows if r["group"] == "conflict"]
+    failed = dict(conflicts[0], status="unexpected")
+    assert metrics(rows + [failed])["blockers"] == ["conflict"]
+    assert metrics(rows + conflicts[1:] + [failed])["blockers"] == []
     next(r for r in rows if not r["expected"])["status"] = "unexpected"
     assert metrics(rows)["blockers"] == ["abstain"]
     sample = review_sample(rows)
@@ -515,7 +547,7 @@ def test_outline_gate_requires_abstention_in_both_groups_even_with_perfect_sourc
 
 async def test_cannot_change_dialog_model():
     store = AsyncMock()
-    with pytest.raises(ValueError, match="qwen3:8b"):
+    with pytest.raises(ValueError, match="gemma4:12b-it-qat"):
         await SettingsAction(store, http_client=AsyncMock()).update("llm_model", "other", _make_settings())
     store.set.assert_not_called()
 
@@ -718,7 +750,7 @@ async def test_late_neighbor_is_citable_in_one_budgeted_request():
             "message": {"content": json.dumps({"claims": [{"text": "4817", "source": 1, "quote": "Durchwahl 4817"}]})}
         },
     )
-    action = Outline(AsyncMock(), AsyncMock(), model, _make_settings(llm_num_ctx=4096))
+    action = Outline(AsyncMock(), AsyncMock(), model, _make_settings(llm_num_ctx=4096, outline_free_text_answers=False))
     answer, used = await action._answer("Welche Durchwahl hat die Leitstelle?", [doc], [reading])
     assert used == [0] and "4817 [1]" in answer
     model.post.assert_awaited_once()
@@ -768,13 +800,16 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
         ),
         httpx.Response(200, request=httpx.Request("POST", "http://localhost/api/chat"), json=result),
     ]
-    action = Outline(store, AsyncMock(), model, _make_settings(outline_free_text_answers=True))
+    action = Outline(store, AsyncMock(), model, _make_settings())
     by_id = {d.id: d for d in docs}
     action._with_path = AsyncMock(side_effect=lambda key, uid: by_id[uid])
-    text, sources = await action.search_outline(1, "Welcher Port für Gateway4 in Ost?")
+    _, final = [r async for r in action.stream_outline(1, "Welcher Port für Gateway4 in Ost?")]
+    text, sources = final.text, final.sources
+    assert len(final.hits) == 3
     assert action._with_path.await_count == 6 and store.get.await_count >= 2
     assert model.post.await_count == 2
     request = model.post.await_args.kwargs["json"]
+    assert request["model"] == "gemma4:12b-it-qat" and "Mira leads the choir" in request["messages"][0]["content"]
     assert not request["think"] and "format" not in request and request["options"]["temperature"] == 0.7
     evidence = json.loads(request["messages"][1]["content"].splitlines()[-2])
     assert evidence[0]["title"] == "Netz / Ost" and evidence[0]["parents"] == ["Region"]
@@ -784,7 +819,7 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
         assert text == "Port 8004 [1]\nGateway4 am Port 8004 [2] [1]"
         assert [s["url"] for s in sources] == [ORIGIN + docs[i].url for i in (2, 1)]
     else:
-        assert "8004" not in text and "9999" not in text and len(sources) == 3
+        assert "8004" not in text and "9999" not in text and not sources
         assert ("nicht belegt" in text) == (reply == "empty")
 
 
@@ -811,9 +846,9 @@ async def test_overview_fits_seven_long_pages_in_one_model_call():
         request=httpx.Request("POST", "http://localhost/api/chat"),
         json={"message": {"content": json.dumps({"claims": [{"text": "Marker6", "source": 7, "quote": "Marker6"}]})}},
     )
-    action = Outline(AsyncMock(), AsyncMock(), model, _make_settings(llm_num_ctx=4096))
+    action = Outline(AsyncMock(), AsyncMock(), model, _make_settings(llm_num_ctx=4096, outline_free_text_answers=False))
     text, used = await action._answer("Worum geht es in Projekt Orion?", docs, None)
-    assert used == [6] and "Marker6 [1]" in text and "gekürzten Auszügen" in text
+    assert used == [6] and "Marker6 [1]" in text and "Teilüberblick (1 von 7 Seiten) aus gekürzten Auszügen" in text
     model.post.assert_awaited_once()
     payload = model.post.await_args.kwargs["json"]
     assert sum(count_tokens(m["content"]) for m in payload["messages"]) + 850 <= payload["options"]["num_ctx"]
@@ -1238,7 +1273,7 @@ async def test_protected_turn(failure, caplog):
         model_calls += 1
         assert request.url.path == "/api/chat" and "authorization" not in request.headers
         payload = json.loads(request.content)
-        assert not payload.get("tools") and payload["model"] == "qwen3:8b"
+        assert not payload.get("tools") and payload["model"] == "gemma4:12b-it-qat"
         if failure == "missing_model":
             return httpx.Response(404)
         claim = {"text": "Bernstein", "source": 1, "quote": "Bernstein"}
@@ -1261,7 +1296,7 @@ async def test_protected_turn(failure, caplog):
         httpx.AsyncClient(base_url=ORIGIN, transport=httpx.MockTransport(wiki)) as client,
         httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(model)) as ollama,
     ):
-        stream = Outline(store, client, ollama, _make_settings()).stream_outline(
+        stream = Outline(store, client, ollama, _make_settings(outline_free_text_answers=False)).stream_outline(
             1, "Finde Orion" if failure == "find" else "Orion"
         )
         first = await anext(stream)
@@ -1275,7 +1310,7 @@ async def test_protected_turn(failure, caplog):
         if failure in {"revoked", "deleted", "updated", "disconnected"}:
             assert not result.hits
         if failure == "missing_model":
-            assert result.hits and "qwen3:8b" in text
+            assert result.hits and "gemma4:12b-it-qat" in text
         if failure == "find":
             assert result.hits and not result.sources and not model_calls
         if failure in {"embed_down", "not_ready"}:

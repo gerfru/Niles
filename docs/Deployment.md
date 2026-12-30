@@ -158,7 +158,7 @@ brew install ollama
 ### Load Model
 
 ```bash
-ollama pull qwen3:8b
+ollama pull gemma4:12b-it-qat
 ```
 
 Ollama starts automatically and listens on port `11434`.
@@ -174,7 +174,7 @@ curl http://localhost:11434/v1/models
 The default values in `.env` work for most setups:
 
 ```bash
-# Adjust the host if necessary. The dialogue model is fixed to qwen3:8b.
+# Adjust the host if necessary. The dialogue model is fixed to gemma4:12b-it-qat.
 #LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_NUM_CTX=8192
 ```
@@ -194,7 +194,7 @@ until the [quality gates](Masterplan.md#laborergebnis) have been reviewed.
 1. Back up PostgreSQL and the existing `CREDENTIAL_ENCRYPTION_KEY` separately.
    Test restore before upgrading. Stop older writers. Run the usual migration
    to `019` even if Outline is off. This adds a rebuildable index per connection.
-2. Run `ollama pull nomic-embed-text-v2-moe` for search and `ollama pull qwen3:8b`
+2. Run `ollama pull nomic-embed-text-v2-moe` for search and `ollama pull gemma4:12b-it-qat`
    for answers in local Ollama on loopback or `host.docker.internal`.
    Use the official Ollama API, not a proxy to a hosted model. Keep debug logging
    and request capture disabled at the proxy and on the model host.
@@ -203,10 +203,9 @@ until the [quality gates](Masterplan.md#laborergebnis) have been reviewed.
    private CA, place its **public** PEM in the mounted `config` directory and
    set `OUTLINE_CA_FILE=/app/config/outline-ca.pem`. Never disable TLS checks.
    Ensure credential encryption is configured. Recreate Niles Core.
-   Leave `OUTLINE_FREE_TEXT_ANSWERS=false` (default) for the existing
-   quote-checked answers. Only in a test deployment, set it to `true` and
-   recreate Core to try inline citations. Reset to `false` and recreate
-   Core to roll back. No reindexing is required. The switch affects all
+   Free text with inline citations is the default. To use quote-checked JSON
+   instead, set `OUTLINE_FREE_TEXT_ANSWERS=false` and recreate Core.
+   No retry or reindexing is required. The switch affects all
    Outline users of the instance, not general chat.
 4. Each user creates a personal Outline key limited to `/api/auth.info`,
    `/api/documents.info`, `/api/documents.list`. For optional click-to-preview,
@@ -245,7 +244,7 @@ revision; later documents still run. Until the pass succeeds, Niles neither
 marks it complete nor removes unseen documents. Reconnect
 to rebuild, including after replacing the embedding model. Protect database
 backups: vectors are sensitive even without document text. Use “Finde …” for
-links only. Search requires live Outline and local embeddings, but not Qwen.
+links only. Search requires live Outline and local embeddings, but not Gemma.
 
 To disconnect, remove the personal connection in Settings and revoke the key
 in Outline. To disable the integration, set `FEATURE_OUTLINE=false` and recreate
@@ -995,7 +994,7 @@ docker compose -f docker/docker-compose.yml logs -f niles_core
 | Symptom | Cause | Solution |
 | ------- | ----- | -------- |
 | Timeout / no response | Ollama not started | `ollama serve` or `brew services start ollama` |
-| Model not found | Model not loaded | `ollama pull qwen3:8b` |
+| Model not found | Model not loaded | `ollama pull gemma4:12b-it-qat` |
 | Connection error | Wrong LLM_BASE_URL | Check: `curl http://localhost:11434/v1/models` |
 
 ### OAuth Errors
@@ -1261,12 +1260,12 @@ For the full stack, use the homelab-gateway wiring above.
 | `SESSION_SECRET` | required in Compose | Cookie signing and stable webhook authentication |
 | `BASE_URL` | from request | Base URL for OAuth redirects (required behind reverse proxy) |
 | `TIMEZONE` | `Europe/Vienna` | Timezone for calendar, briefings, and prompts |
-| `LLM_MODEL` | `qwen3:8b` | Required Ollama dialogue model |
+| `LLM_MODEL` | `gemma4:12b-it-qat` | Required Ollama dialogue model |
 | `LLM_TEMPERATURE_TOOLS` | `0.35` | LLM temperature when tools are active |
 | `LLM_TEMPERATURE_CHAT` | `0.3` | LLM temperature for pure chat (no tools) |
 | `LLM_MAX_TOKENS` | `4096` | Max completion tokens for normal chat (up to 512 after web results). Outline separately allows up to 768 output tokens. |
 | `LLM_TIMEOUT` | `120` | Timeout in seconds for local model requests |
-| `LLM_NUM_CTX` | `4096` | Input and output budget. Match the actual model window; check `ollama ps` because the OpenAI-compatible endpoint may ignore overrides. |
+| `LLM_NUM_CTX` | `8192` | Input and output budget. Match the actual model window; check `ollama ps` because the OpenAI-compatible endpoint may ignore overrides. |
 | `LOG_LEVEL` | `INFO` | Log level (DEBUG, INFO, WARNING, ERROR) |
 
 **Langfuse LLM Tracing (optional, requires `--profile langfuse`):**

@@ -1065,7 +1065,7 @@ class TestSettingsEndpoints:
         assert "secret123" not in body and "secret456" not in body
         assert "infra" not in response.context and "private-path" not in body
         assert "Protokollstufe" not in body and "postgres_host" not in body
-        assert "Zeitzone" in body and "qwen3:8b" in body
+        assert "Zeitzone" in body and "gemma4:12b-it-qat" in body
 
     async def test_settings_page_shows_not_set_for_empty_passwords(self):
         settings = _make_settings(carddav_password="", caldav_password="")

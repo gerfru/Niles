@@ -50,7 +50,7 @@ fi
 
 # Default models (overridable via CLI args)
 if [ $# -eq 0 ]; then
-    MODELS=("qwen3:8b")
+    MODELS=("gemma4:12b-it-qat")
 else
     MODELS=("$@")
 fi

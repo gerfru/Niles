@@ -2,7 +2,7 @@
 """Token counting / budgeting helpers.
 
 Uses tiktoken's ``cl100k_base`` encoder as a model-agnostic APPROXIMATION. The
-local model (qwen3:8b) tokenises differently, so counts are estimates — good
+local model tokenises differently, so counts are estimates — good
 enough to keep the assembled context inside the window and to cap oversized tool
 results, which is the goal here.
 """

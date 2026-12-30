@@ -140,7 +140,7 @@ class ContextBuilder:
 
     _SOURCE_CACHE_TTL = 300  # 5 minutes
     _SOURCE_CACHE_MAX_USERS = 100  # evict oldest entries beyond this
-    late_clock = False
+    late_clock = True
 
     def __init__(
         self,

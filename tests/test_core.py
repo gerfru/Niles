@@ -1101,7 +1101,7 @@ class TestProcessEvent:
         search = "mcp__search__web_search"
         manager = Mock()
         manager.get_openai_tools.return_value = [{"function": {"name": search}}]
-        manager.call_tool = AsyncMock(return_value="Titel\nhttps://example.org\n" + "Text " * 2800)
+        manager.call_tool = AsyncMock(return_value="Titel\nhttps://example.org\n" + "Text " * 9000)
         agent._ctx.mcp = manager
         request = {"name": search, "parameters": {"query": "Graz", "follow_up": "send_whatsapp"}}
         create = AsyncMock(side_effect=[_make_response(json.dumps(request)), _make_response("Kontakt fehlt.")])
@@ -1331,6 +1331,6 @@ async def test_history_only_respects_explicit_validity(target, keep):
     agent.llm.chat.completions.create = create
     await agent.process_event(_event(f"Wann ist Einlass am {target}? Nutze nur den Verlauf."))
     messages = create.call_args.kwargs["messages"]
-    assert len(messages[1:-1]) == (2 if keep else 0)
+    assert len(messages[1:-2]) == (2 if keep else 0)
     assert not create.call_args.kwargs["tools"]
     agent.memory.list_all.assert_not_awaited()
