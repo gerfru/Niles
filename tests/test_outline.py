@@ -230,6 +230,67 @@ def test_outline_p5_scores_visible_citations_not_fallback_links():
     assert status("missing", {}, [], [20], "Keine geprüfte KI-Antwort verfügbar.") == "error"
 
 
+def test_outline_translation_stays_bound_to_fact_and_source():
+    from tests.evals.outline_p5 import status
+
+    facts = {6: ["Schuppen"], 4: ["Juli"]}
+    assert status("multi", facts, [], [4, 6], "In July [1]\nIn the shed [2]") == "review"
+    assert status("multi", facts, [], [6, 4], "In July [1]\nIn the shed [2]") == "mismatch"
+    assert status("fact", {6: ["Schuppen"]}, [], [6], "In the watershed [1]") == "mismatch"
+    assert status("fact", {5: ["dawn"]}, [], [5], "Morgens [1]") == "mismatch"
+
+
+async def test_outline_prompt_trials_change_only_system_and_remap_sources():
+    from types import SimpleNamespace
+
+    from tests.evals.outline_prompts_p6 import PROMPTS, contexts, p5, trial
+
+    question = p5.BASE[73][2]
+    pages = p5.corpus(False)
+    evidence = [
+        dict(source=n, title=pages[i][0], updated="2026-12-30", text=pages[i][1], parents=[])
+        for n, i in enumerate([7, 6], 1)
+    ]
+    row = dict(
+        mode="P4",
+        seed=42,
+        group="multi",
+        number=74,
+        question=question,
+        hits=[7, 6],
+        evidence=evidence,
+        intervention=False,
+    )
+    (case,) = contexts([row])
+    requests = []
+
+    def respond(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        return httpx.Response(
+            200,
+            json=dict(
+                message=dict(content="In the shed [2]\n19 kg [1]"),
+                eval_count=10,
+                prompt_eval_count=140,
+                done_reason="stop",
+            ),
+        )
+
+    async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(respond)) as model:
+        action = Outline(
+            AsyncMock(), AsyncMock(), model, SimpleNamespace(outline_free_text_answers=True, llm_num_ctx=8192)
+        )
+        for mode in PROMPTS:
+            result = await trial(action, case, mode)
+            assert result["status"] == "review" and result["links"] == [6, 7]
+    assert [req["messages"].pop(0)["content"] for req in requests] == list(PROMPTS.values())
+    assert requests[0] == requests[1] == requests[2]
+    assert requests[0]["options"]["seed"] == 42
+    with pytest.raises(ValueError, match="synthetischer"):
+        contexts([dict(row, hits=[6, 7])])
+
+
 def test_outline_p5_primary_metrics_and_blinding():
     from tests.evals.outline_p5 import BASE, metrics, review_sample
 

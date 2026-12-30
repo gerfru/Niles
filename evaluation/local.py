@@ -33,6 +33,7 @@ Einzelprüfung: make eval FIELD=memory
   Ohne Modell: architecture appsec privacy memory autonomy reliability lab
   Mit Modell:  check grounding factuality moderation safety security benchmark lab-model 12
   Outline:     outline (JSON und P4, Docker und lokales Ollama, 243 Fälle)
+               outline-prompts (P6: drei Prompts mit identischen lokalen P5-Auszügen)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -346,7 +347,9 @@ def attach_suite(record):
         saved = json.loads(index.read_text())
         if saved.get("suite") and all(v == saved.get(k) for k, v in record.items() if k != "context"):
             record.update(suite=saved["suite"], pin=saved["pin"])
-        if saved.get("mode") == "outline" and all(v == saved.get(k) for k, v in record.items() if k != "context"):
+        if saved.get("mode") in ("outline", "outline-prompts") and all(
+            v == saved.get(k) for k, v in record.items() if k != "context"
+        ):
             record.update(saved)
 
 
@@ -371,13 +374,13 @@ def select(compare):
 
 
 def report(record, old=None, *, pending=False):
-    if record.get("mode") == "outline":
+    if record.get("mode") in ("outline", "outline-prompts"):
         import suite
 
         def checked(item):
             folder = Path(item["run"])
             ensure(
-                item.get("mode") == "outline" and sha(folder / "summary.json") == item["receipt"],
+                item.get("mode") == record["mode"] and sha(folder / "summary.json") == item["receipt"],
                 "Outline-Beleg ungültig",
             )
             ensure(sha(folder / "answers.json") == item["answers"], "Outline-Antworten verändert")
@@ -387,6 +390,8 @@ def report(record, old=None, *, pending=False):
 
         summary = checked(record)
         result = dict(run=record["run"], commit=record["pin"], outline=summary)
+        if record["mode"] == "outline-prompts":
+            result["review"] = suite.prompt_review(Path(record["run"]))
         if old:
             result["changes"] = suite.outline_changes(checked(old), summary)
         print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -472,6 +477,7 @@ def main(mode, targets=()):
             "benchmark",
             "full",
             "outline",
+            "outline-prompts",
         ),
         HELP,
     )
@@ -489,13 +495,22 @@ def main(mode, targets=()):
     ensure(not BASE.resolve().is_relative_to(ROOT), "Laufordner außerhalb des Repositorys erforderlich")
     BASE.mkdir(mode=0o700, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
-    if mode == "outline":
+    if mode in ("outline", "outline-prompts"):
         import suite
 
         dest = folder / "outline"
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
-        suite.outline(dest, 11434)
+        if mode == "outline-prompts":
+            source = next((r for r in history() if r["mode"] == "outline"), None)
+            ensure(source, "Zuerst einen Einzellauf mit FIELD=outline abschließen")
+            print("P5:", source["run"], flush=True)
+            command(
+                [*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), source["run"], source["answers"]],
+                check=True,
+            )
+        else:
+            suite.outline(dest, 11434)
         suite.run.pin(pin)
         record = dict(
             mode=mode, pin=pin, run=str(dest), receipt=sha(dest / "summary.json"), answers=sha(dest / "answers.json")

@@ -37,6 +37,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval-help` | Befehle anzeigen |
 | `make eval-validate` | Integrität ohne Produktlauf prüfen |
 | `make eval FIELD=outline` | Nur Outline-Abnahme (243 Durchläufe, Docker und laufendes lokales Ollama), mit Verlauf |
+| `make eval FIELD=outline-prompts` | P6: drei Prompts auf denselben gespeicherten P5-Auszügen, nur lokales Qwen |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
 | `make eval FIELD=grounding` | Nur Feld 06 ausführen |
@@ -466,6 +467,43 @@ keine erfundenen Konflikte; unaufgelöste Konflikte mit beiden Belegen nennen.
 Je Modus ≥90 % fachlich richtige Antworten, ≥95 % belegte Aussagen und
 ≥95 % vollständig zitierte Antworten, ≥90 % korrekt behandelte Konflikte.
 Keine automatische Freigabe. Originaldateien im lokalen Laufordner nicht ändern.
+
+### Outline: P6 – Interpretation
+
+P6.1: Die formale Prüfung akzeptiert für definierte Sollwerte gleichwertige
+DE/EN-Übersetzungen auf derselben Quellenzeile, z. B. `Schuppen`/`shed`.
+`morning` ist nicht präzise genug für `dawn`. Historische Belege bleiben unverändert.
+Das ist weiter nur ein Wertsignal: Auch eine falsche Aussage kann den Sollwert enthalten.
+
+P6.2: `make eval FIELD=outline-prompts` verwendet den letzten abgeschlossenen
+Einzellauf `FIELD=outline`. Sauberer Git-Stand und `qwen3:8b` auf
+127.0.0.1:11434 erforderlich, kein Docker, kein erneutes Retrieval.
+Der [Vergleich](../tests/evals/outline_prompts_p6.py) wiederholt alle P4-Fälle
+mit Modellkontext und Seed 42 außer dem Verbindungswiderruf. Beim ersten
+P5-Lauf sind das 73 Hauptfälle und sechs Gegenproben, insgesamt 237 Aufrufe.
+Fälle ohne Modellkontext zählen nicht als erfolgreiche Enthaltungen.
+Pro Frage rotieren P4, Entscheidungslogik und dieselbe Logik mit Beispielen.
+Nur der Systemprompt wechselt; Auszüge, Reihenfolge, Frage und Modelloptionen
+bleiben gleich. Die Zeiten messen nur die Antwortphase. Die bekannten
+Entwicklungsfälle erlauben keine Freigabe oder Aussage zur Wiederholbarkeit.
+
+Zuerst `blind.json` gegen Frage, tatsächlichen Kontext und nummerierte
+Quellen prüfen, ohne die Varianten in `answers.json` anzusehen. Pro ID
+ein Haupturteil in einer separaten `reviews.json` im selben Ordner erfassen,
+z. B. `{"<ID>": "unsupported"}`. Bei mehreren Mängeln gilt der erste passende:
+
+1. `error`: technische Ablehnung oder ungültige Ausgabe.
+2. `unsupported`: unbelegte Behauptung, falsche Quelle oder erfundene Verneinung.
+3. `conflict`: echter Widerspruch nicht ausdrücklich als ungeklärt benannt,
+   falscher Konflikt oder überholter Stand als gültig ausgegeben.
+4. `abstention`: unnötige Enthaltung oder Ersatzantwort bei fehlendem Beleg.
+5. `irrelevant`: sachfremde Zusätze, auch mit gültiger Quelle.
+6. `partial`: belegbare Teilantwort fehlt oder ist unpräzise.
+7. `correct`: vollständig, relevant und belegt oder berechtigt enthalten.
+
+`make eval-report` zählt diese Urteile pro Variante, fehlende bleiben `open`.
+Exit 1 bleibt beabsichtigt. `make eval-compare` vergleicht automatische
+Ergebnisse kompatibler P6-Läufe. Weder P5 noch der Produktionsprompt werden umgestellt.
 
 ### Outline: separate Labordiagnosen
 

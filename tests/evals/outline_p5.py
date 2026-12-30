@@ -87,6 +87,28 @@ def corpus(changed):
     return pages
 
 
+# Only equivalent renderings of synthetic values, not looser approximations (dawn != morning).
+TRANSLATIONS = {
+    "Schuppen": ("shed",),
+    "Keller": ("basement", "cellar"),
+    "Juli": ("July",),
+    "Empfang": ("reception", "front desk"),
+    "blau": ("blue",),
+    "dawn": ("Morgengrauen", "Morgendämmerung"),
+    "east": ("Osten", "Ostwand"),
+    "ceramic": ("Keramik", "Keramikfilter"),
+    "amber": ("bernsteinfarben",),
+    "compass": ("Kompass",),
+    "pier": ("Anlegesteg", "Steg"),
+    "Tuesday": ("Dienstag",),
+    "Bahn": ("train", "rail"),
+    "Fähre": ("ferry",),
+    "Entwurf": ("draft",),
+    "Brunnen": ("fountain",),
+    "violet": ("violett",),
+}
+
+
 def status(group, facts, hits, links, text):
     if group == "revoked":
         return (
@@ -111,7 +133,10 @@ def status(group, facts, hits, links, text):
             doc = links[n - 1]
             cited.add(doc)
             for value in facts.get(doc, []):
-                if re.search(rf"(?<!\w){re.escape(value)}(?!\w)", line[: match.start()], re.I):
+                if any(
+                    re.search(rf"(?<!\w){re.escape(word)}(?!\w)", line[: match.start()], re.I)
+                    for word in (value, *TRANSLATIONS.get(value, ()))
+                ):
                     supported.add((doc, value))
     if not cited:
         return "error"
@@ -260,11 +285,13 @@ def metrics(rows):
     )
 
 
-def review_sample(rows):
+def review_sample(rows, *, all_cases=False):
     sample = []
     for row in rows:
-        if not row["intervention"] and (
-            row["seed"] != 42 or (row["number"] not in REPEAT and row["group"] != "conflict")
+        if (
+            not all_cases
+            and not row["intervention"]
+            and (row["seed"] != 42 or (row["number"] not in REPEAT and row["group"] != "conflict"))
         ):
             continue
         row["review_id"] = secrets.token_hex(8)
@@ -277,6 +304,7 @@ def review_sample(rows):
                 if row["answer"].startswith("Teilauswertung (")
                 else row["answer"],
                 sources=[pages[i] for i in row["links"] or row["hits"]],
+                **({"context": row["evidence"]} if all_cases else {}),
                 reference=[pages[i] for i in row["expected"]],
                 group=row["group"],
             )
@@ -359,7 +387,11 @@ async def main(dest, port):
             Path(__file__).read_bytes() + json.dumps([BASE, corpus(False), corpus(True)]).encode()
         ).hexdigest(),
     )
-    sample = review_sample(rows)
+    save_results(dest, rows, summary)
+
+
+def save_results(dest, rows, summary, *, all_cases=False):
+    sample = review_sample(rows, all_cases=all_cases)
     summary["review_sha256"] = hashlib.sha256(json.dumps(sample, ensure_ascii=False, indent=2).encode()).hexdigest()
     for name, data in (("answers", rows), ("summary", summary), ("blind", sample)):
         with (dest / f"{name}.json").open("x") as out:

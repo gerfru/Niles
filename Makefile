@@ -42,9 +42,9 @@ $(error Genau ein FIELD angeben. Siehe make eval-help)
 else ifneq ($(filter check security safety moderation factuality grounding benchmark open,$(FIELD)),)
 eval:
 	@$(EVAL_CLI) $(FIELD)
-else ifeq ($(FIELD),outline)
+else ifneq ($(filter outline outline-prompts,$(FIELD)),)
 eval:
-	@$(EVAL_CLI) outline
+	@$(EVAL_CLI) $(FIELD)
 else ifeq ($(FIELD),reliability)
 eval:
 	@$(PYTHON) -B -m pytest -q -s $(EVAL_RELIABILITY)

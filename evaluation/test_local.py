@@ -202,6 +202,16 @@ class Workflow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Antworten verändert"):
             local.report(record)
 
+    def test_prompt_reviews_do_not_count_missing_or_unknown_verdicts(self):
+        local.save(self.base / "answers.json", [dict(mode="P4", review_id="a"), dict(mode="P4", review_id="b")])
+        path = self.base / "reviews.json"
+        local.save(path, {"a": "irrelevant"})
+        self.assertEqual(suite.prompt_review(self.base), {"P4": {"irrelevant": 1, "open": 1}})
+        for invalid in ({"c": "correct"}, {"a": "pass"}):
+            path.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                suite.prompt_review(self.base)
+
     def test_invalid_extra_collection(self):
         self.assertEqual(suite.status({"lab": {"error": "ValueError"}}), 2)
         for node in ("a.py::test_s6_p01", "a.py::test_duplicate"):

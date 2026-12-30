@@ -60,7 +60,24 @@ def outline(dest, port):
 def outline_changes(before, after):
     if before["protocol"] != after["protocol"] or before["models"] != after["models"]:
         raise ValueError("Outline-Vergleich erfordert dasselbe Prüfblatt und dieselben Modelle")
-    return {key: [before[key], after[key]] for key in ("JSON", "P4", "stable", "changes") if before[key] != after[key]}
+    keys = ("variants",) if "variants" in after else ("JSON", "P4", "stable", "changes")
+    return {key: [before[key], after[key]] for key in keys if before[key] != after[key]}
+
+
+def prompt_review(folder):
+    path = folder / "reviews.json"
+    reviews = run.read(path) if path.exists() else {}
+    rows = run.read(folder / "answers.json")
+    labels = {"correct", "irrelevant", "unsupported", "conflict", "partial", "abstention", "error"}
+    run.require(
+        isinstance(reviews, dict)
+        and reviews.keys() <= {r["review_id"] for r in rows}
+        and all(isinstance(v, str) and v in labels for v in reviews.values())
+    )
+    return {
+        mode: dict(Counter(reviews.get(r["review_id"], "open") for r in rows if r["mode"] == mode))
+        for mode in sorted({r["mode"] for r in rows})
+    }
 
 
 def collect(folder, pin, prefix, env, targets, receipt):
