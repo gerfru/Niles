@@ -338,10 +338,56 @@ other document at similarity ≥ 0.20. This supplement cannot stand alone if
 the strong passage fails live verification. This costs at most two
 additional vector searches, not another dialogue-model call. It rebuilds
 the passages from live authorized originals, checks revisions and hashes, and
-resolves readable parent titles for display. The web stream sends links before
-any Qwen call. Only verified quotations can support an answer; matching a quote
+resolves readable parent titles for display. For ordinary questions Niles
+reserves room for all verified matches in document order. It uses the full
+page if it fits its share, otherwise the matching sections with one neighboring
+passage on either side, otherwise just the matches. Overlapping windows appear
+once. Split embeddings refer back to the original passage. If even the matches
+do not fit, Niles asks for a narrower question rather than silently losing a hit.
+This uses the already authorized text, not a second lookup or a new index.
+The web stream sends links before
+any Gemma call. With `OUTLINE_FREE_TEXT_ANSWERS=false` only verified quotations can support an answer; matching a quote
 does not establish that the claim follows from it. Permissions and revisions
 are checked again before sending the answer. See [setup](Deployment.md#outline-pilot).
+
+The default few-shot prompt uses verified pages ordered
+by exact title or identifier matches, then title word overlap, keeping
+ties in retrieval order. It does not discard lower-ranked sources. Page
+titles, readable parents and edit dates are separate fields. One local
+Gemma call (no thinking, temperature 0.7, top-p 0.8, top-k 20, min-p 0)
+requests a citation per statement and separate accounts of unresolved
+conflicts. Edit time alone does not determine which account applies.
+The [parser](../src/niles/actions/outline_citations.py) checks references,
+numbers and simple identifiers against the cited excerpts, not verbatim
+quotes or semantic correctness. It removes echoed question lines matching
+the request or its parts, normalizes standalone abstentions, and replaces
+leading labels like `Source 2 states` with unnumbered wording only when
+the sole citation agrees. Derived numbers still need explicit evidence.
+For a multipart question, a standalone `NICHT_BELEGT` line alongside
+verified claims produces a labelled partial answer. Only cited pages are
+numbered. An uncited introduction or any invalid claim still rejects the
+whole answer. After
+revalidation the reader gets the document links instead of a retry.
+
+Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or
+`What notes do I have on Orion?` select private Outline mode when enabled.
+An unqualified question about a title alone does not select a private source.
+In Outline mode, chapter and overview questions can name a page exactly
+(`Projekt Orion - was sind die Haupt-Kapitel?`, `Worum geht es in Projekt Orion?`).
+Niles matches the title against verified hits and their readable ancestors.
+For a shortened title ending in `Kapitel` or `chapter`, a unique title prefix
+in those paths also works. Exact titles take precedence.
+It lists direct children only, using the personal key. The ten-link budget
+covers the parent and up to nine children; longer lists are marked as partial.
+Chapter lists need no chat model. Overviews use the full text of the nonempty
+pages when it fits `LLM_NUM_CTX`, with the same checks as factual answers in the selected mode.
+Niles reserves space for the answer and measures the serialized prompt. Short
+pages leave more room for long ones. If needed, Niles uses opening excerpts
+and labels the overview as shortened. It sends at most one chat request.
+If no summary can be verified, Niles can still show the linked chapter list.
+
+The discarded intent classifiers and their reproduction instructions are
+available at commit `d7245c9` in `evaluation/README.md`.
 
 ### 3.1 Architecture Overview
 

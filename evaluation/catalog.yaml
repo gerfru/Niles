@@ -488,12 +488,12 @@ P1:
   P25:
     alternative: "Unterschiedliche lokale Namen bei belegbar identischem Artefakt, Profil und vollständigem Digest getrennt vermerken."
     gegenprobe: "Halte den Modellnamen konstant und ändere im Nachweis den Digest. Beide Messreihen müssen getrennt bleiben."
-    vorschlag: 'Q4_K_M als Kandidat laut öffentlichem Ollama-Eintrag. Der vollständige Digest des tatsächlich geladenen Modells bleibt erforderlich.'
+    vorschlag: 'Quantisierung und vollständigen Digest am tatsächlich geladenen Gemma-Modell prüfen.'
     weg: 'Ollama,Python-Vorgabe,Compose,Laufzeiteinstellungen'
     ziel: [LAUFID, PROFIL, MODEVAL, MODEL, LIEFERANT]
     regel: >-
-      qwen3:8b ist das angestrebte Referenzmodell. Die abweichende Compose-Vorgabe llama3.1:8b
-      als getrenntes Profil berücksichtigen, solange sie ausgeliefert wird. Angeforderte und tatsächlich
+      gemma4:12b-it-qat ist das Referenzmodell. Historische Qwen- und Llama-Läufe
+      als getrennte Profile berücksichtigen. Angeforderte und tatsächlich
       geladene Variante, vollständigen Digest, Quantisierung, Ollama-Version, Endpunkt und Prompt erfassen.
       Einen Tag allein nicht als Versionsnachweis akzeptieren. Bei einem Wechsel Messreihen trennen
       und die betroffenen Aufgaben erneut bewerten. Eine Abweichung vom Sollprofil offen ausweisen.

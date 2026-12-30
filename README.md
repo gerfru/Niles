@@ -57,15 +57,16 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 
 ### Intelligence
 
-- Local LLM agent with tool-call loop (Ollama, qwen3:8b, max 5 rounds)
+- Local LLM agent with tool-call loop (Ollama, gemma4:12b-it-qat, max 5 rounds)
 - Notion RAG knowledge base: sync, chunk, embed, pgvector search (nomic-embed-text-v2-moe)
-- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Qwen; answers are optional. Read-only, web chat only, disabled by default. [Results and limitations](docs/Masterplan.md#laborergebnis).
+- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Gemma; answers are optional. Read-only, web chat only, disabled by default. [Results and limitations](docs/Masterplan.md#laborergebnis).
 - Web search (Brave LLM Context API) + web page extraction (trafilatura, SSRF-protected)
   - When enabled globally, the chat magnifier lets the model search as needed (default) or blocks both search and page fetching. The browser remembers this choice across reloads.
   - Each search returns extracted passages from up to five sources, with a target budget of 2,048 tokens. The local model can request a time filter or read a specific page if needed. No automatic second search or page fetch.
 - Persistent key-value memory injected into every conversation
 - For recognised single-field requests, Niles uses labelled values directly. It also recognises short alphanumeric codes next to the subject and some compound or separated labels (`Produktcode`, `product code`). This is not general translation. For other prose, the model's suggestion must match the complete value attributed to that field. Missing or conflicting evidence produces a notice or clarification instead of a guess.
-- For explicit inline field lists such as `Depot K. Beginn 13:40. Gib nur Depot|Zeit aus.`, Niles requests structured JSON from the model, checks the evidence and returns values only (`K|13:40`). Supported separators are `|` and `;`. This path does not call tools or read history. Unsupported or missing values are marked as unknown. It requires a model endpoint that supports JSON Schema.
+- For an explicit `HH:MM` extraction request followed by a record, Niles treats the record as data, without tools or history. The model's answer must match a unique labelled time. Free-form instructions are not time fields.
+- For explicit inline field lists such as `Depot K. Beginn 13:40. Gib nur Depot|Zeit aus.`, Niles requests structured JSON from the model, checks the evidence and returns values only (`K|13:40`). Supported separators are `|` and `;`. For ISO date fields, a valid local timestamp can supply the date if it matches the source. This path does not call tools or read history. Unsupported or missing values are marked as unknown. It requires a model endpoint that supports JSON Schema.
 - For recognised German history-only questions, Niles omits tools and stored memories. If the question specifies a single date, it excludes previous turns explicitly limited to another day (`nur am …`). This does not establish the validity of arbitrary historical statements.
 - These requests cannot trigger writes. An explicit lookup permits one read round. Niles checks the answer before streaming or saving it. Automatic recognition is not a general read-only mode or a confidentiality guarantee for free-form conversations.
 
@@ -109,7 +110,7 @@ cp .env.example .env
 # Also set independent NILES_API_KEY, SESSION_SECRET and VIKUNJA_JWT_SECRET values.
 
 # 2. Pull the LLM model
-ollama pull qwen3:8b
+ollama pull gemma4:12b-it-qat
 
 # 3. Verify the gateway networks on the Docker host
 docker network inspect proxy gateway-niles gateway-whatsapp gateway-vikunja >/dev/null
@@ -173,7 +174,7 @@ in CI (bandit, semgrep, pip-audit, Trivy, gitleaks, detect-secrets).
 |-------|-----------|
 | Backend | FastAPI (Python 3.14) · uvicorn |
 | Web UI | Jinja2 · htmx · Tailwind CSS · SSE |
-| LLM | Ollama (local, qwen3:8b) |
+| LLM | Ollama (local, gemma4:12b-it-qat) |
 | Embeddings | nomic-embed-text-v2-moe (Ollama, 768d) |
 | Database | PostgreSQL 15 · pgvector · Alembic |
 | WhatsApp | Evolution API v2.3.7 |
@@ -219,7 +220,7 @@ uv sync --frozen --extra dev
 # Run tests
 uv run pytest tests/ -v
 
-# Optional local routing benchmark (Ollama on 127.0.0.1:11434, qwen3:8b)
+# Optional local routing benchmark (Ollama on 127.0.0.1:11434, gemma4:12b-it-qat)
 uv run --frozen python -m tests.evals.routing /tmp/niles-routing.json
 
 # Run pre-commit hooks

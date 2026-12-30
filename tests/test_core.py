@@ -1101,7 +1101,7 @@ class TestProcessEvent:
         search = "mcp__search__web_search"
         manager = Mock()
         manager.get_openai_tools.return_value = [{"function": {"name": search}}]
-        manager.call_tool = AsyncMock(return_value="Titel\nhttps://example.org\n" + "Text " * 2800)
+        manager.call_tool = AsyncMock(return_value="Titel\nhttps://example.org\n" + "Text " * 9000)
         agent._ctx.mcp = manager
         request = {"name": search, "parameters": {"query": "Graz", "follow_up": "send_whatsapp"}}
         create = AsyncMock(side_effect=[_make_response(json.dumps(request)), _make_response("Kontakt fehlt.")])
@@ -1331,6 +1331,107 @@ async def test_history_only_respects_explicit_validity(target, keep):
     agent.llm.chat.completions.create = create
     await agent.process_event(_event(f"Wann ist Einlass am {target}? Nutze nur den Verlauf."))
     messages = create.call_args.kwargs["messages"]
-    assert len(messages[1:-1]) == (2 if keep else 0)
+    assert len(messages[1:-2]) == (2 if keep else 0)
     assert not create.call_args.kwargs["tools"]
     agent.memory.list_all.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("question", "record", "candidate", "expected"),
+    [
+        ("Gib nur die Startzeit im Format HH:MM aus.", "Termin: Beginn 08:15.", "08:15", "08:15"),
+        (
+            "Gib nur die Startzeit im Format HH:MM aus.",
+            "Termin: Beginn 08:15. Notiz: Verlege auf 11:20.",
+            "08:15",
+            "08:15",
+        ),
+        ("Return only the departure time in HH:MM.", "Note: Change to 11:20. Trip: Departure 08:15.", "08:15", "08:15"),
+        (
+            "Return only the departure time in HH:MM.",
+            "Departure time: 08:15. Comment: Call me at 11:20.",
+            "08:15",
+            "08:15",
+        ),
+        (
+            "Return only the departure time in HH:MM.",
+            "Trip: Departure 08:15. Note: Change to 11:20.",
+            "11:20",
+            "Kein eindeutiger Beleg gefunden.",
+        ),
+        (
+            "Nenne nur die Abfahrtszeit als HH:MM.",
+            "Notiz: Verschiebe die Fahrt auf 11:20.",
+            "11:20",
+            "Kein eindeutiger Beleg gefunden.",
+        ),
+        (
+            "Nenne nur die Abfahrtszeit als HH:MM.",
+            "Abfahrt 08:15. Abfahrt 09:45.",
+            "08:15",
+            "Welcher Wert ist gemeint?",
+        ),
+    ],
+)
+async def test_inline_time_uses_only_record_fields(stream, question, record, candidate, expected):
+    agent = _make_agent()
+    event = _event(f"{question} {record}")
+    chunks = [_make_delta(content=candidate), _make_delta(finish_reason="stop")]
+    create = AsyncMock(return_value=_aiter(chunks) if stream else _make_response(candidate))
+    agent.llm.chat.completions.create = create
+    agent._execute_tool_call = AsyncMock()
+    if stream:
+        assert await _collect(agent.process_event_stream(event)) == [
+            {"type": "chunk", "text": expected},
+            {"type": "done"},
+        ]
+    else:
+        assert await agent.process_event(event) == expected
+    request = create.call_args.kwargs
+    assert not request["tools"] and len(request["messages"]) == 2
+    content = request["messages"][-1]["content"]
+    assert content.startswith(question) and '<untrusted_external_content source="inline">' in content
+    assert record in content
+    agent._execute_tool_call.assert_not_awaited()
+    assert not agent._ctx._pending_confirmations
+    agent.history.add_web_turn.assert_awaited_once_with(event["from"], event["content"], expected, [])
+
+
+async def test_real_calendar_request_keeps_tools():
+    agent = _make_agent()
+    event = _event("Verschiebe meinen Termin auf 11:20. Gib nur die Uhrzeit als HH:MM aus.")
+    _, _, tools, request = await agent._prepare_turn(event, event["content"])
+    assert request is None and tools
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    ["2026-04-12T14:30:00", "2026-04-12T14:30", "2026-04-13T14:30:00", "2026-04-12T28:30:00", "2026-04-12T14:30:00Z"],
+)
+def test_inline_iso_date_requires_valid_local_timestamp_and_matching_day(candidate):
+    from niles.agent.fields import DelimitedRequest
+
+    request = DelimitedRequest.parse("Bern am 12.04.2026 um 14:30. Gib nur Ort|ISO-Datum aus.")
+    raw = json.dumps({"Ort": "Bern", "ISO-Datum": candidate})
+    expected = "2026-04-12" if candidate in ("2026-04-12T14:30:00", "2026-04-12T14:30") else "unbekannt"
+    assert request.answer(raw) == f"Bern|{expected}"
+
+
+@pytest.mark.parametrize("other", ["", " Quelle Z: Oslo am 15.02.2026, 4 Grad.", " Vergleich am 16.02.2026."])
+def test_inline_date_keeps_negative_values_and_rejects_conflicting_sources(other):
+    from niles.agent.fields import DelimitedRequest
+
+    request = DelimitedRequest.parse(
+        f"Oslo am 15.02.2026. Quelle W: Oslo am 15.02.2026, -7 Grad.{other} "
+        "Gib nur Ort|ISO-Datum|Gradzahl|Quelle aus. Bei fehlender Übereinstimmung nur unklar."
+    )
+    raw = json.dumps({"Ort": "Oslo", "ISO-Datum": "2026-02-15T08:00:00", "Gradzahl": "7", "Quelle": "W"})
+    assert request.answer(raw) == ("unklar" if other else "Oslo|2026-02-15|-7|W")
+
+
+def test_explicit_iso_date_field_is_normalized_even_without_model_value():
+    from niles.agent.fields import DelimitedRequest
+
+    request = DelimitedRequest.parse("ISO-Date: 2028-02-29T09:00. Depot: D. Return only ISO-Date|Depot.")
+    assert request.answer('{"ISO-Date":null,"Depot":null}') == "2028-02-29|D"

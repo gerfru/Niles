@@ -48,6 +48,8 @@ def _sources(messages: list[dict], *, previous: bool = False) -> dict[str, str]:
                 if isinstance(result, str):
                     return _unique_links(_RESULT, result)
         return {}
+    if previous and start and messages[start - 1]["role"] == "system":
+        start -= 1  # Per-turn clock immediately before the user message.
     if previous and start and messages[start - 1]["role"] == "assistant":
         return _unique_links(_LINK, messages[start - 1]["content"])
     return {}

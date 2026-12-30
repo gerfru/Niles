@@ -21,7 +21,8 @@ async function seed(corpus) {
     const owner = { teamId: team.id, createdById: users[0] };
     const personal = await Collection.create({ ...owner, name: "Personal", ownerId: users[0], permission: null });
     const image = process.env.LAB_PREVIEW === "1" ? require("crypto").randomUUID() : null;
-    const text = "Orion Prüfmarker: Bernstein" + (image ? `\n\n![Labor](/api/attachments.redirect?id=${image})` : "");
+    if (!process.env.LAB_PRIVATE_MARKER) throw new Error("Missing private lab marker");
+    const text = `Orion Prüfmarker: ${process.env.LAB_PRIVATE_MARKER}` + (image ? `\n\n![Labor](/api/attachments.redirect?id=${image})` : "");
     const doc = await Document.create({
         ...owner, collectionId: personal.id, lastModifiedById: users[0], title: "Orion",
         text, content: parser.parse(text).toJSON(), publishedAt: new Date(),
@@ -36,8 +37,9 @@ async function seed(corpus) {
     }
     const shared = await Collection.create({ ...owner, name: "Labor", permission: "read" });
     const ids = [];
-    for (const [title, body] of corpus) {
-        const parentDocumentId = title.startsWith("Standort ") && ids.length > 18 ? ids.at(-1) : null;
+    for (const [title, body, parent] of corpus) {
+        const parentDocumentId = parent !== undefined ? ids[parent] :
+            title.startsWith("Standort ") && ids.length > 18 ? ids.at(-1) : null;
         const item = await Document.create({
             ...owner, collectionId: shared.id, lastModifiedById: users[0], title, parentDocumentId,
             text: body, content: parser.parse(body).toJSON(), publishedAt: new Date(),

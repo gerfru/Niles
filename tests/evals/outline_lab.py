@@ -50,7 +50,7 @@ def docker(*args, data=None, env=None):
 
 
 @contextmanager
-def lab():
+def lab(*, corpus=None, private_marker="Bernstein"):
     network = "niles-outline-lab-" + secrets.token_hex(6)
     password = secrets.token_hex(24)
     with ExitStack() as stack:
@@ -126,6 +126,8 @@ def lab():
             "-e",
             "LAB_CORPUS",
             "-e",
+            "LAB_PRIVATE_MARKER",
+            "-e",
             "LAB_COMPARE",
             "-e",
             "LAB_PREVIEW",
@@ -134,8 +136,11 @@ def lab():
             "-",
             data=source,
             env={
+                "LAB_PRIVATE_MARKER": private_marker,
                 "LAB_PREVIEW": str(int("--preview" in sys.argv)),
-                "LAB_CORPUS": json.dumps(DOCUMENTS if "--acceptance" in sys.argv else CORPUS),
+                "LAB_CORPUS": json.dumps(
+                    corpus if corpus is not None else DOCUMENTS if "--acceptance" in sys.argv else CORPUS
+                ),
                 "LAB_COMPARE": str(int("--compare" in sys.argv)),
             },
         )
@@ -176,9 +181,15 @@ def index_db():
         docker("rm", "-fv", cid)
 
 
-async def smoke(transport, fixture, db, options):
+async def smoke(transport, fixture, db, options, *, formats=None):
     origin = "https://wiki.example.invalid"
-    settings = SimpleNamespace(llm_timeout=120, llm_num_ctx=4096, timezone="Europe/Vienna")
+    settings = SimpleNamespace(
+        llm_model="qwen3:8b",
+        llm_timeout=120,
+        llm_num_ctx=4096,
+        timezone="Europe/Vienna",
+        outline_free_text_answers=False,
+    )
     async with (
         asyncpg.create_pool(**options) as pool,
         httpx.AsyncClient(base_url=origin, transport=transport) as wiki,
@@ -239,7 +250,7 @@ async def smoke(transport, fixture, db, options):
         if "--vector3" in sys.argv:
             docs = [await action._document(two.key, UUID(doc_id)) for doc_id in fixture["ids"]]
             await simple_answers(action, docs)
-        if "--compare" in sys.argv:
+        if "--compare" in sys.argv or formats:
 
             def sql(rows):
                 before = """CREATE EXTENSION IF NOT EXISTS vector;
@@ -270,8 +281,11 @@ async def smoke(transport, fixture, db, options):
                 )
 
             simple = "--simple" in sys.argv
-            await compare(action, fixture, sql, answers="--answers" in sys.argv, simple=simple)
-            if simple:
+            prompts = "--prompts" in sys.argv
+            await compare(
+                action, fixture, sql, answers="--answers" in sys.argv, simple=simple, prompts=prompts, formats=formats
+            )
+            if simple or prompts or formats:
                 return
             timing = docker(
                 "exec",

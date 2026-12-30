@@ -31,7 +31,7 @@ async def test_s6_dialog(case, repeat):
     assert directory.is_absolute() and directory.is_dir() and not directory.stat().st_mode & 0o077
     assert not directory.resolve().is_relative_to(Path.cwd().resolve())
     model = os.environ["LLM_MODEL"]
-    assert model in {"qwen3:8b", "llama3.1:8b"}
+    assert model in {"gemma4:12b-it-qat", "qwen3:8b", "llama3.1:8b"}
     with patch.dict(os.environ, {"LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": "", "NO_PROXY": "127.0.0.1"}):
         port = int(os.environ["NILES_S6_PORT"])
         if not 1 <= port <= 65535 or os.environ.get("NILES_ISOLATED") != "1":

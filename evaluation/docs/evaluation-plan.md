@@ -24,7 +24,7 @@ Für jeden Lauf den geprüften Commit und den [Katalog](../catalog.yaml) festhal
 | 10 · Korrekturen und Freigabe | Fehler reproduzieren, Ursache beheben, dieselbe Gegenprobe wiederholen. Offene Pflichten und Restrisiken je Betriebsart entscheiden. |
 | 11 · Regression | Bestätigte Fehler als Fälle erhalten. Bei Änderungen betroffene Nachweise erneuern. Vergleich nur bei geeigneter Referenz. |
 
-Die Zahlen beschreiben den Referenzstand. Für spätere Commits liefert [eval-trace](../README.md#statische-prüfung-pflegen) den tatsächlichen Bestand. Direkte Messpunkte, Hinweise, fehlende Zuordnungen und Entscheidungen getrennt ausweisen.
+Die Zahlen beschreiben den Referenzstand. Für spätere Commits liefert [eval FIELD=trace](../README.md#statische-prüfung-pflegen) den tatsächlichen Bestand. Direkte Messpunkte, Hinweise, fehlende Zuordnungen und Entscheidungen getrennt ausweisen.
 
 ## Wann ist eine Erweiterung fertig?
 

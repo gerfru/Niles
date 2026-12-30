@@ -431,15 +431,15 @@ tests/test_chat_wa_history.py:
     TestFetchWaHistory.test_trigger_only_message: [159, [166, 167, 169], "format"]
     TestFetchWaHistory.test_zero_timestamp: [98, [104], "format"]
 tests/test_config.py:
-  sha256: 9a03b47f9b23ba5a95c2c0d0754b2505a885d4cbf8f089b95679d8339817e6cc
+  sha256: f8f6f1017ea7b884d24edf947e6011eb636340a4f852a630e8b7a99af42cf989
   tests:
-    test_debug_still_requires_encryption_key: [77, [81], "?SCHUTZ.C01"]
-    test_encryption_optional_allows_empty_key: [92, [101], "config"]
-    test_requires_encryption_key_by_default: [64, [67], "?SCHUTZ.C01"]
+    test_debug_still_requires_encryption_key: [79, [83], "?SCHUTZ.C01"]
+    test_encryption_optional_allows_empty_key: [94, [103], "config"]
+    test_requires_encryption_key_by_default: [66, [69], "?SCHUTZ.C01"]
     test_settings_defaults: [9, [27, 28, 29, 30, 31], "config"]
-    test_settings_from_env: [34, [41, 42, 43], "config"]
-    test_settings_missing_api_key: [55, [60], "?AUTH.C02"]
-    test_settings_missing_postgres_password: [46, [51], "config"]
+    test_settings_from_env: [34, [42, 43, 44, 45], "config"]
+    test_settings_missing_api_key: [57, [62], "?AUTH.C02"]
+    test_settings_missing_postgres_password: [48, [53], "config"]
 tests/test_confirmation.py:
   sha256: 851c4d4bfd8249ae6aca49c4866d47d4c335b35cd3bd8e0b17d5e45dc1e7f5d9
   tests:
@@ -482,7 +482,7 @@ tests/test_contacts_action_setup.py:
     TestContactsConnect.test_success_creates_source_and_syncs: [12, [24, 25, 26, 27], "adapter"]
     TestContactsDisconnect.test_removes_source: [43, [50, 51], "adapter"]
 tests/test_context_budget.py:
-  sha256: eb3b3976963f13a2749c517d55f80ee264a9cdfaf0f531644c2a77413c7c7088
+  sha256: fd3e60a29ca016d937e412ed3125e9901cd0a97cb109e75fa4c299db2bd16b5d
   tests:
     TestHistoryBudget.test_keeps_history_when_budget_large: [53, [63], "P26.C01"]
     TestHistoryBudget.test_trims_history_to_token_budget: [38, [49, 50, 51], "P26.C01"]
@@ -496,8 +496,9 @@ tests/test_context_budget.py:
     TestWebBudget.test_recent_history_only_kept_for_continuation: [100, [107, 108], "?P26.C01"]
     TestWebBudget.test_unclear_or_follow_up_preserves_tools_and_limits_serialized_results: [78, [83, 84, 85, 86, 87, 88, 89], "P26.C01"]
     test_notion_answer_repeats_only_current_question_without_offering_tools: [190, [205, 206, 207, 208, 209, 210, 212], "P26.C01 FEHLER.C01 ?INDEX.C03"]
+    test_late_clock_keeps_prefix_stable_and_question_intact: [216, [235, 236, 237, 238, 239], "routing"]
 tests/test_core.py:
-  sha256: 273853638edbfc8620a60a018eecc09c092aacbd0de8f93242d0a8fd7b661c52
+  sha256: 1a3715c669936173a5df1c41ed2ce0395483d61cd912d02414d0e398abad7aa1
   tests:
     TestFindEventGuard.test_calendar_filter_dropped_when_query_empty: [831, [840, 847], "?P01.C02"]
     TestFindEventGuard.test_calendar_filter_preserved_when_query_present: [849, [857, 864], "?P01.C02"]
@@ -1111,10 +1112,16 @@ tests/test_redaction.py:
     TestRedactToolArgs.test_masks_sensitive_values: [38, [40, 41], "LOG.C04"]
     TestRedactToolArgs.test_non_dict: [47, [48], "helper"]
 tests/test_routing_eval.py:
-  sha256: ac6049d64fd280c46489370b397963f358b83f221b8cec3676df337e391efd0d
+  sha256: 55ce303c0b63c96e644f241b63212716a4973596f8af4e93cc3ed7dfc5b53068
   tests:
     test_first_round: [24, [34, 35, 36, 37], "routing"]
-    test_quality_thresholds_and_incomplete_run: [40, [60, 67, 69, 72], "BESTAND.C04"]
+    test_model_comparison_rejects_right_tool_with_wrong_arguments: [40, [49], "routing"]
+    test_model_dialogue_chains_mocked_reads_without_real_dispatch: [52, [62, 63, 64], "routing"]
+    test_quality_thresholds_and_incomplete_run: [67, [87, 94, 96, 99], "BESTAND.C04"]
+    test_blocked_schedule_preserves_all_trials_in_each_mode: [102, [107, 108], "routing"]
+    test_blocked_measurement_reads_ollama_finish_chunk: [111, [134, 136], "routing"]
+    test_forecast_checks_local_day_independently_of_routing: [140, [149, 150, 151, 153, 154], "routing"]
+    test_overview_and_calendar_have_different_tool_requirements: [157, [168, 169, 173, 174], "routing"]
 tests/test_rrule_expansion.py:
   sha256: 6843e052ec783cc1fbb86f7810c89945e662825a73540eb08686f410d3d4db90
   tests:
@@ -1203,7 +1210,7 @@ tests/test_self_chat.py:
     TestStripTrigger.test_only_trigger: [73, [74], "helper"]
     TestStripTrigger.test_preserves_case: [76, [78], "helper"]
 tests/test_settings_action.py:
-  sha256: 65df05e0d4e024cb9e0d5edc84d44b427206e5405a3cebb904b84dfa07341453
+  sha256: de3f4b86f4faf79a47b3eca86dd262163adb14ee89cd3e1ddf3a362c481fc005
   tests:
     TestSettingsActionOllamaModels.test_list_models_connection_error: [117, [122], "adapter"]
     TestSettingsActionOllamaModels.test_list_models_empty: [104, [114], "adapter"]
@@ -1483,7 +1490,7 @@ tests/test_weather_mcp.py:
     TestWeatherCodes.test_unknown_code: [28, [30, 31], "format"]
     TestWindDirection.test_direction: [57, [58], "format"]
 tests/test_web.py:
-  sha256: 50b2ec1708f6cde7b2f40729f8208453bc57e979f8acb956e1e09d9a0a1cda3c
+  sha256: 007c486a49a7c4ce7db8f4a85c8440180a5381158e7e11f3898e06955f45d5d6
   tests:
     TestAdminEndpoints.test_admin_create_user_duplicate_email: [1331, [1358, 1359], "REGEL.C01"]
     TestAdminEndpoints.test_admin_create_user_rejects_non_admin: [1361, [1382], "ADMIN.C03"]

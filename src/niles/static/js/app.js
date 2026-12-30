@@ -356,7 +356,7 @@ async function handleChatSubmit(form) {
                             bubble = createAssistantBubble();
                             messagesEl.appendChild(bubble);
                             content = bubble.querySelector(".markdown");
-                            if (item.private) content.dataset.rendered = "1";
+                            if (item.private) content.dataset.rendered = "private";
                         }
                         if (item.private) {
                             bubble.dataset.outlinePending = "1";

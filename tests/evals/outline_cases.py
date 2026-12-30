@@ -9,7 +9,7 @@ from time import monotonic
 from unittest.mock import patch
 from uuid import UUID
 
-from niles.actions.outline import keywords
+from niles.actions.outline import Reading, keywords
 
 TOPICS = [
     ("Datensicherung", "Die Sicherung läuft täglich um 02:00.", "Wann wird die Kopie erstellt?", "backup schedule"),
@@ -109,7 +109,7 @@ async def historical_search(action, key, question):
 async def replay(action, ids, question):
     async def retrieve(uid, connection, query):
         docs = [await action._with_path(connection.key, doc_id) for doc_id in ids]
-        return docs, [doc.text for doc in docs]
+        return docs, [Reading(doc.text, doc.text) for doc in docs]
 
     with patch.object(action, "_retrieve", retrieve):
         return await action.search_outline(2, question)
@@ -242,7 +242,7 @@ async def simple_answers(action, docs, trials=None):
         print(f"Gesamt p95 inkl. Labortransport: {sorted(totals)[ceil(len(totals) * 0.95) - 1]:.2f}s")
 
 
-async def compare(action, fixture, sql, *, answers=False, simple=False):
+async def compare(action, fixture, sql, *, answers=False, simple=False, prompts=False, formats=None):
     queries = list(cases())
     assert len(queries) == 80
     queries.extend(("missing_detail", question, set()) for question in MISSING_DETAILS)
@@ -274,6 +274,10 @@ async def compare(action, fixture, sql, *, answers=False, simple=False):
     rows = "\n".join(f"{i}\t{i < len(docs)}\t{vector}\t{terms[i]}" for i, vector in enumerate(vectors))
     raw = sql(rows)
     rankings = [json.loads(row) for row in raw.splitlines()]
+    if prompts or formats:
+        from tests.evals.outline_prompts import vector_failures
+
+        return await vector_failures(action, docs, queries, rankings, formats=formats)
     scores = defaultdict(list)
     trials = []
     empty = 0

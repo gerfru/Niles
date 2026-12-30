@@ -91,7 +91,7 @@ def main(model):
     if model:
         with local.isolated(folder) as (prefix, env, context):
             run.local_port(env["LLM_BASE_URL"])
-            result = local.command([*prefix, *args], env=env)
+            result = local.command([*prefix, *args], env=dict(env, NILES_LAB_OUTPUT=str(folder)))
     else:
         env = dict(HOME=str(folder), PATH=os.environ["PATH"], PYTHONNOUSERSITE="1")
         result = local.command(args, env=env)

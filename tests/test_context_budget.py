@@ -211,3 +211,29 @@ def test_notion_answer_repeats_only_current_question_without_offering_tools():
     messages[-1]["content"] = json.dumps({"results": ["Text " * 5000]})
     with pytest.raises(WebContextFull):
         ctx.prepare_web_round(messages, tools)
+
+
+async def test_late_clock_keeps_prefix_stable_and_question_intact():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    ctx = _ctx(_settings(timezone="Europe/Vienna"))
+    ctx.memory.list_all.return_value = []
+    ctx.get_calendar_source_names = AsyncMock(return_value=[])
+    ctx.history.get_recent.return_value = [{"role": "assistant", "content": "Hallo"}]
+    event = {"from": "web-user-1", "content": "Wie spät ist es?"}
+    start = datetime(2026, 12, 31, 23, 58, tzinfo=ZoneInfo("Europe/Vienna"))
+    with patch("niles.agent.context.local_now", return_value=start) as clock:
+        _, first, _ = await ctx.prepare_messages(event, [])
+        ctx.late_clock = False
+        _, original, _ = await ctx.prepare_messages(event, [])
+        ctx.late_clock = True
+        clock.return_value = start + timedelta(minutes=1)
+        _, second, _ = await ctx.prepare_messages(event, [])
+        clock.return_value = start + timedelta(minutes=2)
+        _, midnight, _ = await ctx.prepare_messages(event, [])
+    assert "23:58" in original[0]["content"] and "23:58" not in first[0]["content"]
+    assert first[:-2] == second[:-2] and first[1] == original[1]
+    assert first[-1] == second[-1] == original[-1] == {"role": "user", "content": "Wie spät ist es?"}
+    assert second[-2] == {"role": "system", "content": "Aktuelle Uhrzeit: 23:59 (Europe/Vienna)."}
+    assert "01.01.2027" in midnight[0]["content"].splitlines()[1] and "00:00" in midnight[-2]["content"]

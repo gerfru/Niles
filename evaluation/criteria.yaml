@@ -1116,7 +1116,7 @@ P1:
     C17: Aufbewahrung festgelegt
     C18: Widerruf festgelegt
   'P25':
-    C01: Referenz qwen3:8b ausgewiesen
+    C01: Referenz gemma4:12b-it-qat ausgewiesen
     C02: Compose-Vorgabe getrennt
     C03: Angeforderte Variante erfasst
     C04: Geladene Variante erfasst

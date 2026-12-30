@@ -73,7 +73,7 @@ class TestSettingsActionUpdate:
         settings = make_test_settings()
 
         with pytest.raises(ValueError, match="Not editable"):
-            await action.update("llm_model", "qwen3:8b", settings)
+            await action.update("llm_model", "gemma4:12b-it-qat", settings)
 
 
 class TestSettingsActionOllamaModels:

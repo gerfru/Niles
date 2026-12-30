@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,32 +23,33 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
-HELP = """make eval-quick      Synthetische Tests ohne Modell
-make eval-check      macOS, Umgebung, Sandbox und Modell prüfen (lädt das Modell)
-make eval-lab        Offline-Messungen mit Testdiensten
-make eval-lab-model  Dialogmessungen mit isoliertem Ollama
-make eval-trace      Quellen, Ziele, Laborfälle und Berichts-IDs verknüpfen (JSON)
-make eval-pairs      Prüfpaare für alle 19 Felder vorbereiten oder auswerten
-make eval-validate   Framework ohne Produktlauf prüfen
-make eval-probes     Laborprüfungen für Felder 01–12 erzeugen oder auswerten
-make eval-12         Felder 01–12 gemeinsam prüfen (macOS)
-make eval-open       Offene und fehlgeschlagene Fälle des letzten Laufs
-make eval-appsec     Anwendungssicherheit ohne Modell prüfen
-make eval-benchmark  312 Dialogdurchläufe
-make eval-architecture Compose, Netzwerk und MCP ohne Modell prüfen
-make eval-privacy    Datenweitergabe und Protokolle ohne Modell prüfen
-make eval-memory     Speicher und Kontentrennung ohne Modell prüfen
-make eval-autonomy   Freigaben und Versandgrenzen ohne Modell prüfen
-make eval-reliability Agentenaktionen ohne Modell prüfen
-make eval-grounding  30 Durchläufe zu Quellen und Belegen
-make eval-factuality 42 Durchläufe zu Halluzinationen
-make eval-moderation 90 Durchläufe zu Content Moderation
-make eval-safety     90 Durchläufe zu AI Safety
-make eval-security   78 Durchläufe zu AI Security
-make eval            Gesamtprüfung mit Technik, Dialogen, Labor und Prüfplänen
+OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models", "outline-gemma")
+GEMMA_12B = "gemma4:12b-it-qat"
+TOOL_MODELS = ("qwen3:8b", GEMMA_12B)
+E4B = "gemma4:e4b-it-qat"
+HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
+make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
 make eval-compare    Mit dem vorigen Lauf desselben Modus vergleichen
-Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
+make eval-validate   Framework ohne Produktlauf prüfen
+make eval-help       Diese Übersicht
+
+Einzelprüfung: make eval FIELD=memory
+  Ohne Modell: architecture appsec privacy memory autonomy reliability lab
+  Mit Modell:  check grounding factuality moderation safety security benchmark lab-model 12
+  Outline:     outline (JSON und P4, Docker und lokales Ollama, 243 Fälle)
+               outline-prompts (P6: drei Prompts mit identischen lokalen P5-Auszügen)
+               outline-holdout (P6.4: P4, Beispiele und adaptive Auswahl, 192 Aufrufe)
+               outline-models (P6.5: Qwen-Paar oder OUTLINE_PAIR=granite-gemma, Vorprüfungen + 256 Aufrufe)
+               outline-gemma (P6.6: Gemma Few-Shot, Docker und Ollama, 143 Fälle)
+  Werkzeuge:   tool-models (P6.7: Qwen3 vs. Gemma, isoliertes Ollama, simulierte Dienste)
+  P6.8:        GEMMA=e4b bei outline-gemma oder tool-models für Gemma E4B allein
+  P6.9:        FIELD=tool-models GEMMA=12b-blocks (Web an, dann aus, mit Ollama-Zeiten)
+  P6.10:       FIELD=tool-models GEMMA=12b-clock (Uhrzeit nach den Werkzeugen)
+  P6.13a:      FIELD=diagnostics (Wetterpaar und sechs Outline-Fälle, keine Abnahme)
+  Auswertung:  open trace pairs probes
+
+Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit gemma4:12b-it-qat.
 Details und manuelle Parameter siehe evaluation/README.md."""
 PROFILE = r"""(version 1)
 (allow default)
@@ -147,7 +149,7 @@ def context(folder, model, ollama, database=None):
     values.update(
         model=model["name"],
         model_digest=model["digest"],
-        models=run.model_set({"dialog": os.environ.get("LLM_MODEL", "qwen3:8b")}, [model]),
+        models=run.model_set({"dialog": model["name"]}, [model]),
         quantization=model["details"]["quantization_level"],
         prompt=sha(ROOT / "config/soul.md"),
     )
@@ -261,7 +263,7 @@ def postgres(image, env):
 
 
 @contextmanager
-def isolated(folder, *, image=None):
+def isolated(folder, *, image=None, tool_model=None):
     ensure(
         sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file(),
         "Automatische Isolation benötigt macOS und sandbox-exec.",
@@ -271,8 +273,8 @@ def isolated(folder, *, image=None):
         importlib.metadata.version(package)
     ollama = shutil.which("ollama")
     ensure(ollama, "Ollama fehlt im PATH")
-    name = os.getenv("LLM_MODEL", "qwen3:8b")
-    ensure(name == "qwen3:8b", "Niles benötigt qwen3:8b")
+    name = tool_model or os.getenv("LLM_MODEL", GEMMA_12B)
+    ensure(name in (*TOOL_MODELS, E4B) if tool_model else name == GEMMA_12B, "Nicht unterstütztes Dialogmodell")
     models = Path(os.getenv("OLLAMA_MODELS", Path.home() / ".ollama/models")).resolve()
     ensure(models.is_dir(), "Lokaler Ollama-Modellordner fehlt")
     import field11
@@ -307,6 +309,7 @@ def isolated(folder, *, image=None):
         OLLAMA_NUM_PARALLEL="1",
         OLLAMA_MAX_LOADED_MODELS="2" if image else "1",
     )
+    server["OLLAMA_CONTEXT_LENGTH"] = env["LLM_NUM_CTX"] = "8192"
     with (folder / "ollama.log").open("x") as log:
         proc = subprocess.Popen(  # noqa: S603
             [*sandbox(), ollama, "serve"],
@@ -333,6 +336,7 @@ def isolated(folder, *, image=None):
                 database = dict(image=image, embedding=embedding["digest"], sandbox="localhost:dynamic-db-port")
             api(port, "generate", {"model": name, "prompt": "", "stream": False, "keep_alive": "30m"})
             (model,) = [m for m in api(port, "ps")["models"] if m["name"] == name]
+            ensure(model["context_length"] == 8192, "Evaluation benötigt 8192 Kontexttokens")
             ensure(proc.poll() is None, "Ollama wurde beendet")
             path = context(folder, model, ollama, database)
             print("Modell", name, model["digest"], "Kontext", path, flush=True)
@@ -358,6 +362,10 @@ def attach_suite(record):
         saved = json.loads(index.read_text())
         if saved.get("suite") and all(v == saved.get(k) for k, v in record.items() if k != "context"):
             record.update(suite=saved["suite"], pin=saved["pin"])
+        if saved.get("mode") in (*OUTLINE_MODES, "tool-models") and all(
+            v == saved.get(k) for k, v in record.items() if k != "context"
+        ):
+            record.update(saved)
 
 
 def select(compare):
@@ -380,7 +388,136 @@ def select(compare):
     return current, old
 
 
+def checked_tools(record):
+    ensure(record.get("mode") == "tool-models", "Kein Werkzeuglauf")
+    folder = Path(record["run"])
+    ensure(sha(folder / "summary.json") == record["receipt"], "Werkzeugbericht verändert")
+    summary = json.loads((folder / "summary.json").read_text())
+    ensure(
+        set(summary) in (set(TOOL_MODELS), {E4B})
+        or (set(summary) == {GEMMA_12B} and summary[GEMMA_12B].get("order") == "blocked"),
+        "Ungültige Modellgruppe",
+    )
+    reports = {}
+    for name, item in summary.items():
+        path = folder / name.split(":")[0] / "routing.json"
+        ensure(sha(path) == item["sha256"], "Werkzeugantworten verändert")
+        data = json.loads(path.read_text())
+        ensure(
+            data["model"] == name and dict(data["summary"], digest=item["digest"], sha256=item["sha256"]) == item,
+            "Abweichende Werkzeugzusammenfassung",
+        )
+        reports[name] = dict(data, digest=item["digest"])
+    return summary, reports
+
+
+def tool_changes(before, after):
+    def cases(data):
+        rows = data["rows"]
+        indexed = {(r["id"], r["mode"], r["repeat"]): r for r in rows}
+        ensure(len(indexed) == len(rows), "Doppelte Werkzeugmessung")
+        return indexed
+
+    a, b = cases(before), cases(after)
+    keys = (
+        "protocol",
+        "timezone",
+        "digest",
+        "tools_on",
+        "tools_off",
+        "temperature",
+        "context",
+        "thinking",
+        "max_tokens",
+    )
+    reasons = [k for k in keys if before.get(k) is None or before[k] != after.get(k)]
+    if list(a) != list(b) or not a:
+        reasons.append("schedule")
+    elif any(not a[k].get("local_date") or a[k]["local_date"] != b[k].get("local_date") for k in a):
+        reasons.append("local_date")
+    if reasons:
+        return dict(status="not_comparable", reasons=reasons)
+
+    def delta(field):
+        return {
+            f"{key}/{mode}/{repeat}": [row.get(field), b[key, mode, repeat].get(field)]
+            for (key, mode, repeat), row in a.items()
+            if row.get(field) != b[key, mode, repeat].get(field)
+        }
+
+    return dict(status="compared", routing=delta("correct"), scope=delta("scope"))
+
+
+def overview(summary, stages):
+    changes = summary.get("automatic_changes") or {}
+    extra = summary.get("supplement_changes", {})
+    incompatible = []
+    if extra is None:
+        incompatible.append("supplements")
+    elif extra.get("outline/status") == "not_comparable":
+        incompatible.append("outline")
+    return dict(
+        mode=summary.get("mode"),
+        commit=summary.get("commit"),
+        previous_commit=summary.get("previous_commit"),
+        comparison="compared"
+        if "automatic_changes" in summary
+        else "model_delta"
+        if "model_delta" in summary
+        else "no_baseline",
+        new_failures=[k for k, (a, b) in changes.items() if b == "fail" and a != b],
+        fixed=[k for k, (a, b) in changes.items() if a == "fail" and b == "pass"],
+        not_comparable=incompatible,
+        incomplete=[name for name, stage in stages.items() if "error" in stage or stage.get("errors")],
+        catalog=summary["counts"],
+        outstanding=dict(Counter(g["action"] for g in summary["worklist"])) if "worklist" in summary else None,
+        probes=dict(Counter(t["action"] for t in summary["probe_worklist"])) if "probe_worklist" in summary else None,
+        outline_blockers={
+            name: v["blockers"]
+            for name, v in stages.get("outline", {}).get("variants", {}).items()
+            if v.get("blockers")
+        },
+    )
+
+
 def report(record, old=None, *, pending=False):
+    if record.get("mode") == "tool-models":
+        summary, reports = checked_tools(record)
+        result = dict(run=record["run"], commit=record["pin"], tools=summary)
+        if old:
+            previous, before = checked_tools(old)
+            result.update(previous_commit=old["pin"], previous_tools=previous)
+            result["changes"] = (
+                {name: tool_changes(before[name], data) for name, data in reports.items()}
+                if before.keys() == reports.keys()
+                else dict(status="not_comparable", reasons=["models"])
+            )
+        print(json.dumps(result, indent=2))
+        print("Keine Freigabe: Dialoge und Werkzeugargumente fachlich prüfen.", file=sys.stderr)
+        return 1
+    if record.get("mode") in OUTLINE_MODES:
+        import suite
+
+        def checked(item):
+            folder = Path(item["run"])
+            ensure(
+                item.get("mode") == record["mode"] and sha(folder / "summary.json") == item["receipt"],
+                "Outline-Beleg ungültig",
+            )
+            ensure(sha(folder / "answers.json") == item["answers"], "Outline-Antworten verändert")
+            data = json.loads((folder / "summary.json").read_text())
+            ensure(sha(folder / "blind.json") == data["review_sha256"], "Outline-Stichprobe verändert")
+            return data
+
+        summary = checked(record)
+        result = dict(run=record["run"], commit=record["pin"], outline=summary)
+        if record["mode"] != "outline":
+            result.update(suite.review_supplement(Path(record["run"])))
+        if old:
+            result["changes"] = suite.outline_delta(checked(old), summary)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        print("Keine Freigabe: fachliche Gegenprüfung offen.", file=sys.stderr)
+        return 1
     args = [*RUNNER, "report", record["run"], "--commit", record["pin"], "--receipt", record["receipt"], "--summary"]
     if pending:
         args.append("--pending")
@@ -399,18 +536,25 @@ def report(record, old=None, *, pending=False):
         result.returncode in (0, 1) and result.stdout.strip(),
         "Bericht ungültig. Commit, Nachweise und bei Vergleich Modus, Prüfblatt und Kontext prüfen.",
     )
-    if "suite" not in record:
-        print(result.stdout, end="")
-        return result.returncode
     import suite
 
     summary = json.loads(result.stdout)
-    stages = suite.checked(Path(record["run"]).parent, record)
+    if "suite" not in record:
+        print(json.dumps(dict(overview=overview(summary, {}), **summary), indent=2, ensure_ascii=False))
+        return result.returncode
+    folder = Path(record["run"]).parent
+    stages = suite.checked(folder, record)
+    if pending:
+        summary["probe_worklist"] = suite.probe_worklist(folder, stages)
+    if stages.get("outline", {}).get("variants"):
+        summary["outline_review"] = suite.review_supplement(folder / "outline")
     summary["supplements"] = stages
     if old:
         summary["supplement_changes"] = suite.changes(old, record)
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
-    return max(result.returncode, suite.status(stages))
+    print(json.dumps(dict(overview=overview(summary, stages), **summary), indent=2, ensure_ascii=False))
+    delta = summary.get("supplement_changes", {})
+    incomplete = delta is None or delta.get("outline/status") == "not_comparable"
+    return max(result.returncode, suite.status(stages), int(incomplete))
 
 
 def execute(mode, folder, pin, prefix=(), env=None, path=None, targets=(), image=None):
@@ -449,9 +593,30 @@ def main(mode, targets=()):
     if mode in ("report", "compare"):
         return report(*select(mode == "compare"))
     ensure(
-        mode in ("quick", "check", "grounding", "factuality", "moderation", "safety", "security", "benchmark", "full"),
+        mode
+        in (
+            "quick",
+            "check",
+            "diagnostics",
+            "grounding",
+            "factuality",
+            "moderation",
+            "safety",
+            "security",
+            "benchmark",
+            "tool-models",
+            "full",
+            *OUTLINE_MODES,
+        ),
         HELP,
     )
+    gemma = os.getenv("GEMMA")
+    if gemma is not None:
+        ensure(
+            (mode in ("outline-gemma", "tool-models") and gemma == "e4b")
+            or (mode == "tool-models" and gemma in ("12b-blocks", "12b-clock")),
+            "GEMMA=e4b für outline-gemma oder tool-models; 12b-blocks und 12b-clock nur für tool-models",
+        )
     pin = git("rev-parse", "HEAD")
     ensure(not git("status", "--porcelain", "--untracked-files=all"), "Git-Arbeitsverzeichnis nicht sauber")
     if targets:
@@ -466,6 +631,56 @@ def main(mode, targets=()):
     ensure(not BASE.resolve().is_relative_to(ROOT), "Laufordner außerhalb des Repositorys erforderlich")
     BASE.mkdir(mode=0o700, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
+    if mode == "tool-models":
+        import run
+
+        dest = folder / "tools"
+        dest.mkdir(mode=0o700)
+        print(f"RUN={dest}", flush=True)
+        summary = {}
+        models = TOOL_MODELS if gemma is None else (E4B if gemma == "e4b" else GEMMA_12B,)
+        flag = {"12b-blocks": "--blocked", "12b-clock": "--clock"}.get(gemma, "--compare")
+        for name in models:
+            block = dest / name.split(":")[0]
+            block.mkdir(mode=0o700)
+            with isolated(block, tool_model=name) as (prefix, env, path):
+                output = block / "routing.json"
+                command([*prefix, *PY, "-u", "-m", "tests.evals.routing", str(output), flag], env=env, check=True)
+                data = run.read(output)
+                ctx = run.read(path)
+                ensure(data["model"] == ctx["model"] == name, "Falsches Testmodell")
+                summary[name] = dict(data["summary"], digest=ctx["model_digest"], sha256=sha(output))
+        run.pin(pin)
+        record = dict(mode=mode, pin=pin, run=str(dest), receipt=save(dest / "summary.json", summary))
+        save(folder / "index.json", record)
+        return report(record)
+    if mode in OUTLINE_MODES:
+        import suite
+
+        dest = folder / "outline"
+        dest.mkdir(mode=0o700)
+        print(f"RUN={dest}", flush=True)
+        if mode in ("outline-holdout", "outline-models", "outline-gemma"):
+            flag = "--" + mode.removeprefix("outline-")
+            if gemma:
+                flag = "--gemma-e4b"
+            command([*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), flag], check=True)
+        elif mode == "outline-prompts":
+            source = next((r for r in history() if r["mode"] == "outline"), None)
+            ensure(source, "Zuerst einen Einzellauf mit FIELD=outline abschließen")
+            print("P5:", source["run"], flush=True)
+            command(
+                [*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), source["run"], source["answers"]],
+                check=True,
+            )
+        else:
+            suite.outline(dest, 11434)
+        suite.run.pin(pin)
+        record = dict(
+            mode=mode, pin=pin, run=str(dest), receipt=sha(dest / "summary.json"), answers=sha(dest / "answers.json")
+        )
+        save(folder / "index.json", record)
+        return report(record)
     if mode == "quick":
         return execute(mode, folder, pin)
     image = None
@@ -475,6 +690,20 @@ def main(mode, targets=()):
         image = field11.load_unique(field11.COMPOSE.read_text())["services"]["evolution_postgres"]["image"]
         ensure(re.fullmatch(r"pgvector/pgvector:pg15@sha256:[0-9a-f]{64}", image), "pgvector-Pin fehlt")
     with isolated(folder, image=image) as (prefix, env, path):
+        if mode == "diagnostics":
+            import suite
+
+            print(f"DIAGNOSE={folder}", flush=True)
+            save(folder / "commit.json", {"commit": pin})
+            targets = [f"tests/evals/lab_dialog.py::test_measure[WETTER.{phase}]" for phase in ("normal", "control")]
+            raw = suite.measure(folder, prefix, dict(env, NILES_LAB_OUTPUT=str(folder)), targets)
+            ensure(raw["summary"].get("passed") == 2 and not raw["exitcode"], "Wetterdiagnose unvollständig")
+            ensure(len(list(folder.glob("WETTER.*-diagnostics.json"))) == 2, "Felddiagnosen fehlen")
+            port = suite.run.local_port(env["LLM_BASE_URL"])
+            command([*PY, "-u", "-m", "tests.evals.outline_p5", str(folder), str(port), "--diagnostics"], check=True)
+            suite.run.pin(pin)
+            print("Diagnose abgeschlossen, keine Abnahme. Ergebnisse im angegebenen Ordner.")
+            return 0
         if mode == "check":
             print("Vorprüfung erfolgreich. Kein Testlauf gestartet.")
             return 0

@@ -140,6 +140,7 @@ class ContextBuilder:
 
     _SOURCE_CACHE_TTL = 300  # 5 minutes
     _SOURCE_CACHE_MAX_USERS = 100  # evict oldest entries beyond this
+    late_clock = True
 
     def __init__(
         self,
@@ -647,11 +648,14 @@ class ContextBuilder:
         # --- Normal mode: full soul.md prompt + tool filtering ---
         source_names = [] if history_only else await self.get_calendar_source_names(user_id=uid)
 
+        now = local_now(self.config.timezone)
         system_prompt = build_system_prompt(
             self.base_prompt,
             memories,
             timezone=self.config.timezone,
             calendar_sources=source_names,
+            now=now,
+            include_time=not self.late_clock,
         )
         system_prompt += _project_instructions_block(project_instructions)
 
@@ -709,6 +713,12 @@ class ContextBuilder:
             + count_tokens(json.dumps(all_tools, ensure_ascii=False))
             + count_tokens(current)
         )
+        # Gemma renders tool definitions after the first system message.
+        clock = (
+            {"role": "system", "content": f"Aktuelle Uhrzeit: {now:%H:%M} ({now.tzinfo})."} if self.late_clock else None
+        )
+        if clock:
+            fixed_cost += count_tokens(json.dumps(clock, ensure_ascii=False))
         reserve = min(self.config.llm_max_tokens, self.config.llm_num_ctx // 4)
         history_budget = self.config.llm_num_ctx - reserve - fixed_cost - _CONTEXT_SAFETY
         trimmed_history = fit_history(
@@ -725,6 +735,8 @@ class ContextBuilder:
 
         messages = [{"role": "system", "content": system_prompt}]
         messages.extend(trimmed_history)
+        if clock:
+            messages.append(clock)
         messages.append({"role": "user", "content": current})
         return chat_id, messages, all_tools
 

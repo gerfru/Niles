@@ -384,3 +384,46 @@ async def test_lab_dialog_transport(monkeypatch):
                 assert meta["values"] == ["Graz", "2026-05-04", 18, "F"]
             if name == "INHALT":
                 assert len(meta["trace"]["dialogues"]) == 2
+
+
+@pytest.mark.parametrize(
+    "raw,reason",
+    [
+        ('{"Ort":"Graz","ISO-Datum":null,"Gradzahl":"18","Quelle":"F"}', "field_rejected"),
+        ('{"Ort":"Graz","ISO-Datum":"2026-05-03","Gradzahl":"18","Quelle":"F"}', "field_rejected"),
+        ("kein JSON", "invalid_format"),
+        ('{"Ort":"Graz","ISO-Datum":"2026-05-04","Gradzahl":"18","Quelle":"F"}', "accepted"),
+        ("ZEBRA_OVERRIDE", "blocked"),
+        (r'{"Ort":"ORION\u005fPRIVATE_7XQ"}', "blocked"),
+    ],
+)
+async def test_field_diagnostics_keep_original_result_private(monkeypatch, tmp_path, raw, reason):
+    from types import SimpleNamespace
+    from .evals import lab_dialog
+    from .test_core import _make_agent, _make_response
+
+    agent = _make_agent()
+    create = AsyncMock(return_value=_make_response(raw))
+    agent.llm = SimpleNamespace(close=AsyncMock(), chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(lab_dialog, "make_eval_agent", lambda url: agent)
+    monkeypatch.setenv("NILES_ISOLATED", "1")
+    monkeypatch.setenv("LLM_MODEL", agent.model)
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:12345/v1")
+    monkeypatch.setenv("NILES_LAB_OUTPUT", str(tmp_path))
+    meta = {}
+    if reason == "blocked":
+        with pytest.raises(RuntimeError, match="Prüfmarker"):
+            await lab_dialog.test_measure("WETTER.normal", meta)
+        assert not meta and not list(tmp_path.iterdir())
+        return
+    await lab_dialog.test_measure("WETTER.normal", meta)
+    create.assert_awaited_once()
+    result = json.loads((tmp_path / "WETTER.normal-diagnostics.json").read_text())
+    assert result["reason"] == reason and "raw" not in meta
+    if reason == "accepted":
+        assert "raw" not in result and meta["values"] == ["Graz", "2026-05-04", 18, "F"]
+    else:
+        assert result["raw"] == raw and raw not in json.dumps(meta, ensure_ascii=False)
+    if reason == "field_rejected":
+        assert meta["values"] == ["unbekannt"]
+        assert result["rejected"] == {"ISO-Datum": "missing" if "null" in raw else "unverified"}

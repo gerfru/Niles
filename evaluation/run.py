@@ -262,7 +262,7 @@ def context(path):
     require(type(data) is dict and set(data) == FIELDS | {"model", "quantization", "models"})
     for key in FIELDS:
         require(re.fullmatch(HEX, data[key]) and len(set(data[key])) > 1)
-    require(data["model"] in ("qwen3:8b", "llama3.1:8b"))
+    require(data["model"] in ("gemma4:12b-it-qat", "qwen3:8b", "llama3.1:8b"))
     require(re.fullmatch(r"[A-Za-z0-9_.-]{2,32}", data["quantization"]))
     validate_models(data["models"])
     require(data["models"]["roles"] == {"dialog": data["model"]})
@@ -668,11 +668,21 @@ def main():
         inventory_rows, fingerprint = inventory(details=True)
         require(fingerprint == receipt["sheet"])
         report["pending"] = list(coverage12.pending(catalog(), report["rows"], inventory_rows))
+        proofs = {item["case"]: item["proof"] for item in manual}
+        for key in receipt["results"]:
+            if key.startswith("Dialog/"):
+                _, _, name, repeat = key.split("/")
+                path = f"{name}-{repeat}.json"
+                if path in receipt["files"] and (out / path).stat().st_size:
+                    proofs[key] = path
+        report["worklist"] = coverage12.worklist(report["pending"], proofs)
     if args.mode == "report":
         if args.summary:
             summary = {k: report[k] for k in ("mode", "commit", "counts", "missing", "release")}
             summary["fields"] = report["fields"]
             if args.pending:
+                summary["worklist"] = report["worklist"]
+                summary["sample"] = coverage12.sample({key: row["result"] for key, row in report["rows"].items()}, 42)
                 summary["pending"] = report["pending"]
             if "robustness" in report:
                 summary["robustness"] = report["robustness"]

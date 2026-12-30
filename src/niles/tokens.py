@@ -2,7 +2,7 @@
 """Token counting / budgeting helpers.
 
 Uses tiktoken's ``cl100k_base`` encoder as a model-agnostic APPROXIMATION. The
-local model (qwen3:8b) tokenises differently, so counts are estimates — good
+local model tokenises differently, so counts are estimates — good
 enough to keep the assembled context inside the window and to cap oversized tool
 results, which is the goal here.
 """
@@ -41,6 +41,21 @@ def truncate_to_tokens(text: str, max_tokens: int) -> str:
     if len(toks) <= max_tokens:
         return text
     return enc.decode(toks[:max_tokens])
+
+
+def fit_excerpts(parts: list[str], budget_tokens: int) -> list[str]:
+    """Let short pages return unused tokens to longer pages without changing source order."""
+    if budget_tokens <= 0:
+        return [""] * len(parts)
+    enc = _enc()
+    tokens = [enc.encode_ordinary(part) for part in parts]
+    excerpts = parts.copy()
+    for position, index in enumerate(sorted(range(len(parts)), key=lambda i: len(tokens[i]))):
+        share = budget_tokens // (len(parts) - position)
+        if len(tokens[index]) > share:
+            excerpts[index] = enc.decode_bytes(tokens[index][:share]).decode("utf-8", errors="ignore")
+        budget_tokens -= min(share, len(tokens[index]))
+    return excerpts
 
 
 def fit_history(history: list[dict], budget_tokens: int) -> list[dict]:

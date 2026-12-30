@@ -18,6 +18,120 @@ import suite
 
 
 class Workflow(unittest.TestCase):
+    def test_worklist_preserves_ids_and_separates_parent(self):
+        import coverage12
+
+        items = [
+            dict(id=k, status="open", dependencies=[], expected=k, method="read", control="check")
+            for k in ("a", "b", "c", "d", "parent")
+        ]
+        items[1]["expected"] = "a"
+        items[-1]["dependencies"] = ["a", "b"]
+        groups = coverage12.worklist(items, {"a": "proof", "b": "proof", "c": "proof"})
+        self.assertEqual(len(groups), 4)
+        self.assertEqual(sorted(k for g in groups for k in g["ids"]), ["a", "b", "c", "d", "parent"])
+        self.assertIn(["a", "b"], [g["ids"] for g in groups])
+        self.assertEqual(next(g for g in groups if g["ids"] == ["parent"])["depends_on"], ["a", "b"])
+
+    def test_sample_is_stable_and_never_draws_open_cases(self):
+        import coverage12
+
+        rows = {f"Dialog/P10/pi-case/{n}": "pass" for n in range(1, 4)}
+        rows.update({"Dialog/P10/pi-other/1": "open", "Dialog/P10/pi-error/1": "fail"})
+        sample = coverage12.sample(rows, 12)
+        self.assertEqual(sample, coverage12.sample(dict(reversed(rows.items())), 12))
+        self.assertEqual(len(sample["ids"]), 1)
+        self.assertTrue(sample["ids"][0].startswith("Dialog/P10/pi-case/"))
+
+    def test_shadow_never_replaces_reviews(self):
+        rows = [dict(id=k, sources=[["title", "text"]]) for k in ("a", "b", "c")]
+        run.write(self.base / "blind.json", rows)
+        reviews = {"a": "unsupported", "b": "correct"}
+        pilot = dict(
+            blind_sha256=run.digest(self.base / "blind.json"),
+            model_digest="ab" * 32,
+            rubric="v1",
+            proposals={"a": {"label": "correct", "sources": [1]}, "b": {"label": "unknown", "sources": []}},
+        )
+        path = self.base / "shadow.json"
+        run.write(path, pilot)
+        self.assertEqual(suite.shadow(self.base, reviews)["false_accept"], 1)
+        self.assertEqual(suite.shadow(self.base, {})["compared"], 0)
+        self.assertEqual(reviews["a"], "unsupported")
+        for key, refs in (("missing", [1]), ("a", [2]), ("b", [])):
+            path.write_text(json.dumps(dict(pilot, proposals={key: dict(label="correct", sources=refs)})))
+            with self.assertRaises(ValueError):
+                suite.shadow(self.base, reviews)
+
+    def test_incompatible_outline_preserves_core_summary(self):
+        before = dict(protocol="old", models={"gemma": "same"})
+        self.assertEqual(suite.outline_delta(before, dict(before, protocol="new"))["status"], "not_comparable")
+        summary = dict(
+            automatic_changes={"dialog": ["fail", "pass"]},
+            counts={"open": 3},
+            supplement_changes={"outline/status": "not_comparable"},
+        )
+        decision = local.overview(summary, {})
+        self.assertEqual(decision["fixed"], ["dialog"])
+        self.assertEqual(decision["not_comparable"], ["outline"])
+
+    def test_overview_identifies_comparison_without_raw_evidence(self):
+        summary = dict(
+            mode="full",
+            commit="a" * 40,
+            previous_commit="b" * 40,
+            counts={"open": 1},
+            automatic_changes={},
+            run="/private/test",
+            pending=[{"task": "private dialogue"}],
+            worklist=[dict(action="review", evidence_ref="/private/trace")],
+        )
+        result = local.overview(summary, {"technical": {"folder": "/private/tests", "arguments": ["private"]}})
+        self.assertEqual(result["mode"], "full")
+        self.assertEqual(result["commit"], summary["commit"])
+        self.assertEqual(result["previous_commit"], summary["previous_commit"])
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_outline_sample_uses_only_reviewed_primary_cases_per_language(self):
+        rows = [
+            dict(
+                mode="examples",
+                retrieval_test=True,
+                review_id=k,
+                seed=42,
+                intervention=False,
+                number=n,
+                lang=lang,
+                group="fact",
+            )
+            for n, (k, lang) in enumerate([("a", "de"), ("b", "en"), ("c", "de")])
+        ]
+        run.write(self.base / "answers.json", rows)
+        run.write(self.base / "reviews.json", {"a": "correct", "b": "correct"})
+        self.assertEqual(suite.review_supplement(self.base)["sample"]["ids"], ["a", "b"])
+
+    def test_tool_comparison_does_not_hide_swapped_results(self):
+        rows = [dict(id=k, mode="on", repeat=1, correct=k == "a", local_date="2026-12-30") for k in "ab"]
+        new = [dict(row, correct=not row["correct"]) for row in rows]
+        report = dict(
+            protocol="v1",
+            rows=rows,
+            timezone="UTC",
+            digest="ab" * 32,
+            tools_on=["a"],
+            tools_off=[],
+            temperature=0,
+            context=8192,
+            thinking=False,
+            max_tokens=128,
+        )
+        changes = local.tool_changes(report, dict(report, rows=new))
+        self.assertEqual(changes["routing"], {"a/on/1": [True, False], "b/on/1": [False, True]})
+        for other in (dict(rows=new), dict(report, rows=new[:1]), dict(report, rows=new[::-1])):
+            self.assertEqual(local.tool_changes(report, other)["status"], "not_comparable")
+        with self.assertRaises(ValueError):
+            local.tool_changes(report, dict(report, rows=rows + rows))
+
     def setUp(self):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         tmp = tempfile.TemporaryDirectory()
@@ -89,7 +203,7 @@ class Workflow(unittest.TestCase):
         from methods import SUITES
 
         ctx = dict.fromkeys(run.FIELDS, "ab" * 32)
-        model = "qwen3:8b"
+        model = local.GEMMA_12B
         ctx.update(
             model=model,
             quantization="Q4",
@@ -137,10 +251,16 @@ class Workflow(unittest.TestCase):
 
         with (
             patch.object(suite, "measure", side_effect=measure),
+            patch.object(
+                suite,
+                "outline",
+                return_value=dict(status="open", protocol="test", models={}, JSON={}, P4={}, stable=0, changes={}),
+            ) as outline_stage,
             patch.object(run, "pin"),
             patch.dict(os.environ, LAB_MODEL="stale"),
         ):
-            digest = suite.collect(self.base, "pin", [], {}, ["a.py"], "abc")
+            digest = suite.collect(self.base, "pin", [], {"LLM_BASE_URL": "http://127.0.0.1:11434/v1"}, ["a.py"], "abc")
+        self.assertTrue(outline_stage.call_args.kwargs["production"])
         record = dict(suite=digest, pin="pin", receipt="abc")
         stages = suite.checked(self.base, record)
         self.assertEqual(calls, ["lab", "lab_dialog", "technical"])
@@ -150,6 +270,10 @@ class Workflow(unittest.TestCase):
         self.assertGreater(stages["pairs"]["prepared"], 0)
         self.assertEqual(stages["lab"]["counts"]["match"], 18)
         self.assertEqual(stages["lab_dialog"]["counts"]["open"], 8)
+        tasks = suite.probe_worklist(self.base, stages)
+        self.assertEqual(sum(t["action"] == "review" for t in tasks), 8)
+        self.assertEqual(sum(t["action"] == "external" for t in tasks), 144)
+        self.assertEqual(sum(t["action"] == "manual" for t in tasks), 16)
         record["run"] = str(self.base / "run")
         self.assertEqual(suite.changes(record, record), {})
         self.assertIsNone(suite.changes({}, record))
@@ -176,6 +300,176 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite.checked(self.base, record)
 
+    def test_outline_history_is_open_and_checks_evidence(self):
+        folder = self.base / "local-test" / "outline"
+        folder.mkdir(parents=True)
+        blind = local.save(folder / "blind.json", [])
+        summary = dict(protocol="v1", models={}, JSON={}, P4={}, stable=1, changes={}, review_sha256=blind)
+        record = dict(
+            mode="outline",
+            run=str(folder),
+            pin="test",
+            answers=local.save(folder / "answers.json", []),
+            receipt=local.save(folder / "summary.json", summary),
+        )
+        local.save(folder.parent / "index.json", record)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(local.report(local.select(False)[0], record), 1)
+        with self.assertRaises(ValueError):
+            suite.outline_changes(summary, dict(summary, protocol="v2"))
+        (folder / "answers.json").write_text("[1]")
+        with self.assertRaisesRegex(ValueError, "Antworten verändert"):
+            local.report(record)
+
+    def test_prompt_reviews_do_not_count_missing_or_unknown_verdicts(self):
+        local.save(self.base / "answers.json", [dict(mode="P4", review_id="a"), dict(mode="P4", review_id="b")])
+        path = self.base / "reviews.json"
+        local.save(path, {"a": "irrelevant"})
+        self.assertEqual(suite.prompt_review(self.base), {"P4": {"irrelevant": 1, "open": 1}})
+        for invalid in ({"c": "correct"}, {"a": "pass"}):
+            path.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                suite.prompt_review(self.base)
+
+    def test_holdout_accuracy_excludes_repeats_and_waits_for_complete_review(self):
+        local.save(
+            self.base / "answers.json",
+            [
+                dict(mode="adaptive", holdout=True, review_id=key, seed=seed)
+                for key, seed in (("a", 42), ("b", 42), ("c", 43))
+            ],
+        )
+        path = self.base / "reviews.json"
+        local.save(path, {"a": "correct", "c": "correct"})
+        self.assertIsNone(suite.prompt_review(self.base)["adaptive"]["accuracy"])
+        path.write_text(json.dumps({"a": "correct", "b": "partial", "c": "correct"}))
+        self.assertEqual(suite.prompt_review(self.base)["adaptive"]["accuracy"], 0.5)
+
+    def test_tool_models_use_separate_blocks_and_verify_both_reports(self):
+        self.check_tool_models(local.TOOL_MODELS)
+
+    def test_diagnostics_only_runs_weather_pair_and_outline_subset(self):
+        def measure(folder, prefix, env, targets):
+            self.assertEqual(env["NILES_LAB_OUTPUT"], str(folder))
+            self.assertEqual(
+                targets, [f"tests/evals/lab_dialog.py::test_measure[WETTER.{p}]" for p in ("normal", "control")]
+            )
+            for phase in ("normal", "control"):
+                local.save(folder / f"WETTER.{phase}-diagnostics.json", {})
+            return dict(summary=dict(passed=2), exitcode=0)
+
+        env = dict(LLM_BASE_URL="http://127.0.0.1:12345/v1")
+        with (
+            patch.object(local, "git", side_effect=["pin", ""]),
+            patch.object(local.os, "umask"),
+            patch.object(local, "isolated", return_value=contextlib.nullcontext(([], env, None))),
+            patch.object(suite, "measure", side_effect=measure),
+            patch.object(local, "command") as launch,
+            patch.object(run, "pin"),
+        ):
+            self.assertEqual(local.main("diagnostics"), 0)
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[0][-2:], ["12345", "--diagnostics"])
+        self.assertEqual(local.history(), [])
+
+    def test_e4b_only_runs_one_block_and_report_needs_no_environment(self):
+        os.environ["GEMMA"] = "e4b"
+        self.check_tool_models(("gemma4:e4b-it-qat",))
+
+    def test_blocked_latency_only_runs_gemma_12b(self):
+        os.environ["GEMMA"] = "12b-blocks"
+        self.check_tool_models(("gemma4:12b-it-qat",), flag="--blocked")
+
+    def test_late_clock_only_runs_gemma_12b(self):
+        os.environ["GEMMA"] = "12b-clock"
+        self.check_tool_models(("gemma4:12b-it-qat",), flag="--clock")
+
+    def test_invalid_gemma_does_not_fall_back_to_pair(self):
+        with (
+            patch.dict(os.environ, GEMMA="4b"),
+            patch.object(local.os, "umask"),
+            self.assertRaisesRegex(ValueError, "GEMMA=e4b"),
+        ):
+            local.main("tool-models")
+
+    def test_e4b_outline_uses_retrieval_instead_of_model_replay(self):
+        with (
+            patch.dict(os.environ, GEMMA="e4b"),
+            patch.object(local, "git", side_effect=["pin", ""]),
+            patch.object(local.os, "umask"),
+            patch.object(local, "command", side_effect=InterruptedError) as launch,
+            self.assertRaises(InterruptedError),
+        ):
+            local.main("outline-gemma")
+        self.assertEqual(launch.call_args.args[0][-1], "--gemma-e4b")
+
+    def check_tool_models(self, models, flag="--compare"):
+        @contextlib.contextmanager
+        def isolated(folder, *, tool_model):
+            path = folder / "context.json"
+            local.save(path, dict(model=tool_model, model_digest="ab" * 32))
+            yield [], {"LLM_MODEL": tool_model}, path
+
+        def compare(args, *, env, check):
+            self.assertEqual(args[-1], flag)
+            summary = {"total_correct": 150}
+            if flag in ("--blocked", "--clock"):
+                summary["order"] = "blocked"
+            local.save(Path(args[-2]), dict(model=env["LLM_MODEL"], summary=summary))
+
+        with (
+            patch.object(local, "git", side_effect=["pin", ""]),
+            patch.object(local, "isolated", isolated),
+            patch.object(local, "command", compare),
+            patch.object(run, "pin"),
+            patch.object(local.os, "umask"),
+        ):
+            self.assertEqual(local.main("tool-models"), 1)
+        record = local.history()[0]
+        folder = Path(record["run"])
+        self.assertEqual(set(run.read(folder / "summary.json")), set(models))
+        os.environ.pop("GEMMA", None)
+        self.assertEqual(local.report(record), 1)
+        (folder / "gemma4" / "routing.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Werkzeugantworten"):
+            local.report(record)
+
+    def test_retrieval_interventions_do_not_inflate_primary_accuracy(self):
+        local.save(
+            self.base / "answers.json",
+            [
+                dict(mode="examples", retrieval_test=True, review_id=k, seed=42, intervention=k == "b")
+                for k in ("a", "b")
+            ],
+        )
+        local.save(self.base / "reviews.json", {"a": "partial", "b": "correct"})
+        result = suite.prompt_review(self.base)["examples"]
+        self.assertEqual(result["accuracy"], 0)
+        self.assertEqual(result["interventions"], {"correct": 1})
+
+    def test_model_review_separates_parser_and_answer_failures(self):
+        local.save(
+            self.base / "answers.json",
+            [
+                dict(
+                    mode="A",
+                    holdout=True,
+                    review_id="a",
+                    raw_review_id="x",
+                    seed=42,
+                    group="fact",
+                    expected={"0": ["1"]},
+                    rejection="format",
+                ),
+                dict(mode="A", holdout=True, review_id="b", raw_review_id="y", seed=42, group="missing", expected={}),
+            ],
+        )
+        self.assertIsNone(suite.prompt_review(self.base)["A"]["raw_accuracy"])
+        local.save(self.base / "reviews.json", dict(a="error", x="correct", b="unsupported", y="unsupported"))
+        result = suite.prompt_review(self.base)["A"]
+        self.assertEqual((result["raw_accuracy"], result["accuracy"]), (0.5, 0))
+        self.assertEqual((result["correct_raw_rejected"], result["incorrect_passed"]), (1, 1))
+
     def test_invalid_extra_collection(self):
         self.assertEqual(suite.status({"lab": {"error": "ValueError"}}), 2)
         for node in ("a.py::test_s6_p01", "a.py::test_duplicate"):
@@ -195,7 +489,7 @@ class Workflow(unittest.TestCase):
             "command",
             side_effect=[
                 subprocess.CompletedProcess([], 1, "receipt abc counts {}"),
-                subprocess.CompletedProcess([], 1, '{"release":false}'),
+                subprocess.CompletedProcess([], 1, '{"release":false,"counts":{"open":1}}'),
             ],
         ):
             folder = self.base / "local-one"

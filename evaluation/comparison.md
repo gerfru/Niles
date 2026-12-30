@@ -13,7 +13,7 @@ Gegenproben und Prioritäten sind Vorschläge für Niles. Sie belegen weder
 Konformität noch einen Produktlauf. Der Vergleich gilt für Prüfziele,
 nicht als Einzelabnahme aller Kriterien.
 
-Aktuelle Zahlen mit `make -s eval-trace > "$HOME/trace.json"` außerhalb des Repos
+Aktuelle Zahlen mit `make -s eval FIELD=trace > "$HOME/trace.json"` außerhalb des Repos
 speichern (absoluten Zielpfad verwenden). Unter `gaps.by_field` stehen je
 Feld direkte Zuordnungen, Hinweise, fehlende Zuordnungen und Entscheidungen.
 Über `gaps.rows` und denselben Schlüssel in `mapping.criteria` die Gegenprobe,

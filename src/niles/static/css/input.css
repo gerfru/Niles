@@ -202,6 +202,10 @@
     white-space: normal;
 }
 
+.markdown[data-rendered="private"] {
+    white-space: pre-wrap;
+}
+
 .markdown > * + *, .markdown li > p + p { margin-top: .65em; }
 .markdown li + li, .markdown li > :is(ul, ol) { margin-top: .25em; }
 
