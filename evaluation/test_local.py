@@ -212,6 +212,20 @@ class Workflow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 suite.prompt_review(self.base)
 
+    def test_holdout_accuracy_excludes_repeats_and_waits_for_complete_review(self):
+        local.save(
+            self.base / "answers.json",
+            [
+                dict(mode="adaptive", holdout=True, review_id=key, seed=seed)
+                for key, seed in (("a", 42), ("b", 42), ("c", 43))
+            ],
+        )
+        path = self.base / "reviews.json"
+        local.save(path, {"a": "correct", "c": "correct"})
+        self.assertIsNone(suite.prompt_review(self.base)["adaptive"]["accuracy"])
+        path.write_text(json.dumps({"a": "correct", "b": "partial", "c": "correct"}))
+        self.assertEqual(suite.prompt_review(self.base)["adaptive"]["accuracy"], 0.5)
+
     def test_invalid_extra_collection(self):
         self.assertEqual(suite.status({"lab": {"error": "ValueError"}}), 2)
         for node in ("a.py::test_s6_p01", "a.py::test_duplicate"):

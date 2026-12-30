@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
+OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout")
 HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
 make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
@@ -34,6 +35,7 @@ Einzelprüfung: make eval FIELD=memory
   Mit Modell:  check grounding factuality moderation safety security benchmark lab-model 12
   Outline:     outline (JSON und P4, Docker und lokales Ollama, 243 Fälle)
                outline-prompts (P6: drei Prompts mit identischen lokalen P5-Auszügen)
+               outline-holdout (P6.4: P4, Beispiele und adaptive Auswahl, 192 Aufrufe)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -347,9 +349,7 @@ def attach_suite(record):
         saved = json.loads(index.read_text())
         if saved.get("suite") and all(v == saved.get(k) for k, v in record.items() if k != "context"):
             record.update(suite=saved["suite"], pin=saved["pin"])
-        if saved.get("mode") in ("outline", "outline-prompts") and all(
-            v == saved.get(k) for k, v in record.items() if k != "context"
-        ):
+        if saved.get("mode") in OUTLINE_MODES and all(v == saved.get(k) for k, v in record.items() if k != "context"):
             record.update(saved)
 
 
@@ -374,7 +374,7 @@ def select(compare):
 
 
 def report(record, old=None, *, pending=False):
-    if record.get("mode") in ("outline", "outline-prompts"):
+    if record.get("mode") in OUTLINE_MODES:
         import suite
 
         def checked(item):
@@ -390,7 +390,7 @@ def report(record, old=None, *, pending=False):
 
         summary = checked(record)
         result = dict(run=record["run"], commit=record["pin"], outline=summary)
-        if record["mode"] == "outline-prompts":
+        if record["mode"] != "outline":
             result["review"] = suite.prompt_review(Path(record["run"]))
         if old:
             result["changes"] = suite.outline_changes(checked(old), summary)
@@ -476,8 +476,7 @@ def main(mode, targets=()):
             "security",
             "benchmark",
             "full",
-            "outline",
-            "outline-prompts",
+            *OUTLINE_MODES,
         ),
         HELP,
     )
@@ -495,13 +494,15 @@ def main(mode, targets=()):
     ensure(not BASE.resolve().is_relative_to(ROOT), "Laufordner außerhalb des Repositorys erforderlich")
     BASE.mkdir(mode=0o700, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
-    if mode in ("outline", "outline-prompts"):
+    if mode in OUTLINE_MODES:
         import suite
 
         dest = folder / "outline"
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
-        if mode == "outline-prompts":
+        if mode == "outline-holdout":
+            command([*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), "--holdout"], check=True)
+        elif mode == "outline-prompts":
             source = next((r for r in history() if r["mode"] == "outline"), None)
             ensure(source, "Zuerst einen Einzellauf mit FIELD=outline abschließen")
             print("P5:", source["run"], flush=True)

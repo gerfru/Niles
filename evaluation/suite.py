@@ -74,10 +74,23 @@ def prompt_review(folder):
         and reviews.keys() <= {r["review_id"] for r in rows}
         and all(isinstance(v, str) and v in labels for v in reviews.values())
     )
-    return {
-        mode: dict(Counter(reviews.get(r["review_id"], "open") for r in rows if r["mode"] == mode))
-        for mode in sorted({r["mode"] for r in rows})
-    }
+    result = {}
+    for mode in sorted({r["mode"] for r in rows}):
+        group = [r for r in rows if r["mode"] == mode]
+
+        def counts(items):
+            return Counter(reviews.get(r["review_id"], "open") for r in items)
+
+        if not group[0].get("holdout"):
+            result[mode] = dict(counts(group))
+            continue
+        primary = counts(r for r in group if r["seed"] == 42)
+        result[mode] = dict(
+            primary=dict(primary),
+            repeats=dict(counts(r for r in group if r["seed"] != 42)),
+            accuracy=None if primary["open"] else primary["correct"] / primary.total(),
+        )
+    return result
 
 
 def collect(folder, pin, prefix, env, targets, receipt):

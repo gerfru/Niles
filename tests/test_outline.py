@@ -291,6 +291,51 @@ async def test_outline_prompt_trials_change_only_system_and_remap_sources():
         contexts([dict(row, hits=[6, 7])])
 
 
+async def test_outline_holdout_schedule_and_blind_sources(tmp_path, monkeypatch):
+    from collections import Counter
+    from tests.evals import outline_prompts_p6 as p6
+
+    cases = p6.holdout.cases()
+    assert len({c["question"] for c in cases} - {q for _, _, q, _ in p6.p5.BASE}) == len(cases) == 40
+    assert Counter(c["lang"] for c in cases) == {"de": 20, "en": 20}
+    for case in cases:
+        for i, values in case["expected"].items():
+            assert all(v in case["evidence"][case["hits"].index(i)]["text"] for v in values)
+    requests = []
+
+    def respond(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": p6.DIALOG_MODEL, "digest": "mock"}]})
+        payload = json.loads(request.content)
+        requests.append((payload["messages"][0]["content"], payload["options"]["seed"]))
+        return httpx.Response(
+            200,
+            json=dict(message=dict(content="NICHT_BELEGT"), eval_count=3, prompt_eval_count=100, done_reason="stop"),
+        )
+
+    client = httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(p6.httpx, "AsyncClient", lambda **kwargs: client)
+    await p6.main(tmp_path)
+    rows = json.loads((tmp_path / "answers.json").read_text())
+    sample = json.loads((tmp_path / "blind.json").read_text())
+    assert len(requests) == len(rows) == len(sample) == 192
+    assert len({(r["number"], r["mode"], r["seed"]) for r in rows}) == 192
+    assert Counter(r["seed"] for r in rows) == {42: 120, 43: 36, 44: 36}
+    blind = {r["id"]: r for r in sample}
+    for row, (system, seed) in zip(rows, requests, strict=True):
+        assert seed == row["seed"]
+        item = blind[row["review_id"]]
+        assert "selected" not in item and "mode" not in item and "seed" not in item
+        assert item["sources"] == [[e["title"], e["text"]] for e in row["evidence"]]
+        if row["mode"] == "adaptive":
+            if row["group"] == "single_join":
+                assert system == p6.PROMPTS["decision"]
+            if row["group"] == "multi_plain":
+                assert system == p6.PROMPTS["examples"]
+        else:
+            assert system == p6.PROMPTS[row["mode"]]
+
+
 def test_outline_p5_primary_metrics_and_blinding():
     from tests.evals.outline_p5 import BASE, metrics, review_sample
 

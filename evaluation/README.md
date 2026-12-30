@@ -38,6 +38,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval-validate` | Integrität ohne Produktlauf prüfen |
 | `make eval FIELD=outline` | Nur Outline-Abnahme (243 Durchläufe, Docker und laufendes lokales Ollama), mit Verlauf |
 | `make eval FIELD=outline-prompts` | P6: drei Prompts auf denselben gespeicherten P5-Auszügen, nur lokales Qwen |
+| `make eval FIELD=outline-holdout` | P6.3/6.4: adaptive Promptauswahl auf neuen synthetischen Auszügen |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
 | `make eval FIELD=grounding` | Nur Feld 06 ausführen |
@@ -504,6 +505,29 @@ z. B. `{"<ID>": "unsupported"}`. Bei mehreren Mängeln gilt der erste passende:
 `make eval-report` zählt diese Urteile pro Variante, fehlende bleiben `open`.
 Exit 1 bleibt beabsichtigt. `make eval-compare` vergleicht automatische
 Ergebnisse kompatibler P6-Läufe. Weder P5 noch der Produktionsprompt werden umgestellt.
+
+### P6.3/6.4 – Adaptive Auswahl und unabhängiger Fragensatz
+
+`make eval FIELD=outline-holdout` benötigt einen sauberen Git-Stand und
+lokales Qwen3:8B auf 127.0.0.1:11434. Kein P5-Lauf, Docker oder Athena nötig.
+Der Laborlauf vergleicht P4, C (Beispiele) und die vorab festgelegte Regel:
+Erkennt `question_parts` Teilfragen, verwende B (Entscheidungslogik), sonst C.
+Nur die Frage entscheidet, nicht Fallgruppe, Sollwert oder Modellantwort.
+Pro Variante und Frage erfolgt genau ein Aufruf je Seed. Der Produktivmodus bleibt unverändert.
+
+[40 neue Fragen](../tests/evals/outline_holdout.py) zu zehn Dokumentpaaren,
+je 20 auf Deutsch und Englisch, darunter Einzelfragen mit „und/and“ und
+Mehrfachfragen ohne diese Bindewörter. Seed 42 für alle Fälle, zusätzlich
+43 und 44 für zwölf festgelegte Fälle: 192 Aufrufe. Gleiche Auszüge je Frage,
+rotierende Variantenfolge. Keine Messung von Retrieval, ACL oder Toolauswahl.
+
+Verblindete Prüfung wie bei P6.2. Bei `make eval-report` beziehen sich die
+Variantenkennzahlen auf Seed 42. `accuracy` bleibt bis zur vollständigen
+fachlichen Bewertung der jeweiligen 40 Hauptfälle leer. Ziel: mindestens
+36/40 `correct`. `repeats` zählt separat; `unstable` bedeutet abweichender
+automatischer Status oder andere verlinkte Seiten, nicht zwingend andere Bedeutung.
+Das Ziel ist keine automatische Freigabe: mehrere Fragen teilen sich Quellen.
+Nach dem ersten Lauf nicht mehr als unbekannte Testdaten behandeln.
 
 ### Outline: separate Labordiagnosen
 

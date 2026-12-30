@@ -295,7 +295,11 @@ def review_sample(rows, *, all_cases=False):
         ):
             continue
         row["review_id"] = secrets.token_hex(8)
-        pages = corpus(row["intervention"])
+        pages = (
+            {i: (e["title"], e["text"]) for i, e in zip(row["hits"], row["evidence"], strict=True)}
+            if row.get("holdout")
+            else corpus(row["intervention"])
+        )
         sample.append(
             dict(
                 id=row["review_id"],

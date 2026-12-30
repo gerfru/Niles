@@ -42,7 +42,7 @@ $(error Genau ein FIELD angeben. Siehe make eval-help)
 else ifneq ($(filter check security safety moderation factuality grounding benchmark open,$(FIELD)),)
 eval:
 	@$(EVAL_CLI) $(FIELD)
-else ifneq ($(filter outline outline-prompts,$(FIELD)),)
+else ifneq ($(filter outline outline-prompts outline-holdout,$(FIELD)),)
 eval:
 	@$(EVAL_CLI) $(FIELD)
 else ifeq ($(FIELD),reliability)
