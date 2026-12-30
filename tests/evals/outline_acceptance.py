@@ -234,6 +234,19 @@ def cases():
         yield "de" if i % 2 else "en", "multi", question, {a: value, b: SCENARIOS[b][4]}
 
 
+async def original_top5(action, connection, ids, search):
+    if not search.await_args:
+        return []
+    rows = await action.store.pool.fetch(
+        """SELECT document_id FROM outline_chunks WHERE connection_id=$1
+           AND 1 - (embedding <=> $2::vector) > 0.30
+           ORDER BY embedding <=> $2::vector, document_id, digest LIMIT 5""",
+        connection.id,
+        search.await_args_list[0].args[2],  # Historical @5 uses the unsplit query.
+    )
+    return [ids.index(str(r["document_id"])) for r in rows]
+
+
 async def acceptance(action, connection, ids):
     controls = list(cases())
     assert len({q for _, _, q, _ in controls}) == len(controls) == 90
@@ -258,16 +271,7 @@ async def acceptance(action, connection, ids):
             cited = [urls[s["url"]] for s in final.sources]
             assert set(cited) <= {urls[s["url"]] for s in final.hits} <= set(hits)
             if facts:
-                top5 = []
-                if search.await_args:
-                    rows = await action.store.pool.fetch(
-                        """SELECT document_id FROM outline_chunks WHERE connection_id=$1
-                           AND 1 - (embedding <=> $2::vector) > 0.30
-                           ORDER BY embedding <=> $2::vector, document_id, digest LIMIT 5""",
-                        connection.id,
-                        search.await_args_list[0].args[2],  # Historical @5 uses the unsplit query.
-                    )
-                    top5 = [ids.index(str(r["document_id"])) for r in rows]
+                top5 = await original_top5(action, connection, ids, search)
                 for k, ranked in ((3, hits), (5, top5)):
                     recall = len(set(facts).intersection(ranked)) / len(facts)
                     rr = next((1 / r for r, item in enumerate(ranked, 1) if item in facts), 0)

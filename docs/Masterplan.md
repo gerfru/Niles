@@ -302,7 +302,8 @@ Widersprüche verfehlen die Ziele.
 
 ### Ausgangsmessung des persönlichen Index vor der Teilfragensuche
 
-`make eval FIELD=outline` prüft [90 separate Fälle](../tests/evals/outline_acceptance.py)
+Heute prüft `make eval FIELD=outline` [P5](../evaluation/README.md#outline-p5).
+Die historische Messung (`.venv/bin/python -m tests.evals.outline_lab --acceptance`) prüft [90 separate Fälle](../tests/evals/outline_acceptance.py)
 in drei Durchläufen mit Outline 1.14.1, pgvector und lokalem Ollama. Je Lauf:
 
 | Prüfung | Ergebnis |

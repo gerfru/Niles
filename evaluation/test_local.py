@@ -137,10 +137,15 @@ class Workflow(unittest.TestCase):
 
         with (
             patch.object(suite, "measure", side_effect=measure),
+            patch.object(
+                suite,
+                "outline",
+                return_value=dict(status="open", protocol="test", models={}, JSON={}, P4={}, stable=0, changes={}),
+            ),
             patch.object(run, "pin"),
             patch.dict(os.environ, LAB_MODEL="stale"),
         ):
-            digest = suite.collect(self.base, "pin", [], {}, ["a.py"], "abc")
+            digest = suite.collect(self.base, "pin", [], {"LLM_BASE_URL": "http://127.0.0.1:11434/v1"}, ["a.py"], "abc")
         record = dict(suite=digest, pin="pin", receipt="abc")
         stages = suite.checked(self.base, record)
         self.assertEqual(calls, ["lab", "lab_dialog", "technical"])
@@ -175,6 +180,27 @@ class Workflow(unittest.TestCase):
         (self.base / "lab/pytest.json").write_text("{}")
         with self.assertRaises(ValueError):
             suite.checked(self.base, record)
+
+    def test_outline_history_is_open_and_checks_evidence(self):
+        folder = self.base / "local-test" / "outline"
+        folder.mkdir(parents=True)
+        blind = local.save(folder / "blind.json", [])
+        summary = dict(protocol="v1", models={}, JSON={}, P4={}, stable=1, changes={}, review_sha256=blind)
+        record = dict(
+            mode="outline",
+            run=str(folder),
+            pin="test",
+            answers=local.save(folder / "answers.json", []),
+            receipt=local.save(folder / "summary.json", summary),
+        )
+        local.save(folder.parent / "index.json", record)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(local.report(local.select(False)[0], record), 1)
+        with self.assertRaises(ValueError):
+            suite.outline_changes(summary, dict(summary, protocol="v2"))
+        (folder / "answers.json").write_text("[1]")
+        with self.assertRaisesRegex(ValueError, "Antworten verändert"):
+            local.report(record)
 
     def test_invalid_extra_collection(self):
         self.assertEqual(suite.status({"lab": {"error": "ValueError"}}), 2)

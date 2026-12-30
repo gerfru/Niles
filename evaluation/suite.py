@@ -52,6 +52,17 @@ def technical(raw):
     return dict(counts=dict(counts), pending={k: v for k, v in states.items() if v != "passed"})
 
 
+def outline(dest, port):
+    local.command([*local.PY, "-u", "-m", "tests.evals.outline_p5", str(dest), str(port)], check=True)
+    return run.read(dest / "summary.json")
+
+
+def outline_changes(before, after):
+    if before["protocol"] != after["protocol"] or before["models"] != after["models"]:
+        raise ValueError("Outline-Vergleich erfordert dasselbe Prüfblatt und dieselben Modelle")
+    return {key: [before[key], after[key]] for key in ("JSON", "P4", "stable", "changes") if before[key] != after[key]}
+
+
 def collect(folder, pin, prefix, env, targets, receipt):
     run.pin(pin)
     summary = dict(commit=pin, receipt=receipt, stages={}, files={})
@@ -111,6 +122,7 @@ def collect(folder, pin, prefix, env, targets, receipt):
     stage("technical", extra)
     stage("pairs", plans)
     stage("probes", guided)
+    stage("outline", lambda dest: outline(dest, run.local_port(env["LLM_BASE_URL"])))
     run.pin(pin)
     for stage_info in stages.values():
         for path in (folder / stage_info["folder"]).iterdir():
@@ -128,7 +140,8 @@ def checked(folder, record):
     run.require(data["commit"] == record["pin"] and data["receipt"] == record["receipt"])
     for name, digest in data["files"].items():
         run.require(run.digest(folder / name) == digest)
-    run.require(set(data["stages"]) == {"lab", "lab_dialog", "technical", "pairs", "probes"})
+    required = {"lab", "lab_dialog", "technical", "pairs", "probes"}
+    run.require(set(data["stages"]) in (required, required | {"outline"}))
     return data["stages"]
 
 
@@ -144,16 +157,23 @@ def changes(previous, current):
         states = {"technical/" + t["nodeid"]: t["outcome"] for t in tests}
         plan = run.read(folder / stages["probes"]["folder"] / "plan.json")
         states.update({"probes/" + key: stages["probes"]["pending"].get(key, "match") for key in plan["cases"]})
-        return states
+        return states, stages.get("outline")
 
     if "suite" not in previous:
         return None
     before, after = outcomes(previous), outcomes(current)
     if before is None or after is None:
         return None
-    return {
+    before, a = before
+    after, b = after
+    changes = {
         k: [before.get(k), after.get(k)] for k in sorted(before.keys() | after.keys()) if before.get(k) != after.get(k)
     }
+    if a and b:
+        changes.update({f"outline/{k}": v for k, v in outline_changes(a, b).items()})
+    elif a or b:
+        changes["outline"] = [bool(a), bool(b)]
+    return changes
 
 
 def status(stages):

@@ -44,7 +44,7 @@ eval:
 	@$(EVAL_CLI) $(FIELD)
 else ifeq ($(FIELD),outline)
 eval:
-	@$(PYTHON) -B -u -m tests.evals.outline_lab --acceptance
+	@$(EVAL_CLI) outline
 else ifeq ($(FIELD),reliability)
 eval:
 	@$(PYTHON) -B -m pytest -q -s $(EVAL_RELIABILITY)

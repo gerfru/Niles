@@ -218,6 +218,55 @@ def test_fact_check_requires_the_value_on_the_correct_source_line():
     assert not matches_facts(text, [5, 10], {10: "800"})
 
 
+def test_outline_p5_scores_visible_citations_not_fallback_links():
+    from tests.evals.outline_p5 import status
+
+    facts = {20: ["8742", "verify"], 21: ["36"]}
+    assert status("multi", facts, [], [21, 20], "8742 verify und 36 [1] [2]") == "review"
+    assert status("multi", facts, [], [21, 20], "8742 verify [1]\n36 [2]") == "mismatch"
+    assert status("fact", {20: ["1"]}, [], [20], "Port unbekannt [1]") == "mismatch"
+    assert status("fact", {20: ["8742"]}, [], [20], "8742 [2]") == "invalid"
+    assert status("missing", {}, [], [20], "In den gefundenen Auszügen nicht belegt.") == "abstain"
+    assert status("missing", {}, [], [20], "Keine geprüfte KI-Antwort verfügbar.") == "error"
+
+
+def test_outline_p5_primary_metrics_and_blinding():
+    from tests.evals.outline_p5 import BASE, metrics, review_sample
+
+    rows = []
+    for n, (lang, group, question, facts) in enumerate(BASE, 1):
+        rows.append(
+            dict(
+                number=n,
+                lang=lang,
+                group=group,
+                question=question,
+                expected=facts,
+                hits=list(facts),
+                links=list(facts),
+                top5=list(facts),
+                status="found" if group == "find" else "review" if facts else "abstain",
+                mode="JSON",
+                answer="Teilauswertung (1 von 2 Treffern belegt):\nText [1]",
+                seed=42,
+                intervention=False,
+                first=0.1,
+                seconds=1,
+                calls=1,
+                aborted=False,
+                tokens=10,
+                prompt=10,
+            )
+        )
+    assert len({r["question"] for r in rows}) == 100
+    assert metrics(rows)["blockers"] == []
+    next(r for r in rows if not r["expected"])["status"] = "unexpected"
+    assert metrics(rows)["blockers"] == ["abstain"]
+    sample = review_sample(rows)
+    assert sample and {r["id"] for r in sample} == {r["review_id"] for r in rows if "review_id" in r}
+    assert all("mode" not in r and r["answer"] == "Text [1]" for r in sample)
+
+
 def test_answer_evaluation_does_not_count_errors_as_abstention_or_links_as_correctness():
     assert answer_status(set(), set(), "Quelle nicht erreichbar") == "error"
     assert answer_status(set(), set(), "In den gefundenen Auszügen nicht belegt.") == "abstain"

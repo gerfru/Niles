@@ -50,7 +50,7 @@ def docker(*args, data=None, env=None):
 
 
 @contextmanager
-def lab():
+def lab(*, corpus=None):
     network = "niles-outline-lab-" + secrets.token_hex(6)
     password = secrets.token_hex(24)
     with ExitStack() as stack:
@@ -135,7 +135,9 @@ def lab():
             data=source,
             env={
                 "LAB_PREVIEW": str(int("--preview" in sys.argv)),
-                "LAB_CORPUS": json.dumps(DOCUMENTS if "--acceptance" in sys.argv else CORPUS),
+                "LAB_CORPUS": json.dumps(
+                    corpus if corpus is not None else DOCUMENTS if "--acceptance" in sys.argv else CORPUS
+                ),
                 "LAB_COMPARE": str(int("--compare" in sys.argv)),
             },
         )

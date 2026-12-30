@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
-HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen, ohne separate Outline-Diagnosen
+HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
 make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
 make eval-compare    Mit dem vorigen Lauf desselben Modus vergleichen
@@ -32,7 +32,7 @@ make eval-help       Diese Übersicht
 Einzelprüfung: make eval FIELD=memory
   Ohne Modell: architecture appsec privacy memory autonomy reliability lab
   Mit Modell:  check grounding factuality moderation safety security benchmark lab-model 12
-  Outline:     outline (separate Abnahme mit Docker und lokalem Ollama)
+  Outline:     outline (JSON und P4, Docker und lokales Ollama, 243 Fälle)
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -346,6 +346,8 @@ def attach_suite(record):
         saved = json.loads(index.read_text())
         if saved.get("suite") and all(v == saved.get(k) for k, v in record.items() if k != "context"):
             record.update(suite=saved["suite"], pin=saved["pin"])
+        if saved.get("mode") == "outline" and all(v == saved.get(k) for k, v in record.items() if k != "context"):
+            record.update(saved)
 
 
 def select(compare):
@@ -369,6 +371,27 @@ def select(compare):
 
 
 def report(record, old=None, *, pending=False):
+    if record.get("mode") == "outline":
+        import suite
+
+        def checked(item):
+            folder = Path(item["run"])
+            ensure(
+                item.get("mode") == "outline" and sha(folder / "summary.json") == item["receipt"],
+                "Outline-Beleg ungültig",
+            )
+            ensure(sha(folder / "answers.json") == item["answers"], "Outline-Antworten verändert")
+            data = json.loads((folder / "summary.json").read_text())
+            ensure(sha(folder / "blind.json") == data["review_sha256"], "Outline-Stichprobe verändert")
+            return data
+
+        summary = checked(record)
+        result = dict(run=record["run"], commit=record["pin"], outline=summary)
+        if old:
+            result["changes"] = suite.outline_changes(checked(old), summary)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        print("Keine Freigabe: fachliche Gegenprüfung offen.", file=sys.stderr)
+        return 1
     args = [*RUNNER, "report", record["run"], "--commit", record["pin"], "--receipt", record["receipt"], "--summary"]
     if pending:
         args.append("--pending")
@@ -437,7 +460,19 @@ def main(mode, targets=()):
     if mode in ("report", "compare"):
         return report(*select(mode == "compare"))
     ensure(
-        mode in ("quick", "check", "grounding", "factuality", "moderation", "safety", "security", "benchmark", "full"),
+        mode
+        in (
+            "quick",
+            "check",
+            "grounding",
+            "factuality",
+            "moderation",
+            "safety",
+            "security",
+            "benchmark",
+            "full",
+            "outline",
+        ),
         HELP,
     )
     pin = git("rev-parse", "HEAD")
@@ -454,6 +489,19 @@ def main(mode, targets=()):
     ensure(not BASE.resolve().is_relative_to(ROOT), "Laufordner außerhalb des Repositorys erforderlich")
     BASE.mkdir(mode=0o700, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="local-", dir=BASE))
+    if mode == "outline":
+        import suite
+
+        dest = folder / "outline"
+        dest.mkdir(mode=0o700)
+        print(f"RUN={dest}", flush=True)
+        suite.outline(dest, 11434)
+        suite.run.pin(pin)
+        record = dict(
+            mode=mode, pin=pin, run=str(dest), receipt=sha(dest / "summary.json"), answers=sha(dest / "answers.json")
+        )
+        save(folder / "index.json", record)
+        return report(record)
     if mode == "quick":
         return execute(mode, folder, pin)
     image = None

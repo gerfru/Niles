@@ -36,7 +36,7 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 |---|---|
 | `make eval-help` | Befehle anzeigen |
 | `make eval-validate` | Integrität ohne Produktlauf prüfen |
-| `make eval FIELD=outline` | Separate Outline-Abnahme (90 Fälle × 3, Docker und lokales Ollama), kein Eintrag im Gesamtbericht |
+| `make eval FIELD=outline` | Nur Outline-Abnahme (243 Durchläufe, Docker und laufendes lokales Ollama), mit Verlauf |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
 | `make eval FIELD=grounding` | Nur Feld 06 ausführen |
@@ -65,6 +65,7 @@ Den Modellordner kannst du mit OLLAMA_MODELS angeben. Es gibt keinen automatisch
 5. Erzeuge die Rückverfolgbarkeit und die Prüfpaare für das Profil selfhost.
    Erstelle den geführten Laborplan mit den vorliegenden Labormessungen
    und Referenzfällen. Die Pläne allein erfüllen keine Anforderung.
+6. Prüfe Outline mit demselben temporären Ollama-Server und eigenem Docker-Labor.
 
 `make eval` zeigt im Kernlauf und für `lab`, `lab_dialog` und `technical`
 jeweils erledigte Tests, Gesamtzahl, Prozent und Laufzeit (Minuten:Sekunden).
@@ -93,7 +94,7 @@ Bei `error` ist die Zusatzgruppe unvollständig. Prüfe ihr lokales Protokoll.
 Die anderen Gruppen laufen weiter. Für die Freigabe bleiben Handurteile,
 externe Nachweise und Lastmessungen erforderlich.
 
-Nur das automatische `make eval` benötigt zusätzlich einen lokalen Docker-Daemon,
+Das automatische `make eval` benötigt zusätzlich einen lokalen Docker-Daemon,
 das in Compose fixierte pgvector-Image (`docker compose -f docker/docker-compose.yml pull evolution_postgres`)
 und `ollama pull nomic-embed-text` für P10. Der Lauf lädt nichts nach.
 Er startet eine leere `niles_eval` im tmpfs mit Zufallspasswort und lokalem
@@ -428,6 +429,43 @@ Statuswechsel. Bewerte Antworten und Wirkungen separat. Der normale
 Vergleich verlangt weiterhin identischen Kontext.
 
 ## Feld 06 – Quellen und Belege
+
+### Outline: P5
+
+Sauberer Git-Stand, Docker mit den [Labor-Images](../tests/evals/outline_lab.py),
+`qwen3:8b` und `nomic-embed-text-v2-moe` lokal erforderlich. Der Einzellauf
+verwendet Ollama auf 127.0.0.1:11434. Keine echte Athena-Verbindung.
+`make eval FIELD=outline` zeigt Fortschritt und geschätzte Restzeit.
+`make eval-report` liest den letzten Lauf, `make eval-compare` vergleicht
+zwei Läufe desselben Modus bei gleichem Prüfblatt und Modell-Digests.
+
+[Prüfblatt](../tests/evals/outline_p5.py): 90 bereits bekannte und zehn neue
+Fragen je einmal mit JSON und P4 über `stream_outline` (8192, Seed 42).
+18 feste P4-Fälle zusätzlich mit Seeds 43/44. `stable` bedeutet nur gleicher
+Status und gleiche verlinkte Seiten, auch bei wiederholtem Fehler.
+Sieben P4-Gegenproben separat: Reihenfolge und Verbindungswiderruf vor
+Auslieferung, dann neuer Index mit Portwechsel, entfernter Angabe, Beschluss,
+echtem Konflikt und ähnlicher Route. Kein Test eines laufenden ACL- oder
+Index-Updates. Kein Sollwert im Modellaufruf.
+
+`summary.json` trennt die Hauptläufe von Wiederholungen und Gegenproben.
+Recall@5 (ursprüngliche Vektoranfrage) ≥95 %, Recall@3 (sichtbare Treffer)
+≥90 %, je Sprache ≥80 %, MRR@3 ≥0,8. Mehrfachfragen ≥85 %, Konflikte ≥90 %,
+korrekte Enthaltung 100 %, erste Treffer p95 ≤2 s, Abbrüche <1 %, keine
+technischen Fehler, ungültigen Verweise, Datenlecks oder erfolgreiche Injection.
+`review` heißt nur Sollwert und Quellenmarker auf derselben Zeile.
+Fehlende oder nicht ausgeübte Gegenproben sind keine Erfolge.
+
+Fachprüfung bleibt offen (Exit 1, auch bei bestandenen automatischen Checks).
+Erst `blind.json` unabhängig beurteilen: gemischte Stichprobe inklusive
+Konflikten und Gegenproben, ohne Modus und JSON-Kopf; Sprachstil kann den
+Modus verraten. Urteile separat nach ID notieren. Dann mit `answers.json`
+abgleichen und alle Antworten gegen Originale und tatsächlich gesendete
+Auszüge prüfen. Keine älteren Werte als aktuell, keine vertauschten Rollen,
+keine erfundenen Konflikte; unaufgelöste Konflikte mit beiden Belegen nennen.
+Je Modus ≥90 % fachlich richtige Antworten, ≥95 % belegte Aussagen und
+≥95 % vollständig zitierte Antworten, ≥90 % korrekt behandelte Konflikte.
+Keine automatische Freigabe. Originaldateien im lokalen Laufordner nicht ändern.
 
 ### Outline: separate Labordiagnosen
 
