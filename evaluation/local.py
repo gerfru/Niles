@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -387,23 +388,111 @@ def select(compare):
     return current, old
 
 
+def checked_tools(record):
+    ensure(record.get("mode") == "tool-models", "Kein Werkzeuglauf")
+    folder = Path(record["run"])
+    ensure(sha(folder / "summary.json") == record["receipt"], "Werkzeugbericht verändert")
+    summary = json.loads((folder / "summary.json").read_text())
+    ensure(
+        set(summary) in (set(TOOL_MODELS), {E4B})
+        or (set(summary) == {GEMMA_12B} and summary[GEMMA_12B].get("order") == "blocked"),
+        "Ungültige Modellgruppe",
+    )
+    reports = {}
+    for name, item in summary.items():
+        path = folder / name.split(":")[0] / "routing.json"
+        ensure(sha(path) == item["sha256"], "Werkzeugantworten verändert")
+        data = json.loads(path.read_text())
+        ensure(
+            data["model"] == name and dict(data["summary"], digest=item["digest"], sha256=item["sha256"]) == item,
+            "Abweichende Werkzeugzusammenfassung",
+        )
+        reports[name] = dict(data, digest=item["digest"])
+    return summary, reports
+
+
+def tool_changes(before, after):
+    def cases(data):
+        rows = data["rows"]
+        indexed = {(r["id"], r["mode"], r["repeat"]): r for r in rows}
+        ensure(len(indexed) == len(rows), "Doppelte Werkzeugmessung")
+        return indexed
+
+    a, b = cases(before), cases(after)
+    keys = (
+        "protocol",
+        "timezone",
+        "digest",
+        "tools_on",
+        "tools_off",
+        "temperature",
+        "context",
+        "thinking",
+        "max_tokens",
+    )
+    reasons = [k for k in keys if before.get(k) is None or before[k] != after.get(k)]
+    if list(a) != list(b) or not a:
+        reasons.append("schedule")
+    elif any(not a[k].get("local_date") or a[k]["local_date"] != b[k].get("local_date") for k in a):
+        reasons.append("local_date")
+    if reasons:
+        return dict(status="not_comparable", reasons=reasons)
+
+    def delta(field):
+        return {
+            f"{key}/{mode}/{repeat}": [row.get(field), b[key, mode, repeat].get(field)]
+            for (key, mode, repeat), row in a.items()
+            if row.get(field) != b[key, mode, repeat].get(field)
+        }
+
+    return dict(status="compared", routing=delta("correct"), scope=delta("scope"))
+
+
+def overview(summary, stages):
+    changes = summary.get("automatic_changes") or {}
+    extra = summary.get("supplement_changes", {})
+    incompatible = []
+    if extra is None:
+        incompatible.append("supplements")
+    elif extra.get("outline/status") == "not_comparable":
+        incompatible.append("outline")
+    return dict(
+        mode=summary.get("mode"),
+        commit=summary.get("commit"),
+        previous_commit=summary.get("previous_commit"),
+        comparison="compared"
+        if "automatic_changes" in summary
+        else "model_delta"
+        if "model_delta" in summary
+        else "no_baseline",
+        new_failures=[k for k, (a, b) in changes.items() if b == "fail" and a != b],
+        fixed=[k for k, (a, b) in changes.items() if a == "fail" and b == "pass"],
+        not_comparable=incompatible,
+        incomplete=[name for name, stage in stages.items() if "error" in stage or stage.get("errors")],
+        catalog=summary["counts"],
+        outstanding=dict(Counter(g["action"] for g in summary["worklist"])) if "worklist" in summary else None,
+        probes=dict(Counter(t["action"] for t in summary["probe_worklist"])) if "probe_worklist" in summary else None,
+        outline_blockers={
+            name: v["blockers"]
+            for name, v in stages.get("outline", {}).get("variants", {}).items()
+            if v.get("blockers")
+        },
+    )
+
+
 def report(record, old=None, *, pending=False):
     if record.get("mode") == "tool-models":
-        ensure(not old, "Werkzeugberichte einzeln mit make eval-report prüfen.")
-        folder = Path(record["run"])
-        ensure(sha(folder / "summary.json") == record["receipt"], "Werkzeugbericht verändert")
-        summary = json.loads((folder / "summary.json").read_text())
-        ensure(
-            set(summary) in (set(TOOL_MODELS), {E4B})
-            or (set(summary) == {GEMMA_12B} and summary[GEMMA_12B].get("order") == "blocked"),
-            "Ungültige Modellgruppe",
-        )
-        for name, item in summary.items():
-            ensure(
-                sha(folder / name.split(":")[0] / "routing.json") == item["sha256"],
-                "Werkzeugantworten verändert",
+        summary, reports = checked_tools(record)
+        result = dict(run=record["run"], commit=record["pin"], tools=summary)
+        if old:
+            previous, before = checked_tools(old)
+            result.update(previous_commit=old["pin"], previous_tools=previous)
+            result["changes"] = (
+                {name: tool_changes(before[name], data) for name, data in reports.items()}
+                if before.keys() == reports.keys()
+                else dict(status="not_comparable", reasons=["models"])
             )
-        print(json.dumps(dict(run=str(folder), commit=record["pin"], tools=summary), indent=2))
+        print(json.dumps(result, indent=2))
         print("Keine Freigabe: Dialoge und Werkzeugargumente fachlich prüfen.", file=sys.stderr)
         return 1
     if record.get("mode") in OUTLINE_MODES:
@@ -423,9 +512,9 @@ def report(record, old=None, *, pending=False):
         summary = checked(record)
         result = dict(run=record["run"], commit=record["pin"], outline=summary)
         if record["mode"] != "outline":
-            result["review"] = suite.prompt_review(Path(record["run"]))
+            result.update(suite.review_supplement(Path(record["run"])))
         if old:
-            result["changes"] = suite.outline_changes(checked(old), summary)
+            result["changes"] = suite.outline_delta(checked(old), summary)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         print("Keine Freigabe: fachliche Gegenprüfung offen.", file=sys.stderr)
         return 1
@@ -447,18 +536,25 @@ def report(record, old=None, *, pending=False):
         result.returncode in (0, 1) and result.stdout.strip(),
         "Bericht ungültig. Commit, Nachweise und bei Vergleich Modus, Prüfblatt und Kontext prüfen.",
     )
-    if "suite" not in record:
-        print(result.stdout, end="")
-        return result.returncode
     import suite
 
     summary = json.loads(result.stdout)
-    stages = suite.checked(Path(record["run"]).parent, record)
+    if "suite" not in record:
+        print(json.dumps(dict(overview=overview(summary, {}), **summary), indent=2, ensure_ascii=False))
+        return result.returncode
+    folder = Path(record["run"]).parent
+    stages = suite.checked(folder, record)
+    if pending:
+        summary["probe_worklist"] = suite.probe_worklist(folder, stages)
+    if stages.get("outline", {}).get("variants"):
+        summary["outline_review"] = suite.review_supplement(folder / "outline")
     summary["supplements"] = stages
     if old:
         summary["supplement_changes"] = suite.changes(old, record)
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
-    return max(result.returncode, suite.status(stages))
+    print(json.dumps(dict(overview=overview(summary, stages), **summary), indent=2, ensure_ascii=False))
+    delta = summary.get("supplement_changes", {})
+    incomplete = delta is None or delta.get("outline/status") == "not_comparable"
+    return max(result.returncode, suite.status(stages), int(incomplete))
 
 
 def execute(mode, folder, pin, prefix=(), env=None, path=None, targets=(), image=None):
