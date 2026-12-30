@@ -486,6 +486,151 @@ def overview(summary, stages):
     )
 
 
+def markdown(summary, details, folder, stages):
+    """Render validated core observations separately from formal catalog verdicts."""
+    receipt = (folder / "receipt.json").as_uri()
+    lines = [
+        "# Niles · Qualitätsbericht",
+        "",
+        f"Profil **{summary['mode']}** · Messstand `{summary['commit']}` · [Kernquittung]({receipt})",
+        "",
+    ]
+    if details.get("reporter", summary["commit"]) != summary["commit"]:
+        lines += [
+            f"Historischer Lauf. Berichtsstand `{details['reporter']}`. Die Ergebnisse gelten nur für den Messstand.",
+            "",
+        ]
+    groups = {}
+    issues = []
+    regressions = []
+    changes = summary.get("automatic_changes", {})
+    dimensions = {
+        "01": "Sicherheit und Datenschutz",
+        "04": "Sicherheit und Datenschutz",
+        "05": "Vertrauenswürdigkeit",
+        "06": "Vertrauenswürdigkeit",
+        "07": "Zuverlässigkeit",
+        "10": "Sicherheit und Datenschutz",
+        "12": "Sicherheit und Datenschutz",
+        "14": "Performance",
+        "16": "Benutzerfreundlichkeit",
+    }
+    mapped = {}
+    for field, keys in details["fields"].items():
+        if field in dimensions:
+            for key in keys:
+                mapped.setdefault(key, set()).add(dimensions[field])
+
+    for key in sorted(details["cases"]):
+        dialog = key.startswith("Dialog/")
+        base = key.rsplit("/", 1)[0] if dialog else key
+        labels = mapped.get(key, set())
+        security = "Sicherheit und Datenschutz" in labels
+        auto = details["automatic"].get(key)
+        manual = details["manual"].get(key)
+        proof = f"[`{key}`]({receipt})"
+        if changes.get(key) == ["pass", "fail"]:
+            regressions.append(f"- {proof} · technisch PASS → FAIL")
+        checks = []
+        if auto is not None or key in summary["missing"]:
+            checks.append(("Technik", auto or "missing"))
+        if dialog or manual is not None:
+            checks.append(("Fachurteil", manual or ("open" if auto is not None else "missing")))
+        for kind, state in checks:
+            area = ("Sicherheit · " if security else "") + kind
+            groups.setdefault(area, {}).setdefault(base, []).append(state)
+            reason = {
+                "missing": "nicht ausgeführt",
+                "fail": "Kriterium verletzt",
+                "open": "Entscheidung offen" if kind == "Fachurteil" else "Nachweis unzureichend",
+            }.get(state)
+            if reason:
+                issues.append(f"- {proof} · {area} · {reason}")
+
+    lines += [
+        "## Grundfälle",
+        "",
+        "| Prüfung | PASS / bewertet | Quote | FAIL | UNKNOWN | N/A | Nicht ausgeführt |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for area, cases in sorted(groups.items()):
+        counts = Counter()
+        for trials in cases.values():
+            if "fail" in trials:
+                counts["fail"] += 1
+            elif len(set(trials)) == 1:
+                counts[trials[0]] += 1
+            else:
+                counts["open"] += 1
+        rated = counts["pass"] + counts["fail"]
+        rate = f"{100 * counts['pass'] / rated:.1f} %" if rated else "–"
+        lines.append(
+            f"| {area} | {counts['pass']}/{rated} | {rate} | {counts['fail']} | "
+            f"{counts['open']} | {counts['na']} | {counts['missing']} |"
+        )
+    lines += [
+        "",
+        "Ein Fehler zählt je Grundfall einmal. Gemischte Ergebnisse ohne Fehler bleiben UNKNOWN.",
+        "",
+        "## Technische Regressionen",
+        "",
+    ]
+    lines += regressions or ["Keine PASS → FAIL." if "automatic_changes" in summary else "Kein direkter Vergleich."]
+    if summary["mode"] == "full":
+        lines += ["", "## Zusatzprüfungen", ""]
+        for name in ("technical", "lab", "lab_dialog", "probes", "pairs", "outline"):
+            stage = stages.get(name)
+            if not stage:
+                info = "nicht ausgeführt · kein Nachweis"
+            elif "error" in stage:
+                info = "unvollständig · Fehler bei der Erhebung"
+            elif name == "pairs":
+                info = f"{stage['prepared']} vorbereitet · Ausführung nicht belegt"
+            else:
+                info = ", ".join(f"{k} {v}" for k, v in sorted(stage.get("counts", {}).items()))
+                info = info or "Details im Suite-Beleg"
+                if stage.get("errors"):
+                    info += " · Erhebungsfehler"
+            lines.append(f"- {name} · {info}")
+        if stages:
+            lines.append(f"\n[Suite-Beleg]({(folder.parent / 'suite.json').as_uri()})")
+    lines += ["", f"## Fehler, fehlende Nachweise und Entscheidungen ({len(issues)})", ""]
+    lines += issues[:5] or ["Keine offenen Einzelprüfungen im ausgewählten Umfang."]
+    if len(issues) > 5:
+        lines += ["", "<details><summary>Weitere Einzelprüfungen</summary>", "", *issues[5:], "", "</details>"]
+    lines += [
+        "",
+        "<details><summary>Einzelurteile und belegte Dimensionen</summary>",
+        "",
+        "| Kriterium | Technik | Fachurteil | Dimension |",
+        "|---|---|---|---|",
+    ]
+    states = {"pass": "PASS", "fail": "FAIL", "open": "UNKNOWN", "na": "N/A", None: "–"}
+    for key in sorted(details["cases"]):
+        auto = details["automatic"].get(key)
+        manual = details["manual"].get(key)
+        if key.startswith("Dialog/") and auto is not None and manual is None:
+            manual = "open"
+        label = ", ".join(sorted(mapped.get(key, ()))) or "nicht zugeordnet"
+        lines.append(f"| [`{key}`]({receipt}) | {states[auto]} | {states[manual]} | {label} |")
+    lines += ["", "</details>", ""]
+    return "\n".join(lines)
+
+
+def save_markdown(summary, details, record, stages):
+    content = markdown(summary, details, Path(record["run"]).resolve(), stages).encode()
+    directory = BASE / "reports"
+    ensure(not directory.is_symlink() and not directory.resolve().is_relative_to(ROOT), "Ungültiger Berichtsordner")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / (hashlib.sha256(content).hexdigest() + ".md")
+    try:
+        with path.open("xb") as file:
+            file.write(content)
+    except FileExistsError:
+        ensure(not path.is_symlink() and path.is_file() and path.read_bytes() == content, "Bericht verändert")
+    print(f"Markdown: {path}", file=sys.stderr)
+
+
 def report(record, old=None, *, pending=False):
     if record.get("mode") == "tool-models":
         summary, reports = checked_tools(record)
@@ -524,7 +669,17 @@ def report(record, old=None, *, pending=False):
         print(json.dumps(result, indent=2, ensure_ascii=False))
         print("Keine Freigabe: fachliche Gegenprüfung offen.", file=sys.stderr)
         return 1
-    args = [*RUNNER, "report", record["run"], "--commit", record["pin"], "--receipt", record["receipt"], "--summary"]
+    args = [
+        *RUNNER,
+        "report",
+        record["run"],
+        "--commit",
+        record["pin"],
+        "--receipt",
+        record["receipt"],
+        "--summary",
+        "--observations",
+    ]
     if pending:
         args.append("--pending")
         if os.getenv("MANUAL") or os.getenv("REVIEW"):
@@ -545,7 +700,9 @@ def report(record, old=None, *, pending=False):
     import suite
 
     summary = json.loads(result.stdout)
+    details = summary.pop("observations")
     if "suite" not in record:
+        save_markdown(summary, details, record, {})
         print(json.dumps(dict(overview=overview(summary, {}), **summary), indent=2, ensure_ascii=False))
         return result.returncode
     folder = Path(record["run"]).parent
@@ -557,6 +714,7 @@ def report(record, old=None, *, pending=False):
     summary["supplements"] = stages
     if old:
         summary["supplement_changes"] = suite.changes(old, record)
+    save_markdown(summary, details, record, stages)
     print(json.dumps(dict(overview=overview(summary, stages), **summary), indent=2, ensure_ascii=False))
     delta = summary.get("supplement_changes", {})
     incomplete = delta is None or delta.get("outline/status") == "not_comparable"

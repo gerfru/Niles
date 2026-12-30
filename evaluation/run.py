@@ -508,6 +508,7 @@ def main():
     )
     parser.add_argument("folder", type=Path, nargs="?")
     parser.add_argument("--pending", action="store_true")
+    parser.add_argument("--observations", action="store_true")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--previous-receipt")
@@ -525,13 +526,17 @@ def main():
     os.umask(0o077)
     require(bool(args.previous) == bool(args.previous_receipt))
     require(not args.previous or args.summary)
+    require(not args.observations or args.summary)
     require(not args.summary or args.mode == "report")
     if args.folder is None:
         require(args.mode in ("quick", "full"))
         args.folder = Path.home() / ".niles-eval" / f"{args.mode}-{secrets.token_hex(8)}"
     out = args.folder.resolve()
     require(not out.is_relative_to(ROOT))
-    pin(args.commit)
+    # The reporter and the measured product may be different revisions.
+    reporter = git_output("rev-parse", "HEAD").decode().strip() if args.observations else args.commit
+    pin(reporter)
+    require(re.fullmatch(r"[0-9a-f]{40}", args.commit))
     cases, sheet = inventory()
     path = out / "receipt.json"
     if args.mode == "report":
@@ -680,6 +685,17 @@ def main():
         if args.summary:
             summary = {k: report[k] for k in ("mode", "commit", "counts", "missing", "release")}
             summary["fields"] = report["fields"]
+            if args.observations:
+                manual_results = {entry["case"]: entry["result"] for entry in manual} if args.review else {}
+                selected = wanted_for(receipt["mode"], cases) | manual_results.keys()
+                fields = coverage12.index(catalog(), report["rows"])
+                summary["observations"] = dict(
+                    reporter=reporter,
+                    cases=sorted(selected),
+                    fields={field: sorted(keys & selected) for field, keys in fields.items()},
+                    automatic=receipt["results"],
+                    manual=manual_results,
+                )
             if args.pending:
                 summary["worklist"] = report["worklist"]
                 summary["sample"] = coverage12.sample({key: row["result"] for key, row in report["rows"].items()}, 42)

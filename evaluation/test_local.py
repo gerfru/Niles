@@ -571,7 +571,20 @@ class Workflow(unittest.TestCase):
             "command",
             side_effect=[
                 subprocess.CompletedProcess([], 1, "receipt abc counts {}"),
-                subprocess.CompletedProcess([], 1, '{"release":false,"counts":{"open":1}}'),
+                subprocess.CompletedProcess(
+                    [],
+                    1,
+                    json.dumps(
+                        dict(
+                            release=False,
+                            counts={"open": 1},
+                            mode="benchmark",
+                            commit="pin",
+                            missing=[],
+                            observations=dict(cases=[], fields={}, automatic={}, manual={}),
+                        )
+                    ),
+                ),
             ],
         ):
             folder = self.base / "local-one"
@@ -591,6 +604,76 @@ class Workflow(unittest.TestCase):
         os.environ["RUN"] = "partial"
         with self.assertRaises(ValueError):
             local.select(False)
+
+    def test_markdown_separates_verdicts_and_repeats(self):
+        keys = [f"Dialog/P10/test/{i}" for i in range(1, 4)]
+        summary = dict(mode="full", commit="abc", missing=[])
+        data = dict(cases=keys, automatic=dict.fromkeys(keys, "pass"), manual={}, fields={"06": keys})
+        report = local.markdown(summary, data, self.base, {})
+        self.assertIn("| Technik | 1/1 | 100.0 %", report)
+        self.assertIn("| Fachurteil | 0/0 | – | 0 | 1 |", report)
+        self.assertIn("| PASS | UNKNOWN | Vertrauenswürdigkeit", report)
+        self.assertIn("lab · nicht ausgeführt", report)
+        self.assertIn("Entscheidung offen", report)
+        data["automatic"][keys[1]] = "fail"
+        summary["automatic_changes"] = {keys[1]: ["pass", "fail"], keys[2]: [None, "fail"]}
+        report = local.markdown(summary, data, self.base, {})
+        self.assertEqual(report.count("technisch PASS → FAIL"), 1)
+        self.assertIn("| Technik | 0/1 | 0.0 % | 1", report)
+
+    def test_markdown_missing_and_na(self):
+        missing = "pytest/P32/check"
+        data = dict(cases=[missing, "R/1"], automatic={}, manual={"R/1": "na"}, fields={"12": [missing]})
+        summary = dict(mode="quick", commit="abc", missing=[missing])
+        report = local.markdown(summary, data, self.base, {})
+        self.assertIn("| Sicherheit · Technik | 0/0 | – | 0 | 0 | 0 | 1 |", report)
+        self.assertIn("| Fachurteil | 0/0 | – | 0 | 0 | 1 | 0 |", report)
+        self.assertIn("| – | N/A | nicht zugeordnet", report)
+        self.assertNotIn("Zusatzprüfungen", report)
+
+    def test_markdown_does_not_change_evidence(self):
+        folder = self.base / "run"
+        folder.mkdir(mode=0o700)
+        digest = local.save(folder / "receipt.json", dict(files={}))
+        summary = dict(mode="quick", commit="abc", missing=[])
+        details = dict(cases=[], fields={}, automatic={}, manual={})
+        for _ in range(2):
+            local.save_markdown(summary, details, dict(run=str(folder)), {})
+        run.checked_receipt(folder, digest)
+        (output,) = (self.base / "reports").glob("*.md")
+        output.write_text("changed")
+        with self.assertRaises(ValueError):
+            local.save_markdown(summary, details, dict(run=str(folder)), {})
+        self.assertEqual(output.read_text(), "changed")
+
+    def test_historical_measurement_requires_matching_sheet_and_receipt(self):
+        old, current = "a" * 40, "b" * 40
+        cases, sheet = run.inventory()
+        results = dict.fromkeys(run.wanted_for("quick", cases), "pass")
+        receipt = dict(commit=old, run="test", mode="quick", sheet=sheet, results=results, files={}, changes={})
+        folder = self.base / "run"
+        folder.mkdir(mode=0o700)
+        path = folder / "receipt.json"
+        digest = local.save(path, receipt)
+        args = ["run.py", "report", str(folder), "--summary", "--observations", "--commit", old, "--receipt", digest]
+        with (
+            patch("sys.argv", args),
+            patch.object(run, "git_output", return_value=current.encode()),
+            patch.object(run, "pin") as pin,
+            patch.object(run, "inventory", return_value=(cases, sheet)) as inventory,
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(run.main(), 0)
+            pin.assert_called_once_with(current)
+            data = json.loads(out.getvalue())
+            self.assertEqual((data["commit"], data["observations"]["reporter"]), (old, current))
+            inventory.return_value = (cases, "different")
+            with self.assertRaises(ValueError):
+                run.main()
+            inventory.return_value = (cases, sheet)
+            path.write_text("{}")
+            with self.assertRaises(ValueError):
+                run.main()
 
     def test_manual_report(self):
         os.environ.update(RUN="out", RECEIPT="abc", PIN="pin", PREVIOUS="old", PREVIOUS_RECEIPT="def")
