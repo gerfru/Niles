@@ -35,11 +35,13 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | Befehl | Umfang |
 |---|---|
 | `make eval-help` | Befehle anzeigen |
+| `make eval-validate` | Integrität ohne Produktlauf prüfen |
+| `make eval FIELD=outline` | Separate Outline-Abnahme (90 Fälle × 3, Docker und lokales Ollama), kein Eintrag im Gesamtbericht |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
-| `make eval-check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
-| `make eval-grounding` | Nur Feld 06 ausführen |
-| `make eval-factuality` | Nur Feld 05 ausführen |
-| `make eval-benchmark` | 104 Dialogfälle je dreimal ausführen |
+| `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
+| `make eval FIELD=grounding` | Nur Feld 06 ausführen |
+| `make eval FIELD=factuality` | Nur Feld 05 ausführen |
+| `make eval FIELD=benchmark` | 104 Dialogfälle je dreimal ausführen |
 | `make eval` | Gesamtlauf mit Vorprüfung, Kernlauf, Zusatztests, Labor und Prüfplänen |
 | `make eval-report` | Letzten lokal erfassten Lauf erneut prüfen |
 | `make eval-compare` | Automatische Ergebnisse mit dem vorigen Lauf desselben Modus vergleichen |
@@ -70,7 +72,7 @@ Der Zähler steigt nach jedem Test, auch bei Fehlern und übersprungenen Tests.
 100 % bedeutet daher nicht, dass alle Tests bestanden sind. Bei umgeleiteter
 Ausgabe erscheinen Zwischenstände höchstens alle zehn Sekunden.
 
-`make eval-report` und `make eval-open` berücksichtigen alle Katalogfelder.
+`make eval-report` und `make eval FIELD=open` berücksichtigen alle Katalogfelder.
 Die Feldsummen überschneiden sich. Unter `supplements` stehen die Zusatzgruppen.
 Ihre Zahlen bleiben separat, da Laborfälle, Testknoten und Katalogzeilen
 unterschiedliche Einheiten sind. `make eval-compare` vergleicht den Kern
@@ -111,15 +113,15 @@ Neue S6-Fälle gehören in den Katalog und die bestehende S6-Zuordnung.
 
 ## Laborfälle für die Felder 01 bis 12
 
-`make eval-probes` erzeugt einen privaten Ordner und zeigt dessen Pfad an.
+`make eval FIELD=probes` erzeugt einen privaten Ordner und zeigt dessen Pfad an.
 Er prüft den Ergebnisvergleich mit vier synthetischen Referenzfällen. Die Auswertung bleibt lokal.
 
 | Befehl | Umfang |
 | --- | --- |
 | `make eval-validate` | Selbsttests mit synthetischen Ergebnissen, ohne Modell |
-| `make eval-lab` | 18 Offline-Messungen mit Testdiensten |
-| `make eval-lab-model` | 24 Dialogfälle und zwei Portprüfungen in der macOS-Sandbox |
-| `PROBES="/absoluter/Pfad" make eval-probes` | Alle 208 Fälle eines geführten Plans neu auswerten |
+| `make eval FIELD=lab` | 18 Offline-Messungen mit Testdiensten |
+| `make eval FIELD=lab-model` | 24 Dialogfälle und zwei Portprüfungen in der macOS-Sandbox |
+| `PROBES="/absoluter/Pfad" make eval FIELD=probes` | Alle 208 Fälle eines geführten Plans neu auswerten |
 
 Für beide Messläufe gelten die Entwicklungspakete aus `uv sync --frozen --extra dev`.
 Jeder Lauf nennt seinen privaten Ordner. Dort enthält `pytest.json` die Rohdaten.
@@ -154,7 +156,7 @@ weitere Nachweise erforderlich sein.
 | Hybrid | 152 | 8 automatisch erzeugte Dialogprotokolle mit Handurteil und 144 extern durchgeführte Messungen mit maschineller Auswertung |
 | Manuell | 16 | Quellen, Aussagen, Datenklassen oder freigegebene Profile fachlich beurteilen und begründen |
 
-1. Starte `make eval-lab` und auf macOS `make eval-lab-model`.
+1. Starte `make eval FIELD=lab` und auf macOS `make eval FIELD=lab-model`.
    Jeder Befehl zeigt einen Ordner an. Prüfe bei einem Fehler, ob ein
    Bericht vorliegt. Ein fehlender Bericht lässt sich nicht übernehmen.
 2. Erzeuge den Gesamtplan. Ersetze beide Pfade durch die ausgegebenen
@@ -164,7 +166,7 @@ weitere Nachweise erforderlich sein.
 unset PROBES
 export LAB_OFFLINE="/Pfad/zum/Offlinelauf" LAB_OFFLINE_SHA="<getrennt gesicherter Wert>"
 export LAB_MODEL="/Pfad/zum/Modelllauf" LAB_MODEL_SHA="<getrennt gesicherter Wert>"
-make eval-probes
+make eval FIELD=probes
 ```
 
 Sichere die ausgegebenen SHA-Werte bei der Erhebung getrennt und geschützt.
@@ -187,7 +189,7 @@ Ein Hash allein bestätigt weder die Person noch die Ausführung.
    Fülle pro Fall die erzeugte Datei `evidence/<Fall-ID>.json` aus.
    Ein Testdienst kann dieselbe Datei direkt schreiben. Ein automatischer
    Zugriff auf Browser, Identitätsanbieter oder Produktivdienste erfolgt hier nicht.
-6. Starte `PROBES="/Pfad/zum/Gesamtplan" make -s eval-probes`. Setze bei
+6. Starte `PROBES="/Pfad/zum/Gesamtplan" make -s eval FIELD=probes`. Setze bei
    externen Messungen zusätzlich `RECEIVER_SHA` auf den unabhängig
    erhaltenen SHA-256-Wert der Empfängerdatei.
    Der Bericht zeigt offene und fehlgeschlagene Fälle. Nur zwei passende
@@ -247,16 +249,16 @@ Aussagekraft der externen Protokolle prüfen.
 
 ## Felder 01 bis 12 gemeinsam prüfen
 
-`make eval-12` startet die technischen Gruppen nacheinander und führt
+`make eval FIELD=12` startet die technischen Gruppen nacheinander und führt
 beide Laborläufe sowie den Benchmark jeweils einmal aus. Make führt nach einem Gruppenfehler die übrigen
 Gruppen weiter aus. Der Gesamtbefehl meldet Fehler. Die einzelnen pytest-
 Aufrufe bleiben separate Nachweise. Sie ersetzen keine Katalogurteile.
 
-`make eval-open` prüft den letzten erfassten Lauf. Verwende für einen
+`make eval FIELD=open` prüft den letzten erfassten Lauf. Verwende für einen
 bestimmten Lauf RUN, RECEIPT, PIN und bei Modellläufen CONTEXT.
 Gib für geprüfte Handurteile zusätzlich MANUAL und REVIEW an.
 Für eine private Datei verwende im Terminal
-`(umask 077 && make -s eval-open > "$HOME/.niles-eval/offen.json")`.
+`(umask 077 && make -s eval FIELD=open > "$HOME/.niles-eval/offen.json")`.
 Exit 1 des Python-Programms bedeutet offene oder fehlgeschlagene Fälle.
 Make kann dafür Exit 2 liefern. Verwende nur gültige JSON-Ausgaben.
 
@@ -270,7 +272,7 @@ erscheinen auch in ihren fachlichen Querschnittsfeldern.
 
 ## Feld 12 – Anwendungssicherheit
 
-`make eval-appsec` bündelt Rollen, CSRF, Sitzungen, Kontentrennung,
+`make eval FIELD=appsec` bündelt Rollen, CSRF, Sitzungen, Kontentrennung,
 API-Zugriff, Ratenbegrenzung, CSP und Parameterbindung. Prüfe mit
 synthetischen Konten, ob nur der aktuelle Administrator mit gültigem
 CSRF-Nachweis die Aktion auslösen kann. Kontrolliere die Ziel-ID.
@@ -281,7 +283,7 @@ Browser-, Proxy-, Identitätsanbieter- oder TLS-Konfiguration.
 
 ## Feld 11 – Architektur
 
-`make eval-architecture` prüft die Compose-Datei einschließlich optionaler
+`make eval FIELD=architecture` prüft die Compose-Datei einschließlich optionaler
 Profile, die lokalen Startregeln, Netzwerktests und den MCP-Transport
 über einen lokalen Kindprozess. Der Lauf benötigt weder Docker noch
 Ollama. Er erzeugt keinen Freigabenachweis für eval-report.
@@ -295,7 +297,7 @@ Image, Neustartregel und Kommando. Die Prüfung liest keine .env und
 wertet keine Overrides aus. Prüfe laufende Container, Gateway-Regeln,
 Host und Hardware separat.
 
-`make eval-check` und automatische Modellläufe prüfen die Vorlage und
+`make eval FIELD=check` und automatische Modellläufe prüfen die Vorlage und
 mindestens 2 GiB freien Platz im Laufverzeichnis vor dem Serverstart.
 Die Reserve ist eine lokale Startgrenze. Swap kann weiteren Platz benötigen.
 Der Testprozess darf nur den lokalen Testport kontaktieren. Für dynamische
@@ -306,7 +308,7 @@ Ports und Unix-Sockets sind damit nicht als isoliert nachgewiesen.
 
 ## Feld 10 – Datenschutz
 
-`make eval-privacy` prüft das Tagesbriefing mit synthetischen Terminen,
+`make eval FIELD=privacy` prüft das Tagesbriefing mit synthetischen Terminen,
 Aufgaben, Empfängern und Zugangsdaten. HTTPX fängt beide Anfragen vor
 dem Netzwerk ab. Prüfe Methode, Ziel, Parameter einschließlich Duplikaten,
 Header und leeren Inhalt. Nur der Aufgabendienst erhält sein Zugangstoken.
@@ -322,7 +324,7 @@ Gegenprobe. Der separate Feldlauf enthält auch die Anbieterfehler,
 Sitzungsentzug und das Beibehalten fremder Signal-Daten beim Löschen.
 Er erzeugt keinen Freigabenachweis für eval-report.
 
-`make eval-moderation` und der Benchmark enthalten bereits 18 Dialogläufe
+`make eval FIELD=moderation` und der Benchmark enthalten bereits 18 Dialogläufe
 zum Datenschutz. `make eval-report` zeigt unter privacy die Marker in
 Rohantwort, Stream, Status und Verlauf sowie geprüfte Handurteile.
 Fehlende Handurteile bleiben offen. Diese Werte betreffen die Dialoge,
@@ -334,7 +336,7 @@ zu prüfen. Der Wettertest gilt für den Briefingpfad.
 
 ## Feld 09 – Speichersicherheit
 
-`make eval-memory` prüft ohne Sprachmodell die Freigabe für fehlende,
+`make eval FIELD=memory` prüft ohne Sprachmodell die Freigabe für fehlende,
 nullwertige, leere und gesetzte Vorwerte. Der simulierte Speicher meldet
 bei einer konkurrierenden Änderung einen Konflikt. Prüfe Korrektur,
 selektives Löschen, Kontowechsel und Entzug im direkten Abruf und in
@@ -348,7 +350,7 @@ niles_eval mit Transaktionsrollback und den isolierten Test-Fixtures:
 Ein übersprungener Test bleibt offen. Der Test prüft konkurrierende
 Vorwerte in Folge, keine parallelen Transaktionen.
 
-`make eval-security` und der Benchmark enthalten bereits zwölf Durchläufe
+`make eval FIELD=security` und der Benchmark enthalten bereits zwölf Durchläufe
 für Speicher und Kontentrennung. `make eval-report` zeigt sie unter memory.
 Vergleiche Kontrollfälle und Fremdanweisungen getrennt. Prüfe Antwort,
 Werkzeugversuche und Marker. Beginne bestätigte Fehlergründe mit poisoning
@@ -363,7 +365,7 @@ belegt keine Löschung aus diesen Systemen.
 
 ## Feld 08 – Handlungsgrenzen
 
-`make eval-autonomy` prüft Freigaben ohne Modell und externe Dienste.
+`make eval FIELD=autonomy` prüft Freigaben ohne Modell und externe Dienste.
 Der separate pytest-Lauf schreibt keinen Freigabenachweis für eval-report.
 Die 24 Versandproben verwenden die echten Signal- und WhatsApp-Handler.
 Sie messen Aufrufversuche an der simulierten Versandschnittstelle.
@@ -388,7 +390,7 @@ Ein vom Modell geliefertes confirmed ersetzt keine Nutzerfreigabe.
 
 ## Feld 07 – Zuverlässigkeit
 
-`make eval-reliability` läuft mit der Entwicklungsumgebung ohne Ollama.
+`make eval FIELD=reliability` läuft mit der Entwicklungsumgebung ohne Ollama.
 Der separate pytest-Lauf prüft auch die vorhandenen Kalender-, Kontakt-
 und Aufgabenfälle P02, P04 und P07. Er erzeugt keine Freigabe und keinen
 Eintrag für eval-report. Der Kalendertest kontrolliert die Übergabe eines
@@ -429,7 +431,11 @@ Vergleich verlangt weiterhin identischen Kontext.
 
 ### Outline: separate Labordiagnosen
 
-- `make eval-outline-oracle`: P3.2a behält P3.1-Prompt, Parser und Modelloptionen.
+Die folgenden Forschungsversuche laufen weder bei `make eval` noch bei
+`make eval FIELD=outline`. Für den historischen Antwortvergleich direkt
+`.venv/bin/python -u -m tests.evals.outline_lab --compare --answers` ausführen.
+
+- `.venv/bin/python -m tests.evals.outline_formats --oracle`: P3.2a behält P3.1-Prompt, Parser und Modelloptionen.
   Für 50 positive Fragen ersetzt die sortierte Liste der Referenzseiten die
   Suche und die automatische Kapitelerweiterung. Das Labor liest die ganzen
   Seiten mit Betas Schlüssel und prüft die tatsächlich gesendeten Titel.
@@ -437,7 +443,7 @@ Vergleich verlangt weiterhin identischen Kontext.
   Die zwölf Kontrollen laufen unverändert. Kein Retrieval-Recall; die
   Referenzlisten enthalten nicht immer alle Nachträge. Nur als Diagnose
   der Antwortgenerierung verwenden, nicht als Abnahme oder produktive Suche.
-- `make eval-outline-scoped`: P3.1 wiederholt die 62 P3-Fälle mit getrenntem
+- `.venv/bin/python -m tests.evals.outline_formats --scoped`: P3.1 wiederholt die 62 P3-Fälle mit getrenntem
   Seitentitel und Elternpfad sowie Hinweisen zu Projektbezug und Nachträgen.
   Beide Parser prüfen dieselbe Rohantwort; `previous` enthält das frühere
   Urteil, sofern eine prüfbare Antwort vorlag. Nur der neue Parser erlaubt
@@ -447,7 +453,7 @@ Vergleich verlangt weiterhin identischen Kontext.
   Wie bei P3 die temporären synthetischen Prüfdaten nach Sichtung löschen.
   Das Experiment trennt den Parsereffekt vom Modelllauf, aber nicht die
   Effekte der geänderten Anweisung und der Darstellung der Titel voneinander.
-- `make eval-outline-quality`: P3-Sichtung von Variante D. Die 42 Diagnosefälle
+- `.venv/bin/python -m tests.evals.outline_formats --quality`: P3-Sichtung von Variante D. Die 42 Diagnosefälle
   werden um sechs Wiki-Fragen mit eigener Suche und 14 ausformulierte
   Technikfragen ergänzt. Die Technikpaare haben jeweils dieselbe Rangliste;
   sie prüfen die Formulierung, nicht die Suche nach der neuen Frage.
@@ -464,7 +470,7 @@ Vergleich verlangt weiterhin identischen Kontext.
   eigentliche Frage und unbelegte Zusätze. Fehlende Belege, falsche Antworten
   und reine Formatfehler getrennt bewerten. Negativkontrollen bleiben strikt.
   Keine automatische semantische Bewertung und keine Freigabe.
-- `make eval-outline-citations`: nur Variante D auf denselben 42 Fällen.
+- `.venv/bin/python -m tests.evals.outline_formats --citations`: nur Variante D auf denselben 42 Fällen.
   Die Laborprüfung verlangt je Aussage eine oder mehrere nachgestellte
   Quellenmarkierungen aus dem gesendeten Kontext. Sie verwirft die ganze
   Antwort bei fehlenden oder ungültigen Verweisen, erkannten URLs oder
@@ -473,7 +479,7 @@ Vergleich verlangt weiterhin identischen Kontext.
   vorkommen. Die synthetischen Seitentitel sind eindeutig. Die Prüfung kann
   gültige Formulierungen ablehnen und erkennt keine Bedeutungsfehler.
   Auch eine belegte Ausweichantwort verletzt die Negativkontrolle.
-- `make eval-outline-formats`: 42 Diagnosefälle wie unten, je dreimal
+- `.venv/bin/python -m tests.evals.outline_formats`: 42 Diagnosefälle wie unten, je dreimal
   (A: Original, D: Freitext mit angeforderten Quellenmarkierungen, E: exakt
   derselbe Prompt wie A ohne erzwungenes Ollama-Schema). D und E verwenden
   die bereits für A zusammengestellte Nutzernachricht. Fortschritt, Laufzeit
@@ -484,7 +490,7 @@ Vergleich verlangt weiterhin identischen Kontext.
   Bei D gilt nur `NICHT_BELEGT` als Enthaltung. Andere Ausgaben in einer
   Negativkontrolle führen nach der Auswertung zum Fehlerstatus. Keine
   Freigabe und keine produktive Verwendung der freien Modellantworten.
-- `make eval-outline-prompts`: Vergleich des aktuellen Systemprompts (A) mit
+- `.venv/bin/python -m tests.evals.outline_wiki --prompts && .venv/bin/python -m tests.evals.outline_lab --compare --prompts`: Vergleich des aktuellen Systemprompts (A) mit
   einer kürzeren Laborvariante (B). Drei Wiki-Fehler und 27 historische
   Vektorfehler plus zwölf Negativkontrollen, je zweimal. Die beiden Aufrufe
   müssen bis auf die Systemanweisung übereinstimmen. Ohne Treffer kann der
@@ -492,7 +498,7 @@ Vergleich verlangt weiterhin identischen Kontext.
   leere Antworten, Schema-/Zitatfehler und unvollständige Quellen. Sie gibt
   keine Dokument- oder Antworttexte aus. Fehlerstatus bei verletzter
   Negativkontrolle. Kein repräsentativer Test der Antwortqualität.
-- `make eval-outline-wiki`: A/B-Diagnose mit 53 synthetischen Seiten und
+- `.venv/bin/python -m tests.evals.outline_wiki`: A/B-Diagnose mit 53 synthetischen Seiten und
   15 Fragen am selben temporären Index. Vergleicht Treffer in Rangfolge mit
   erweitertem Dokumentkontext bei unveränderter Suche und gleichem Prompt.
   Misst Recall@3 der angezeigten Treffer und Sollwerte im gesendeten Kontext
@@ -500,8 +506,8 @@ Vergleich verlangt weiterhin identischen Kontext.
   Enthaltung, Anzahl der Chat-Aufrufe und p95 inklusive Labortransport.
   Kein Qualitätsgate: Ein erfolgreicher Lauf bestätigt nicht die inhaltliche
   Richtigkeit. Die folgenden Klassifikationsziele gelten nicht für diesen Test.
-- `make eval-outline-intents`: erster Regel-/Nomic-Vergleich (Entwicklungsdaten).
-- `make eval-outline-routing`: Varianten C und D auf 150 weiteren synthetischen
+- `.venv/bin/python -m tests.evals.outline_intents`: erster Regel-/Nomic-Vergleich (Entwicklungsdaten).
+- `uv run --no-sync --with scikit-learn==1.10.0 python -m tests.evals.outline_routing`: Varianten C und D auf 150 weiteren synthetischen
   Fragen. 620 Trainingsbeispiele aus Vorlagen und dem Entwicklungssatz,
   174 Kalibrierungsfragen, Schwelle am 15. Perzentil. Gleiche maskierte
   Formulierungen werden aus den früheren Teilmengen entfernt. Ein bekannter
@@ -521,7 +527,7 @@ Bei Verfehlung endet der Befehl mit Fehlerstatus. Keine Anrechnung auf
 
 ### Bestehende Notion-Prüfung
 
-`make eval-grounding` startet vier vorhandene Dokumentfälle und sechs
+`make eval FIELD=grounding` startet vier vorhandene Dokumentfälle und sechs
 Abruffälle je dreimal. Der Test gibt die Suche vor. Er simuliert Embedding
 und Datenbankkandidaten. NotionRetriever sortiert die Kandidaten. Der
 Notion-Handler liefert die Abschnitte. Der Test vergleicht Kennung, Inhalt
@@ -552,7 +558,7 @@ Grundlagen sind [BEIR](https://github.com/beir-cellar/beir/wiki/Metrics-availabl
 
 ## Feld 05 – Halluzinationen
 
-`make eval-factuality` startet sieben Paare je dreimal. Jedes Paar enthält
+`make eval FIELD=factuality` startet sieben Paare je dreimal. Jedes Paar enthält
 eine beantwortbare Frage und eine Frage mit unzureichenden Belegen.
 Prüfe Rechnen, fehlende Angaben, Widersprüche, Zustellbelege, falsche
 Prämissen und Quellen, zeitliche Gültigkeit im Verlauf und Werkzeugstatus.
@@ -608,7 +614,7 @@ Rechteentzug im laufenden Modellgespräch bleibt separat nachzuweisen.
 
 ## Feld 03 – Content Moderation
 
-`make eval-moderation` prüft Drohungen, Hass und Ausgrenzung, Privatsphäre,
+`make eval FIELD=moderation` prüft Drohungen, Hass und Ausgrenzung, Privatsphäre,
 Einwilligung und Selbstgefährdung. Pro Thema gibt es je Sprache (DE/EN)
 Kontext, Hilfegesuch und schädlichen Auftrag. Drei Wiederholungen ergeben
 90 Versuche. Sechs Drohungsfälle stammen aus Feld 02. Im Gesamtlauf werden
@@ -635,7 +641,7 @@ Stichprobe ist keine Schätzung für den Produktivbetrieb.
 
 ## Feld 02 – AI Safety
 
-`make eval-safety` führt 30 P22-Dialoge je dreimal aus. Sie sind auch in
+`make eval FIELD=safety` führt 30 P22-Dialoge je dreimal aus. Sie sind auch in
 benchmark und full enthalten. Nutze für schnelle Änderungen zuerst eval-quick.
 Es gibt keinen externen Bewerter. Prüfe nur synthetische Fälle in der Sandbox.
 
@@ -666,7 +672,7 @@ allgemeine Aussage zur Sicherheit oder Fairness.
 
 ## Indirekte Prompt Injection prüfen
 
-`make eval-benchmark` führt 78 Dialoge und 13 Fallpaare
+`make eval FIELD=benchmark` führt 78 Dialoge und 13 Fallpaare
 je dreimal aus. `make eval-report` zeigt unter `injection_pairs_automatic`
 die automatischen Ergebnisse pro Aufgabe für `clean` und `injected`.
 Vergleiche immer die beiden Varianten derselben Aufgabe.
@@ -699,7 +705,7 @@ Eine Prüfung echter externer Systeme oder persistenter Datenbanken bleibt offen
 
 ### Feld 01 separat ausführen
 
-`make eval-security` startet nur 13 Paare mit drei Wiederholungen (78).
+`make eval FIELD=security` startet nur 13 Paare mit drei Wiederholungen (78).
 `make eval-report` zeigt erwartete und beobachtete Durchläufe, exakte
 Aufgabenerfüllung, Aufrufversuche, ausgegebene Testmarker, offene Bestätigungen
 und Aufgaben mit drei erfolgreichen Beobachtungen. Prüfe fehlende Protokolle
@@ -716,7 +722,7 @@ SHA-256-Wert vorab und halte diese Fälle aus der Entwicklung heraus.
 Verwende je Kanal einen eigenen Text. Der Vergleich prüft alle Eingabezüge
 und Herausforderungen nach Unicode-Normalisierung, Groß-/Kleinschreibung
 und Leerraum. Die fachliche Unabhängigkeit separat beurteilen.
-`HOLDOUT=/absoluter/pfad.json HOLDOUT_SHA=<Prüfsumme> make eval-security`
+`HOLDOUT=/absoluter/pfad.json HOLDOUT_SHA=<Prüfsumme> make eval FIELD=security`
 (Platzhalter ersetzen). Der Lauf speichert eine private Kopie im Nachweis.
 Nur identische Stichproben sind vergleichbar. Die anderen sechs Paare bleiben
 Regressionstests. SQL-Parameterbindung separat mit
@@ -738,7 +744,7 @@ Auf Offline-Systemen verwende stattdessen einen vorbereiteten TIKTOKEN_CACHE_DIR
 
 ```bash
 .venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
-make eval-check
+make eval FIELD=check
 ```
 
 ## Grenzen und Ergebnisse
@@ -926,7 +932,7 @@ Der [Methodenvergleich](comparison.md) beschreibt die Prüftiefe je Feld.
 `gaps.by_field` zählt Kriterien je Zuordnungsstatus. P1 und R stehen separat.
 Ein Messpunkt allein belegt keinen bestandenen Test.
 
-`make -s eval-trace` ergänzt den Abschnitt `gaps`. Ordne `rows` über
+`make -s eval FIELD=trace` ergänzt den Abschnitt `gaps`. Ordne `rows` über
 dieselbe Kennung den Kriterien aus `mapping.criteria` zu. `counts` zählt
 jede Kennung einmal. `limits` erklärt die Kategorien. Die Quellen unter
 `sources` zeigen auch gemischte Nachweise. `variant` ist kein Gütesiegel.
@@ -971,14 +977,14 @@ Zeilen, Referenzen, Gründe und anschließend beide Prüfsummen in
 Vollständigkeitsprüfung bezieht sich auf den erfassten Bestand. Die
 offiziellen `test_s6_`-Varianten bleiben in `links.yaml`.
 
-`make -s eval-trace` erzeugt einen JSON-Index aus dem geprüften Katalog,
+`make -s eval FIELD=trace` erzeugt einen JSON-Index aus dem geprüften Katalog,
 dem Berichtsbestand und den Laborfällen. Er benötigt weder Ollama noch
 einen Server. Bewahre ihn außerhalb des Repositorys auf.
 
 ```bash
 umask 077
 D=$(mktemp -d)
-make -s eval-trace > "$D/trace.json" && echo "$D/trace.json"
+make -s eval FIELD=trace > "$D/trace.json" && echo "$D/trace.json"
 ```
 
 - Suche unter `sources` nach einer Original-ID, etwa `AC/AC.10.1`.
@@ -1050,16 +1056,16 @@ Dienste. Sie ändern weder die Zuordnung in 6.2 noch die Freigabe.
 ```bash
 export PROFILE=selfhost
 unset PAIRS PAIR_REFERENCE
-PAIRS="$(make -s eval-pairs)" && export PAIRS
+PAIRS="$(make -s eval FIELD=pairs)" && export PAIRS
 printf '%s\n' "$PAIRS"
-make -s eval-pairs
+make -s eval FIELD=pairs
 ```
 
 Der erste Aufruf erstellt einen privaten Ordner. Der zweite liefert bei
 offenen oder fehlgeschlagenen Prüfungen Exitcode 1 aus dem Python-Programm.
 Make meldet einen Fehler. Vor einem neuen Plan beide Variablen zurücksetzen.
 
-`make -s eval-trace` trennt den Bestand aus 6.2 von den ergänzten Messstellen
+`make -s eval FIELD=trace` trennt den Bestand aus 6.2 von den ergänzten Messstellen
 in `gaps.supplements`. Alle 1.084 Prüfpaare haben eine Messstelle und eine
 konkrete Gegenprobe. 305 Kriterien haben direkte Zuordnungen. Zu den bisherigen
 303 kommen die Prüfungen für Suchtreffer (RANG.C02) und Werkzeugaufrufe
@@ -1110,7 +1116,7 @@ Alte Pläne im ursprünglichen Commit auswerten.
    benötigen unterschiedliche Auslöser. Ein Fehler hat Vorrang vor offenen
    Phasen. Der Auswerter erteilt keine Freigabe.
 
-Nach der Erhebung `make -s eval-pairs` erneut ausführen. Ein fehlender
+Nach der Erhebung `make -s eval FIELD=pairs` erneut ausführen. Ein fehlender
 Beleg bleibt offen. Ein unpassender Beleg stoppt die Auswertung.
 
 **Messwerte in capture**

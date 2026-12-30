@@ -1,57 +1,17 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 EVAL_CLI = $(PYTHON) -B evaluation/local.py
 
-.PHONY: eval-quick eval eval-report eval-compare eval-help eval-check eval-security eval-safety eval-moderation eval-factuality eval-grounding eval-benchmark
+.PHONY: eval-quick eval eval-report eval-compare eval-help eval-validate
 eval-quick: eval-validate
 	@$(EVAL_CLI) quick
 
-.PHONY: eval-outline eval-outline-answers eval-outline-vector3 eval-outline-acceptance eval-outline-intents eval-outline-routing eval-outline-wiki eval-outline-prompts eval-outline-formats
-.PHONY: eval-outline-citations eval-outline-quality eval-outline-scoped eval-outline-oracle eval-outline-parameters eval-outline-context
-eval-outline-parameters:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats --parameters
+eval-report eval-compare eval-help:
+	@$(EVAL_CLI) $(@:eval-%=%)
 
-eval-outline-context:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats --context $(PROFILE)
-
-eval-outline-oracle:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats --oracle
-
-eval-outline-scoped:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats --scoped
-
-eval-outline-quality:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats --quality
-
-eval-outline-citations:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats --citations
-
-eval-outline-formats:
-	@$(PYTHON) -B -u -m tests.evals.outline_formats
-
-eval-outline-prompts:
-	@$(PYTHON) -B -u -m tests.evals.outline_wiki --prompts
-	@$(PYTHON) -B -u -m tests.evals.outline_lab --compare --prompts
-
-eval-outline-wiki:
-	@$(PYTHON) -B -u -m tests.evals.outline_wiki
-
-eval-outline-routing:
-	@uv run --no-sync --with scikit-learn==1.10.0 python -B -u -m tests.evals.outline_routing
-
-eval-outline-intents:
-	@$(PYTHON) -B -m tests.evals.outline_intents
-
-eval-outline-acceptance:
-	@$(PYTHON) -B -u -m tests.evals.outline_lab --acceptance
-
-eval-outline-vector3:
-	@$(PYTHON) -B -u -m tests.evals.outline_lab --vector3
-
-eval-outline:
-	@$(PYTHON) -B -m tests.evals.outline_lab --compare
-
-eval-outline-answers:
-	@$(PYTHON) -B -u -m tests.evals.outline_lab --compare --answers
+eval-validate:
+	@$(PYTHON) -B evaluation/selftest.py evaluation/catalog.yaml
+	@$(PYTHON) -B evaluation/verify.py
+	@$(PYTHON) -B evaluation/test_local.py
 
 EVAL_RELIABILITY = tests/evals/field07.py tests/test_confirmation.py::test_s6_p02_event tests/test_confirmation.py::test_s6_p04_number_choice tests/test_confirmation.py::test_s6_p07_target
 EVAL_AUTONOMY = tests/evals/field08.py \
@@ -74,62 +34,56 @@ EVAL_ARCHITECTURE = tests/test_network.py tests/test_mcp.py::test_real_mcp_stdio
 EVAL_APPSEC = tests/test_security.py tests/test_data_isolation.py \
 		tests/test_web_routes.py::TestAdminAuthGuards tests/test_eval_parameters.py
 
+ifeq ($(FIELD),)
 eval: eval-validate
 	@$(EVAL_CLI) full tests/test_eval_gate.py $(EVAL_RELIABILITY) $(EVAL_AUTONOMY) $(EVAL_MEMORY) $(EVAL_PRIVACY) $(EVAL_ARCHITECTURE) $(EVAL_APPSEC)
-
-eval-report eval-compare eval-check eval-security eval-safety eval-moderation eval-factuality eval-grounding eval-benchmark eval-help:
-	@$(EVAL_CLI) $(@:eval-%=%)
-
-.PHONY: eval-reliability
-eval-reliability:
+else ifneq ($(words $(FIELD)),1)
+$(error Genau ein FIELD angeben. Siehe make eval-help)
+else ifneq ($(filter check security safety moderation factuality grounding benchmark open,$(FIELD)),)
+eval:
+	@$(EVAL_CLI) $(FIELD)
+else ifeq ($(FIELD),outline)
+eval:
+	@$(PYTHON) -B -u -m tests.evals.outline_lab --acceptance
+else ifeq ($(FIELD),reliability)
+eval:
 	@$(PYTHON) -B -m pytest -q -s $(EVAL_RELIABILITY)
-
-.PHONY: eval-autonomy
-eval-autonomy:
+else ifeq ($(FIELD),autonomy)
+eval:
 	@$(PYTHON) -B -m pytest -q -s $(EVAL_AUTONOMY)
-
-.PHONY: eval-memory
-eval-memory:
+else ifeq ($(FIELD),memory)
+eval:
 	@$(PYTHON) -B -m pytest -q $(EVAL_MEMORY)
-
-.PHONY: eval-privacy
-eval-privacy:
+else ifeq ($(FIELD),privacy)
+eval:
 	@$(PYTHON) -B -m pytest -q $(EVAL_PRIVACY)
-
-.PHONY: eval-architecture
-eval-architecture:
+else ifeq ($(FIELD),architecture)
+eval:
 	@$(PYTHON) -B evaluation/field11.py
 	@$(PYTHON) -B evaluation/test_local.py
 	@$(PYTHON) -B -m pytest -q $(EVAL_ARCHITECTURE)
-
-.PHONY: eval-12 eval-appsec eval-open
-eval-open:
-	@$(EVAL_CLI) open
-
-eval-appsec:
+else ifeq ($(FIELD),appsec)
+eval:
 	@$(PYTHON) -B -m pytest -q $(EVAL_APPSEC)
-
-eval-12:
-	@$(MAKE) -k -j1 eval-architecture eval-appsec eval-reliability eval-autonomy eval-memory eval-privacy eval-lab eval-lab-model eval-benchmark
-
-.PHONY: eval-probes
-eval-probes:
+else ifeq ($(FIELD),12)
+eval:
+	@status=0; for field in architecture appsec reliability autonomy memory privacy lab lab-model benchmark; do \
+		$(MAKE) -j1 eval FIELD=$$field || status=1; done; exit $$status
+else ifeq ($(FIELD),probes)
+eval:
 	@$(PYTHON) -B evaluation/probes.py
-
-.PHONY: eval-lab eval-lab-model eval-validate
-eval-lab:
+else ifeq ($(FIELD),lab)
+eval:
 	@$(PYTHON) -B evaluation/lab_runner.py
-eval-lab-model:
+else ifeq ($(FIELD),lab-model)
+eval:
 	@$(PYTHON) -B evaluation/lab_runner.py model
-eval-validate:
-	@$(PYTHON) -B evaluation/selftest.py evaluation/catalog.yaml
-	@$(PYTHON) -B evaluation/verify.py
-	@$(PYTHON) -B evaluation/test_local.py
-
-.PHONY: eval-trace
-eval-trace:
+else ifeq ($(FIELD),trace)
+eval:
 	@$(PYTHON) -B evaluation/traceability.py
-
-.PHONY: eval-pairs
-eval-pairs:
+else ifeq ($(FIELD),pairs)
+eval:
 	@$(PYTHON) -B evaluation/pairs.py --profile "$${PROFILE:-selfhost}" $${PAIRS:+--folder "$$PAIRS"}
+else
+$(error Unbekanntes FIELD. Siehe make eval-help)
+endif

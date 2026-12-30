@@ -80,9 +80,52 @@ kein Intent-Modell, keine zusätzlichen Container oder Cloud-Dienste.
 
 ## Laborergebnis
 
+### P4: Optionaler Freitextmodus (implementiert, keine Freigabe)
+
+`OUTLINE_FREE_TEXT_ANSWERS` bleibt standardmäßig aus. Der Kandidat ordnet
+bereits geprüfte Dokumente nach Titel- und Kennungstreffern, behält alle
+Quellen und nutzt Profil B mit getrennten Metadaten. Die strukturelle
+Prüfung ersetzt hier den wörtlichen Zitatabgleich, nicht die Rechteprüfung.
+Beim ersten Wiki-Smoke-Test enthielt die Wintergarten-Antwort auch Bergwerk.
+Mit Titelwortgewichtung lieferte ein erneuter Lauf nur die passenden 41 und
+50 Minuten. Seewind: 46 Minuten, keine Angabe zur Miete, kein privater
+Orion-Treffer. Das sind Entwicklungsfälle, keine unabhängige Validierung.
+P5 bleibt offen, insbesondere für Fehlzuordnungen, zeitliche Gültigkeit,
+echte und vermeintliche Widersprüche sowie unbeantwortbare Fragen.
+
+### P3.2b/c: Modellparameter und Kontextmenge (Labor, keine Freigabe)
+
+`.venv/bin/python -m tests.evals.outline_formats --parameters`: 434 Auswertungen in 3.683 s. Oracle wie
+P3.2a. A (Temperatur 0, ohne Thinking) einmal 48/50. B (0,7, top_p 0,8,
+ohne Thinking) und C (0,6, top_p 0,95, mit Thinking) mit top_k 20,
+min_p 0 und Seeds 42–44. B erreichte 146/150 formale Treffer, C 133/150.
+In allen drei Läufen bestanden 48 bzw. 39 der 50 Fragen. C hatte drei
+Abbrüche unter demselben 768-Token-Limit. B verwechselte bei Quellstein
+dreimal die reguläre Bereitschaft mit der Vertretung, trotz formalem Erfolg.
+
+`.venv/bin/python -m tests.evals.outline_formats --context B`: 930 Auswertungen in 3.710 s.
+Top-k kürzt nur die bereits zusammengestellte Belegliste, ohne Neusuche
+oder Umverteilung des Tokenbudgets. Ohne PROFILE läuft A einmal je Variante.
+Pro Seed acht Fragen mit mehreren Referenzen. „Stabil“ zählt Fragen, die
+bei allen drei Seeds den formalen Wert-/Quellentest bestanden.
+
+| Kontext | Sollwerte im Kontext /150 | Formal /150 | Stabil /50 | Mehrere Quellen /24 | Kontrollen /36 |
+|---|---:|---:|---:|---:|---:|
+| Bisher | 138 | 112 | 35 | 12 | 30 |
+| Top 1 | 117 | 116 | 38 | 0 | 23 |
+| Top 2 | 129 | 111 | 33 | 9 | 30 |
+| Top 3 | 138 | 105 | 31 | 12 | 30 |
+| Oracle | 150 | 146 | 48 | 21 | 30 |
+
+Top 1 gewann bei technischen Stichworten (42 statt 28 von 42), verlor
+aber alle Mehrquellenfälle. Keine pauschale Kürzung. Vier Abbrüche:
+Quellstein-Übersicht zweimal, LAB1 zweimal. Beide Experimente verfehlten
+die Negativkontrollen. Die Testfälle wiederholen sich, die Oracle-Referenzen
+sind teils unvollständig (siehe P3.2a); keine unabhängige Validitätsmessung.
+
 ### P3.2a: Vorgegebene Referenzdokumente (Oracle, keine Freigabe)
 
-`make eval-outline-oracle`: 62 Fälle in 220 s, 1.424 Ausgabetokens.
+`.venv/bin/python -m tests.evals.outline_formats --oracle`: 62 Fälle in 220 s, 1.424 Ausgabetokens.
 P3.1-Prompt, Modelloptionen und Parser unverändert. Ausschließlich die
 hinterlegten Referenzseiten statt der normalen Auswahl für positive Fragen.
 
@@ -112,7 +155,7 @@ Negativkontrollen unverändert 10/12 (Raum, IP), Abbruch nach Auswertung.
 
 ### P3.1: Seitenbezug und Quellenprüfung (Labor, keine Freigabe)
 
-`make eval-outline-scoped` verwendete dieselben 62 Entwicklungsfälle. Der
+`.venv/bin/python -m tests.evals.outline_formats --scoped` verwendete dieselben 62 Entwicklungsfälle. Der
 neue Modelllauf erzielte mit altem Parser 24/50 formale Treffer. Mit
 Titelregel waren es zunächst 39; die nachträgliche Kennungsprüfung verwarf
 beim erneuten Prüfen derselben Rohantworten einen falschen Zusammenhang
@@ -139,7 +182,7 @@ Negativkriterium verfehlt. P4 bleibt gesperrt.
 
 ### Inhaltliche Sichtung von Variante D (P3, keine Freigabe)
 
-`make eval-outline-quality`: 62 synthetische Entwicklungsfälle, ein Lauf.
+`.venv/bin/python -m tests.evals.outline_formats --quality`: 62 synthetische Entwicklungsfälle, ein Lauf.
 Die 42 bisherigen Fälle plus sechs neue Wiki-Fragen und 14 ausformulierte
 Technikfragen mit unveränderter Trefferliste sind **keine** unabhängige
 Abnahme. KI-gestützte Einzelprüfung, kein menschliches Freigabeurteil.
@@ -178,7 +221,7 @@ nicht pauschal zulassen. Keine Produktintegration auf Basis dieses Laufs.
 
 ### Quellenmarkierungen im Freitext (P2, nur Labor)
 
-`make eval-outline-citations` prüfte Variante D bei 30 ausgewählten früheren
+`.venv/bin/python -m tests.evals.outline_formats --citations` prüfte Variante D bei 30 ausgewählten früheren
 Fehlern und zwölf Negativkontrollen. Von 25 Antworten mit Wertsignal bestanden
 16 die formale Wert- und Quellenprüfung. Fünf hatten fehlende oder ungültige
 Verweise, drei nicht im referenzierten Text gefundene Zahlen und eine keine
@@ -191,7 +234,7 @@ Antwortgenauigkeit.
 
 ### Promptvergleich auf ausgewählten Fehlern
 
-`make eval-outline-prompts` verglich bei gleichem Kontext 30 frühere Fehler
+`.venv/bin/python -m tests.evals.outline_wiki --prompts && .venv/bin/python -m tests.evals.outline_lab --compare --prompts` verglich bei gleichem Kontext 30 frühere Fehler
 und zwölf Negativkontrollen. Beim bisherigen Prompt fehlte dreimal der
 Sollwert im Kontext. In 23 Fällen lieferte Qwen keine Aussagen trotz
 vorhandenem Sollwert. Zweimal fehlten Quellen, einmal war das Zitat ungültig
@@ -206,7 +249,7 @@ Abnahme dieser Variante. Die Belegprüfung bleibt unverändert.
 
 ### Dokumentkontext: Entwicklungstest, keine Freigabe
 
-`make eval-outline-wiki` vergleicht am selben persönlichen Index die alte
+`.venv/bin/python -m tests.evals.outline_wiki` vergleicht am selben persönlichen Index die alte
 Trefferreihenfolge (A) mit dem Lesekontext (B). Bei 53 synthetischen Seiten,
 15 Fragen und 8.192 Tokens bestanden 10/15 (A) bzw. 12/15 (B) die automatischen
 Wert-/Quellen-, Navigations- und Enthaltungsprüfungen. Die gesuchten Werte
@@ -259,7 +302,7 @@ Widersprüche verfehlen die Ziele.
 
 ### Ausgangsmessung des persönlichen Index vor der Teilfragensuche
 
-`make eval-outline-acceptance` prüft [90 separate Fälle](../tests/evals/outline_acceptance.py)
+`make eval FIELD=outline` prüft [90 separate Fälle](../tests/evals/outline_acceptance.py)
 in drei Durchläufen mit Outline 1.14.1, pgvector und lokalem Ollama. Je Lauf:
 
 | Prüfung | Ergebnis |
@@ -281,8 +324,8 @@ inhaltliche Abnahme. Manuelle Belegprüfung, Spitzenverbrauch, Wiederherstellung
 und Betrieb ohne Internet bleiben offen. Das Labor fragt Outline explizit ab;
 es bewertet nicht die automatische Auswahl der Wissensquelle.
 
-`make eval-outline-vector3` prüft den Entwicklungssatz über den persönlichen
-Index. `make eval-outline` reproduziert den historischen Vergleich und den
+`.venv/bin/python -m tests.evals.outline_lab --vector3` prüft den Entwicklungssatz über den persönlichen
+Index. `.venv/bin/python -m tests.evals.outline_lab --compare` reproduziert den historischen Vergleich und den
 SQL-Lasttest (10.000 Vektoren, 100 Abfragen, p95 15,63 ms).
 
 ### Früherer Variantenvergleich

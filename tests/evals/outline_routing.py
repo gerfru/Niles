@@ -234,7 +234,9 @@ async def smoke(client, model, threshold, transport, fixture, options):
     origin = "https://wiki.example.invalid"
     async with asyncpg.create_pool(**options) as pool, httpx.AsyncClient(base_url=origin, transport=transport) as wiki:
         store = lab.OutlineStore(pool, lab.FieldEncryptor(lab.FieldEncryptor.generate_key()), origin)
-        outline = action.Outline(store, wiki, client, SimpleNamespace(llm_timeout=120, llm_num_ctx=8192))
+        outline = action.Outline(
+            store, wiki, client, SimpleNamespace(llm_timeout=120, llm_num_ctx=8192, outline_free_text_answers=False)
+        )
         for uid, key in enumerate(fixture["keys"], 1):
             await outline.connect(uid, key)
         await outline.sync()

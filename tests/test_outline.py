@@ -28,9 +28,10 @@ from niles.tokens import count_tokens
 from niles.sources.web._chat import outline_preview
 from niles.sources.web._settings import outline_connection, outline_status
 from tests.evals.outline_cases import answer_status, matches_facts, meets_minimum
-from tests.evals.outline_citations import check_citations, parse_citations
+from niles.actions.outline_citations import parse_citations
+from tests.evals.outline_citations import check_citations
 from tests.evals.outline_prompts import generation
-from tests.evals.outline_formats import classify, variant_request
+from tests.evals.outline_formats import classify, experiment_request, variant_request
 from tests.evals.outline_quality import quality_trials, review_case
 from tests.test_web import _auth_cookies, _csrf_headers, _make_request, _make_settings, _send, _stream
 
@@ -62,13 +63,13 @@ def test_citations_bind_each_claim_to_the_sent_sources():
         {"source": 2, "title": "Entwurf", "text": "Frist 90 Tage"},
     ]
     text = "- Beschluss: 30 Tage. [1]\n\n2. Entwurf: 90 Tage [2].\nAbweichung [1] [2]"
-    assert parse_citations(text, evidence) == [
+    assert parse_citations(text, evidence, scoped=False) == [
         ("Beschluss: 30 Tage.", {1}),
         ("Entwurf: 90 Tage", {2}),
         ("Abweichung", {1, 2}),
     ]
     assert check_citations(text, evidence, ["Betrieb", "Entwurf"], {0: "30", 1: "90"}, "Fristen?") == "Wert+Quelle"
-    assert parse_citations("NICHT_BELEGT", evidence) == []
+    assert parse_citations("NICHT_BELEGT", evidence, scoped=False) == []
 
 
 @pytest.mark.parametrize(
@@ -82,6 +83,9 @@ def test_citations_bind_each_claim_to_the_sent_sources():
         "Kaputt [1][x]",
         "NICHT_BELEGT aber doch [1]",
         "https://example.invalid [1]",
+        "Siehe example.invalid [1]",
+        "Siehe javascript:alert(1) [1]",
+        "Standort mit A2B [1]",
         '{"name":"search","arguments":{}} [1]',
         "Frist 90 Tage [1]",
         "Frist 30 Tage [2]",
@@ -91,7 +95,9 @@ def test_citations_bind_each_claim_to_the_sent_sources():
 def test_citations_reject_entire_answer_for_one_bad_claim(bad):
     with pytest.raises(ValueError):
         parse_citations(
-            "Erste Angabe [1]\n" + bad, [{"source": 1, "text": "30 Tage"}, {"source": 2, "text": "90 Tage"}]
+            "Erste Angabe [1]\n" + bad,
+            [{"source": 1, "text": "30 Tage"}, {"source": 2, "text": "90 Tage"}],
+            scoped=True,
         )
 
 
@@ -117,6 +123,26 @@ def test_scoped_lab_separates_path_without_changing_original_evidence():
     assert variant_request(payload, "D")["messages"][1]["content"] == content
 
 
+def test_context_experiment_limits_only_sent_evidence_without_changing_control():
+    from niles.actions.outline import Answer
+
+    pages = [{"source": i, "title": str(i), "text": f"Text {i}"} for i in (1, 2, 3)]
+    content = "Frage\nDaten:\n" + json.dumps(pages) + "\nEnde"
+    payload = {
+        "messages": [{"role": "system", "content": "Original"}, {"role": "user", "content": content}],
+        "format": Answer.model_json_schema(),
+        "options": {"temperature": 0, "num_predict": 768},
+    }
+    request = variant_request(payload, "D", scoped=True)
+    experiment_request(request, "C", 43, 2)
+    prefix, data, end = request["messages"][1]["content"].rsplit("\n", 2)
+    assert (prefix, end) == ("Frage\nDaten:", "Ende")
+    assert json.loads(data) == [{**page, "parents": ""} for page in pages[:2]]
+    assert request["think"] and request["options"]["seed"] == 43
+    assert request["options"]["num_predict"] == 768
+    assert payload["messages"][1]["content"] == content and payload["options"]["temperature"] == 0
+
+
 def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
     evidence = [
         {"source": 1, "title": "Projekt 2", "parents": "Standort 3", "text": "Port 8002"},
@@ -125,7 +151,7 @@ def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
     valid = "## Überblick\nProjekt 2 nutzt Port 8002 [1]."
     assert parse_citations(valid, evidence, scoped=True) == [("Projekt 2 nutzt Port 8002", {1})]
     with pytest.raises(ValueError):
-        parse_citations(valid, evidence)
+        parse_citations(valid, evidence, scoped=False)
     for text in (
         "Projekt 2 nutzt Port 2 [1]",
         "Standort 3 [1]",
@@ -422,6 +448,67 @@ async def test_late_neighbor_is_citable_in_one_budgeted_request():
     assert sum(count_tokens(m["content"]) for m in messages) + 850 <= 4096
 
 
+@pytest.mark.parametrize("reply", ["valid", "invalid", "empty", "length", "tool", "missing_stop"])
+async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
+    now = datetime.now(UTC)
+    store, model = AsyncMock(), AsyncMock()
+    store.origin = ORIGIN
+    store.get.return_value = Connection(uuid4(), uuid4(), KEY, uuid4(), now)
+    docs = [
+        Document(
+            id=uuid4(),
+            title=title,
+            text=text,
+            url=f"/doc/{i}",
+            revision=1,
+            publishedAt=now,
+            createdAt=now,
+            updatedAt=now,
+            deletedAt=None,
+            archivedAt=None,
+        )
+        for i, (title, text) in enumerate(
+            [("Port West", "Weitere Hinweise"), ("Netz / Ost", "Gateway4 am Netz"), ("Port Ost Details", "Port 8004")]
+        )
+    ]
+    docs[1]._parents = [(uuid4(), "Region")]
+    store.search.return_value = [Hit(d.id, 1, next(iter(passages(d.title, d.text))), 0.6) for d in docs]
+    message = {"content": "Port 8004 [2]\nGateway4 am Port 8004 [1] [2]"}
+    if reply == "invalid":
+        message["content"] += "\nFalsche Angabe 9999 [3]"
+    if reply == "empty":
+        message["content"] = "NICHT_BELEGT"
+    if reply == "tool":
+        message["tool_calls"] = [{"function": {"name": "search"}}]
+    result = {"message": message, "done_reason": "length" if reply == "length" else "stop"}
+    if reply == "missing_stop":
+        del result["done_reason"]
+    model.post.side_effect = [
+        httpx.Response(
+            200, request=httpx.Request("POST", "http://localhost/api/embed"), json={"embeddings": [[1] * 768]}
+        ),
+        httpx.Response(200, request=httpx.Request("POST", "http://localhost/api/chat"), json=result),
+    ]
+    action = Outline(store, AsyncMock(), model, _make_settings(outline_free_text_answers=True))
+    by_id = {d.id: d for d in docs}
+    action._with_path = AsyncMock(side_effect=lambda key, uid: by_id[uid])
+    text, sources = await action.search_outline(1, "Welcher Port für Gateway4 in Ost?")
+    assert action._with_path.await_count == 6 and store.get.await_count >= 2
+    assert model.post.await_count == 2
+    request = model.post.await_args.kwargs["json"]
+    assert not request["think"] and "format" not in request and request["options"]["temperature"] == 0.7
+    evidence = json.loads(request["messages"][1]["content"].splitlines()[-2])
+    assert evidence[0]["title"] == "Netz / Ost" and evidence[0]["parents"] == ["Region"]
+    assert evidence[0]["text"] == docs[1].text
+    assert [item["text"] for item in evidence] == [docs[i].text for i in (1, 2, 0)]
+    if reply == "valid":
+        assert text == "Port 8004 [1]\nGateway4 am Port 8004 [2] [1]"
+        assert [s["url"] for s in sources] == [ORIGIN + docs[i].url for i in (2, 1)]
+    else:
+        assert "8004" not in text and "9999" not in text and len(sources) == 3
+        assert ("nicht belegt" in text) == (reply == "empty")
+
+
 async def test_overview_fits_seven_long_pages_in_one_model_call():
     now = datetime.now(UTC)
     docs = [
@@ -455,7 +542,9 @@ async def test_overview_fits_seven_long_pages_in_one_model_call():
     assert all(f"Marker{i}" in prompt for i in range(7))
 
 
-@pytest.mark.parametrize("mode", ["chapters", "overview", "empty", "revoked", "wrong_parent", "ambiguous", "short"])
+@pytest.mark.parametrize(
+    "mode", ["chapters", "overview", "empty", "revoked", "wrong_parent", "ambiguous", "short", "free", "free_revoked"]
+)
 async def test_outline_overview_from_nested_hit(mode):
     now = datetime.now(UTC)
     store = AsyncMock()
@@ -505,7 +594,7 @@ async def test_outline_overview_from_nested_hit(mode):
                     "pagination": {"offset": 0, "total": 2, "nextPath": None},
                 },
             )
-        if generated and mode == "revoked" and data["id"] == str(root.id):
+        if generated and mode in {"revoked", "free_revoked"} and data["id"] == str(root.id):
             return httpx.Response(403)
         return httpx.Response(200, json={"data": {"document": pages[data["id"]].model_dump(mode="json")}})
 
@@ -517,6 +606,8 @@ async def test_outline_overview_from_nested_hit(mode):
         generated = True
         prompt = json.loads(request.content)["messages"][1]["content"]
         assert network.text in prompt and energy.text in prompt and detail.text not in prompt
+        if mode.startswith("free"):
+            return httpx.Response(200, json={"done_reason": "stop", "message": {"content": "Solarstrom [2]"}})
         claims = [] if mode == "empty" else [{"text": "Solarstrom", "quote": "Solarstrom", "source": 2}]
         return httpx.Response(200, json={"message": {"content": json.dumps({"claims": claims})}})
 
@@ -532,13 +623,15 @@ async def test_outline_overview_from_nested_hit(mode):
         httpx.AsyncClient(base_url=ORIGIN, transport=httpx.MockTransport(wiki)) as client,
         httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(model)) as ollama,
     ):
-        action = Outline(store, client, ollama, _make_settings(llm_num_ctx=8192))
+        action = Outline(
+            store, client, ollama, _make_settings(llm_num_ctx=8192, outline_free_text_answers=mode.startswith("free"))
+        )
         results = [r async for r in action.stream_outline(1, question)]
     result = results[-1]
-    assert generated == (mode in {"overview", "empty", "revoked", "short"})
-    if mode in {"revoked", "wrong_parent", "ambiguous"}:
+    assert generated == (mode in {"overview", "empty", "revoked", "short", "free", "free_revoked"})
+    if mode in {"revoked", "free_revoked", "wrong_parent", "ambiguous"}:
         assert not result.hits and not result.sources and "Solarstrom" not in result.text
-    elif mode in {"overview", "short"}:
+    elif mode in {"overview", "short", "free"}:
         assert "Solarstrom [1]" in result.text and result.sources[0]["url"] == ORIGIN + energy.url
         assert "gekürzten Auszügen" not in result.text
     else:

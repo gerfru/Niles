@@ -178,7 +178,9 @@ def index_db():
 
 async def smoke(transport, fixture, db, options, *, formats=None):
     origin = "https://wiki.example.invalid"
-    settings = SimpleNamespace(llm_timeout=120, llm_num_ctx=4096, timezone="Europe/Vienna")
+    settings = SimpleNamespace(
+        llm_timeout=120, llm_num_ctx=4096, timezone="Europe/Vienna", outline_free_text_answers=False
+    )
     async with (
         asyncpg.create_pool(**options) as pool,
         httpx.AsyncClient(base_url=origin, transport=transport) as wiki,

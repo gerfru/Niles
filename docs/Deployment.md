@@ -203,6 +203,11 @@ until the [quality gates](Masterplan.md#laborergebnis) have been reviewed.
    private CA, place its **public** PEM in the mounted `config` directory and
    set `OUTLINE_CA_FILE=/app/config/outline-ca.pem`. Never disable TLS checks.
    Ensure credential encryption is configured. Recreate Niles Core.
+   Leave `OUTLINE_FREE_TEXT_ANSWERS=false` (default) for the existing
+   quote-checked answers. Only in a test deployment, set it to `true` and
+   recreate Core to try inline citations. Reset to `false` and recreate
+   Core to roll back. No reindexing is required. The switch affects all
+   Outline users of the instance, not general chat.
 4. Each user creates a personal Outline key limited to `/api/auth.info`,
    `/api/documents.info`, `/api/documents.list`. For optional click-to-preview,
    add `/api/attachments.list` and `/api/attachments.redirect`. Existing

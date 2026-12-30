@@ -6,7 +6,7 @@ from math import ceil
 from statistics import mean
 from tempfile import NamedTemporaryFile
 
-from tests.evals.outline_citations import MARKERS
+from niles.actions.outline_citations import MARKERS
 
 WIKI_QUESTIONS = [
     ("Was hat der Ausschuss zu Wintergarten gegenüber dem Entwurf geändert?", {43: "50", 44: "41"}),

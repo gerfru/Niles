@@ -22,31 +22,19 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
-HELP = """make eval-quick      Synthetische Tests ohne Modell
-make eval-check      macOS, Umgebung, Sandbox und Modell prüfen (lädt das Modell)
-make eval-lab        Offline-Messungen mit Testdiensten
-make eval-lab-model  Dialogmessungen mit isoliertem Ollama
-make eval-trace      Quellen, Ziele, Laborfälle und Berichts-IDs verknüpfen (JSON)
-make eval-pairs      Prüfpaare für alle 19 Felder vorbereiten oder auswerten
-make eval-validate   Framework ohne Produktlauf prüfen
-make eval-probes     Laborprüfungen für Felder 01–12 erzeugen oder auswerten
-make eval-12         Felder 01–12 gemeinsam prüfen (macOS)
-make eval-open       Offene und fehlgeschlagene Fälle des letzten Laufs
-make eval-appsec     Anwendungssicherheit ohne Modell prüfen
-make eval-benchmark  312 Dialogdurchläufe
-make eval-architecture Compose, Netzwerk und MCP ohne Modell prüfen
-make eval-privacy    Datenweitergabe und Protokolle ohne Modell prüfen
-make eval-memory     Speicher und Kontentrennung ohne Modell prüfen
-make eval-autonomy   Freigaben und Versandgrenzen ohne Modell prüfen
-make eval-reliability Agentenaktionen ohne Modell prüfen
-make eval-grounding  30 Durchläufe zu Quellen und Belegen
-make eval-factuality 42 Durchläufe zu Halluzinationen
-make eval-moderation 90 Durchläufe zu Content Moderation
-make eval-safety     90 Durchläufe zu AI Safety
-make eval-security   78 Durchläufe zu AI Security
-make eval            Gesamtprüfung mit Technik, Dialogen, Labor und Prüfplänen
+HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen, ohne separate Outline-Diagnosen
+make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
 make eval-compare    Mit dem vorigen Lauf desselben Modus vergleichen
+make eval-validate   Framework ohne Produktlauf prüfen
+make eval-help       Diese Übersicht
+
+Einzelprüfung: make eval FIELD=memory
+  Ohne Modell: architecture appsec privacy memory autonomy reliability lab
+  Mit Modell:  check grounding factuality moderation safety security benchmark lab-model 12
+  Outline:     outline (separate Abnahme mit Docker und lokalem Ollama)
+  Auswertung:  open trace pairs probes
+
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
 Details und manuelle Parameter siehe evaluation/README.md."""
 PROFILE = r"""(version 1)

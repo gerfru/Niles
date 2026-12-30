@@ -126,6 +126,7 @@ class Settings(BaseSettings):
     notion_summary_max_tokens: int = 200  # max LLM output tokens for summary
     feature_notion: bool = False
     feature_outline: bool = False
+    outline_free_text_answers: bool = False
     outline_base_url: str = ""
     outline_ca_file: str = ""
 

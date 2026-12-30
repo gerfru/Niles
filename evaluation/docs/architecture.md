@@ -67,7 +67,7 @@ Der [Katalog](../catalog.yaml) definiert Ziele, Regeln und Pflichtvarianten. Im 
 | Wie wird das Ergebnis gebildet? | [Laufbericht](../run.py), [Paarvergleich](../pairs.py) und [Labor](../probes.py) haben getrennte Ergebnisse. |
 | Was wurde tatsächlich gemessen? | Private Originale, Laufbeleg und geprüfter Bericht außerhalb des Repositorys |
 
-Die Verknüpfungen werden mit `make -s eval-trace` abgeleitet. Speichere den Index außerhalb des Repositorys. Vermeide eine zweite manuelle Zuordnungstabelle.
+Die Verknüpfungen werden mit `make -s eval FIELD=trace` abgeleitet. Speichere den Index außerhalb des Repositorys. Vermeide eine zweite manuelle Zuordnungstabelle.
 
 Ein Nachweis nennt Lauf, Betriebsart, Verfahren, Fall und ggf. Wiederholung. Bei manuellen Prüfungen zusätzlich Prüfer, Datum, Stand, Beobachtung, Urteil, Begründung und Belegverweis erfassen. Sind beide Nachweisarten gefordert, müssen beide vorliegen.
 

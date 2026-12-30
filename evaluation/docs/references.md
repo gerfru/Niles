@@ -20,7 +20,7 @@ Die Quellenbasis des [Katalogs](../catalog.yaml) ist unter `basis` dokumentiert.
 
 **S2 separat zählen.** Für die mitgelieferten Server erwartet der Katalog [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25). 113 Fundstellen gehören zu diesem Profil. 451 weitere Fundstellen betreffen vier Vergleichsstände einschließlich [2026-07-28](https://blog.modelcontextprotocol.io/posts/2026-07-28/). Die tatsächliche Aushandlung je Gegenstelle ist separat nachzuweisen. Das ausgeschlossene HTTP-Profil ist zusätzlich zu den 116 Ausschlüssen der Tabelle erfasst.
 
-**Rückverfolgbarkeit.** `make eval-trace` liefert Original-ID, Version oder Fundstelle, hinterlegte Dateiprüfsumme soweit vorhanden, Teilanforderungen, Ziel und Berichts-ID. Die 122 Teilnachweise sind keine neuen Originalanforderungen. AC/AC.10.1 ist der Elternsatz von Teil/AC.10.1/a. Die Rückrichtung führt vom Ziel zu den Quellen und zu fachlich verwandten Laborfällen. Die 21 Einträge zu R1–R6 bleiben offene Entscheidungen.
+**Rückverfolgbarkeit.** `make eval FIELD=trace` liefert Original-ID, Version oder Fundstelle, hinterlegte Dateiprüfsumme soweit vorhanden, Teilanforderungen, Ziel und Berichts-ID. Die 122 Teilnachweise sind keine neuen Originalanforderungen. AC/AC.10.1 ist der Elternsatz von Teil/AC.10.1/a. Die Rückrichtung führt vom Ziel zu den Quellen und zu fachlich verwandten Laborfällen. Die 21 Einträge zu R1–R6 bleiben offene Entscheidungen.
 
 **Prüfgrenze.** Geprüft wurden die genannten technischen Veröffentlichungen und die Struktur des lokalen Katalogs. Eine erneute inhaltliche Einzelprüfung aller Originaltexte, Ausschlussentscheidungen, Lizenzbedingungen, Rechtsstände, Verträge und Hilfsquellen erfolgte nicht. Bei Quellenänderungen gilt Abschnitt 7.
 

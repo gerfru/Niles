@@ -346,9 +346,21 @@ once. Split embeddings refer back to the original passage. If even the matches
 do not fit, Niles asks for a narrower question rather than silently losing a hit.
 This uses the already authorized text, not a second lookup or a new index.
 The web stream sends links before
-any Qwen call. Only verified quotations can support an answer; matching a quote
+any Qwen call. By default only verified quotations can support an answer; matching a quote
 does not establish that the claim follows from it. Permissions and revisions
 are checked again before sending the answer. See [setup](Deployment.md#outline-pilot).
+
+The opt-in `OUTLINE_FREE_TEXT_ANSWERS` candidate reorders verified pages
+by exact title or identifier matches, then title word overlap, keeping
+ties in retrieval order. It does not discard lower-ranked sources. Page
+titles, readable parents and edit dates are separate fields. One local
+Qwen call (no thinking, temperature 0.7, top-p 0.8, top-k 20, min-p 0)
+requests a citation per statement and separate accounts of unresolved
+conflicts. Edit time alone does not determine which account applies.
+The [parser](../src/niles/actions/outline_citations.py) checks references,
+numbers and simple identifiers against the cited excerpts, not verbatim
+quotes or semantic correctness. Invalid output is withheld in full; after
+revalidation the reader gets the document links instead of a retry.
 
 Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or
 `What notes do I have on Orion?` select private Outline mode when enabled.
@@ -361,13 +373,13 @@ in those paths also works. Exact titles take precedence.
 It lists direct children only, using the personal key. The ten-link budget
 covers the parent and up to nine children; longer lists are marked as partial.
 Chapter lists need no chat model. Overviews use the full text of the nonempty
-pages when it fits `LLM_NUM_CTX`, with the same quote checks as factual answers.
+pages when it fits `LLM_NUM_CTX`, with the same checks as factual answers in the selected mode.
 Niles reserves space for the answer and measures the serialized prompt. Short
 pages leave more room for long ones. If needed, Niles uses opening excerpts
 and labels the overview as shortened. It sends at most one chat request.
 If no summary can be verified, Niles can still show the linked chapter list.
 
-`make eval-outline-intents` compares the rule path, local Nomic nearest
+`.venv/bin/python -m tests.evals.outline_intents` compares the rule path, local Nomic nearest
 examples and a hybrid on 150 synthetic inputs after separate calibration.
 It measures intent only, not title resolution or answer quality. For rules,
 multipart retrieval is a proxy for comparison; unmatched questions use the

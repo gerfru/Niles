@@ -21,7 +21,7 @@ Arbeite im Repository-Stamm. Verwende die [vorbereitete Umgebung](../README.md#e
 ```bash
 umask 077
 D="$(mktemp -d)"
-make -s eval-trace > "$D/vorher.json"
+make -s eval FIELD=trace > "$D/vorher.json"
 .venv/bin/python - "$D/vorher.json" P02.C07 <<'PY'
 import json, sys
 index = json.load(open(sys.argv[1]))
@@ -89,7 +89,7 @@ git grep -nE '1322|1188|1084|370|312|58' -- evaluation/verify.py evaluation/self
 
 ```bash
 make eval-validate &&
-make -s eval-trace > "$D/nachher.json"
+make -s eval FIELD=trace > "$D/nachher.json"
 ```
 
 Prüfe für das Beispiel nach der Erweiterung den neuen Weg. Bei anderen Fällen passe die drei Variablen im Python-Block an.

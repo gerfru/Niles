@@ -431,15 +431,15 @@ tests/test_chat_wa_history.py:
     TestFetchWaHistory.test_trigger_only_message: [159, [166, 167, 169], "format"]
     TestFetchWaHistory.test_zero_timestamp: [98, [104], "format"]
 tests/test_config.py:
-  sha256: 9a03b47f9b23ba5a95c2c0d0754b2505a885d4cbf8f089b95679d8339817e6cc
+  sha256: 8075ba685f6833fe065d54dffc894bea49a7caf6912e31838200c0f9bad26b13
   tests:
-    test_debug_still_requires_encryption_key: [77, [81], "?SCHUTZ.C01"]
-    test_encryption_optional_allows_empty_key: [92, [101], "config"]
-    test_requires_encryption_key_by_default: [64, [67], "?SCHUTZ.C01"]
+    test_debug_still_requires_encryption_key: [79, [83], "?SCHUTZ.C01"]
+    test_encryption_optional_allows_empty_key: [94, [103], "config"]
+    test_requires_encryption_key_by_default: [66, [69], "?SCHUTZ.C01"]
     test_settings_defaults: [9, [27, 28, 29, 30, 31], "config"]
-    test_settings_from_env: [34, [41, 42, 43], "config"]
-    test_settings_missing_api_key: [55, [60], "?AUTH.C02"]
-    test_settings_missing_postgres_password: [46, [51], "config"]
+    test_settings_from_env: [34, [42, 43, 44, 45], "config"]
+    test_settings_missing_api_key: [57, [62], "?AUTH.C02"]
+    test_settings_missing_postgres_password: [48, [53], "config"]
 tests/test_confirmation.py:
   sha256: 851c4d4bfd8249ae6aca49c4866d47d4c335b35cd3bd8e0b17d5e45dc1e7f5d9
   tests:
