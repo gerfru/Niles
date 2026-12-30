@@ -124,8 +124,6 @@ def lab(*, corpus=None, private_marker="Bernstein"):
             "exec",
             "-i",
             "-e",
-            "LAB_CORPUS",
-            "-e",
             "LAB_PRIVATE_MARKER",
             "-e",
             "LAB_COMPARE",
@@ -133,14 +131,12 @@ def lab(*, corpus=None, private_marker="Bernstein"):
             "LAB_PREVIEW",
             api,
             "node",
-            "-",
-            data=source,
+            "-e",
+            source,
+            data=json.dumps(corpus if corpus is not None else DOCUMENTS if "--acceptance" in sys.argv else CORPUS),
             env={
                 "LAB_PRIVATE_MARKER": private_marker,
                 "LAB_PREVIEW": str(int("--preview" in sys.argv)),
-                "LAB_CORPUS": json.dumps(
-                    corpus if corpus is not None else DOCUMENTS if "--acceptance" in sys.argv else CORPUS
-                ),
                 "LAB_COMPARE": str(int("--compare" in sys.argv)),
             },
         )

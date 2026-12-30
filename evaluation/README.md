@@ -13,6 +13,35 @@
 
 Der Katalog dieses Commits enthält die Sollwerte. Die Anleitungen erläutern das Vorgehen. Historische Reviews gelten für die dort genannten Stände. Prüfe neue Ergebnisse immer am Commit des Laufs.
 
+## P7 – unabhängiger Outline-Datensatz
+
+`make eval FIELD=p7-check` prüft `~/Documents/p7-holdout` lokal ohne Docker
+oder Modell. Alternativer externer Ordner: `P7_DIR=/absoluter/pfad`.
+Das Manifest enthält `sha256` oder `checksums` (relativer Dateiname → SHA-256 in Hex).
+Erwartet werden `README.md`, `documents.json`, `documents/D*.md`,
+`questions.json` und `references.json`. Keine echten Daten verwenden.
+
+Erst nach Festlegung der Kriterien und Einfrieren des Produktstands:
+`make eval FIELD=p7` im sauberen Checkout mit Docker, lokalem Ollama
+auf Port 11434 und den installierten Standardmodellen starten. Der Befehl
+prüft die Eingaben erneut und verwendet das temporäre Outline-Labor.
+Nur Dokumente gelangen in den Index. Die Sollantworten werden nie an
+das Produkt übergeben. Keine Übertragung an einen externen Bewerter.
+
+Der ausgegebene Ordner unter `~/.niles-eval/` enthält den separaten
+P7-Bericht, Einzelmessungen und `blind.json` für die spätere fachliche
+Bewertung. Nur ein Lauf mit übergeordnetem `index.json` ist vollständig. Recall@3
+und MRR@3 betreffen sichtbare Dokumente, Recall@5 die ersten fünf
+Chunks der ungeteilten Suche. Keine dieser Zahlen bewertet Antwortqualität.
+`make eval-report FIELD=p7` prüft den letzten P7-Lauf. Mit
+`make eval-compare FIELD=p7` vergleicht man ihn mit dem ersten lokal
+vorhandenen P7-Lauf (Reihenfolge nach Index-Zeitstempel, Indexdateien
+nicht verändern). Ohne `FIELD` gilt weiter der vorige Lauf desselben
+Modus als Referenz. Änderungen an Datensatz, Prüfprotokoll
+oder Modellen verhindern den Vergleich. Exit 1 bedeutet wie bei P6 keine
+Freigabe. Keine Tool-Tests. Nur der ungesehene Erstlauf ist unabhängig;
+weitere Läufe desselben Datensatzes sind Regressionstests.
+
 ## Erster Lauf auf dem Mac
 
 Öffne ein neues Terminal im vertrauenswürdigen, sauberen Checkout. Installiere Python 3.14
