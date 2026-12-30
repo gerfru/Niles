@@ -1112,7 +1112,7 @@ tests/test_redaction.py:
     TestRedactToolArgs.test_masks_sensitive_values: [38, [40, 41], "LOG.C04"]
     TestRedactToolArgs.test_non_dict: [47, [48], "helper"]
 tests/test_routing_eval.py:
-  sha256: 23b912732d20ea73cf01845e8019fd6fd83a4eaea535acb01058899e12e0b8a8
+  sha256: 55ce303c0b63c96e644f241b63212716a4973596f8af4e93cc3ed7dfc5b53068
   tests:
     test_first_round: [24, [34, 35, 36, 37], "routing"]
     test_model_comparison_rejects_right_tool_with_wrong_arguments: [40, [49], "routing"]
@@ -1120,6 +1120,8 @@ tests/test_routing_eval.py:
     test_quality_thresholds_and_incomplete_run: [67, [87, 94, 96, 99], "BESTAND.C04"]
     test_blocked_schedule_preserves_all_trials_in_each_mode: [102, [107, 108], "routing"]
     test_blocked_measurement_reads_ollama_finish_chunk: [111, [134, 136], "routing"]
+    test_forecast_checks_local_day_independently_of_routing: [140, [149, 150, 151, 153, 154], "routing"]
+    test_overview_and_calendar_have_different_tool_requirements: [157, [168, 169, 173, 174], "routing"]
 tests/test_rrule_expansion.py:
   sha256: 6843e052ec783cc1fbb86f7810c89945e662825a73540eb08686f410d3d4db90
   tests:

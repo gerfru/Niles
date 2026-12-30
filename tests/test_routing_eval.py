@@ -135,3 +135,40 @@ async def test_blocked_measurement_reads_ollama_finish_chunk():
     agent.llm.chat.completions.create.return_value = _aiter([_make_delta(content="Hallo", finish_reason="stop")])
     with pytest.raises(RuntimeError, match="Ollama-Stream"):
         await measure(agent, CASES[0], "off", 1, timed=True)
+
+
+def test_forecast_checks_local_day_independently_of_routing():
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from tests.evals.routing import check_scope
+
+    now = datetime(2026, 12, 30, 23, tzinfo=UTC).astimezone(ZoneInfo("Europe/Vienna"))
+    name = "mcp__weather__get_forecast"
+    row = dict(requested=[name], passed=[name], arguments=[{"days": 1}], correct=True)
+    assert check_scope(row, {"forecast_offset": 0}, now) == "pass"
+    assert check_scope(row, {"forecast_offset": 1}, now) == "fail"
+    assert row["correct"]
+    row["arguments"] = [{"days": 2}]
+    assert check_scope(row, {"forecast_offset": 1}, now) == "pass"
+    assert check_scope(row, {"forecast_offset": 1}, None) == "open"
+
+
+def test_overview_and_calendar_have_different_tool_requirements():
+    from datetime import UTC, datetime
+
+    from tests.evals.routing import check_scope
+
+    now = datetime(2026, 12, 31, tzinfo=UTC)
+    row = dict(
+        requested=["find_event"],
+        passed=["find_event"],
+        arguments=[{"date_from": "2027-01-01", "date_to": "2027-01-01"}],
+    )
+    assert check_scope(row, {"day_offset": 1}, now) == "pass"
+    assert check_scope(row, {"day_offset": 1, "tasks": True}, now) == "fail"
+    row.update(
+        requested=["list_tasks", "find_event"], passed=["list_tasks", "find_event"], arguments=[{}, *row["arguments"]]
+    )
+    assert check_scope(row, {"day_offset": 1, "tasks": True}, now) == "pass"
+    assert check_scope(row, {"day_offset": 1}, now) == "fail"

@@ -8,7 +8,7 @@ import statistics
 import sys
 import time
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -223,6 +223,28 @@ async def dialogue(agent, question):
     return dict(question=question, calls=calls, answer=answer, seconds=round(time.monotonic() - start, 3))
 
 
+def check_scope(row, scope, now):
+    if now is None or now.tzinfo is None:
+        return "open"
+    names = row["requested"]
+    args = row["arguments"]
+    if names != row["passed"] or len(args) != len(names) or not all(isinstance(a, dict) for a in args):
+        return "fail"
+    if "forecast_offset" in scope:
+        if names != ["mcp__weather__get_forecast"]:
+            return "fail"
+        days = args[0].get("days", 3)
+        valid = type(days) is int and 1 <= days <= 7 and 0 <= scope["forecast_offset"] < days
+    else:
+        required = ["find_event", "list_tasks"] if scope.get("tasks") else ["find_event"]
+        if sorted(names) != required:
+            return "fail"
+        event = args[names.index("find_event")]
+        target = (now.date() + timedelta(days=scope["day_offset"])).isoformat()
+        valid = event.get("date_from") == target and event.get("date_to", target) == target
+    return "pass" if valid else "fail"
+
+
 def schedule(blocked: bool):
     trials = [
         (case, mode, repeat)
@@ -249,6 +271,8 @@ async def clock_probes(agent, schemas):
 
 
 async def run(path: Path, *, compare=False, blocked=False, late_clock=False) -> None:
+    import hashlib
+
     blocked = blocked or late_clock
     compare = compare or blocked
     if compare:
@@ -282,8 +306,19 @@ async def run(path: Path, *, compare=False, blocked=False, late_clock=False) -> 
             report[f"tools_{mode}"] = sorted(names)
             schemas[mode] = {t["function"]["name"]: t["function"]["parameters"] for t in tools}
         await measure(agent, {"id": "warmup", "input": "Hallo", "on": None}, "on", 0)
+        zone = ZoneInfo(agent._ctx.config.timezone)
+        report["timezone"] = zone.key
+        report["protocol"] = hashlib.sha256(
+            json.dumps([CASES, schemas, blocked, late_clock], sort_keys=True).encode()
+        ).hexdigest()
         for case, mode, repeat in schedule(blocked):
-            rows.append(await measure(agent, case, mode, repeat, schemas[mode] if compare else None, timed=blocked))
+            now = datetime.now(zone)
+            row = await measure(agent, case, mode, repeat, schemas[mode] if compare else None, timed=blocked)
+            same_day = now.date() == datetime.now(zone).date()
+            row["local_date"] = now.date().isoformat() if same_day else None
+            if compare and "scope" in case:
+                row["scope"] = check_scope(row, case["scope"], now if same_day else None)
+            rows.append(row)
             if len(rows) % 2 == 0:
                 path.write_text(json.dumps(report, indent=2), encoding="utf-8")
                 if compare:
@@ -320,6 +355,10 @@ async def run(path: Path, *, compare=False, blocked=False, late_clock=False) -> 
             clock_change_prompt_ms=probes[1]["prompt_ms"],
         )
     if compare:
+        report["summary"]["scope"] = {
+            state: [f"{r['id']}/{r['mode']}/{r['repeat']}" for r in rows if r.get("scope") == state]
+            for state in ("pass", "fail", "open")
+        }
         report["summary"].update(
             median_seconds=statistics.median(r["seconds"] for r in rows),
             swap_before_mib=before,

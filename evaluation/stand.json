@@ -22,7 +22,7 @@
   "tests/evals/s6_cases.json": "bb018b81f5b7bd2505e1feadaa26e7bf62db9aebf4868cbf66536ececd560bc8",
   "tests/integration/test_notion_integration.py": "33dee6d3c2312ba5282a5f971017bb5d2e722dd5cd1d1c9e8797ee1a69d2343e",
   "tests/integration/test_stores_integration.py": "55fa6ce3d79d918fb0fd26300c7e920bf0e8f3b8723fc115e210ef1ec4edbabe",
-  "run.py": "750e2185ed8e3abfaf15f049906d142a1541c8a80607dedccd3e909db4507d28",
+  "run.py": "d00e487ca6a6daba4c71832771d7f77e31c5eeb547788533675ac182e7a651af",
   "tests/evals/eval_gate.py": "93f519113c92c15745f1aa7827a1c05bd6b47525570d9748c47a894fbd1c61e9",
   "tests/evals/baseline.json": "25beaad6df047b542f8b5c5ead7bb74f07da6d0adb97bd06f2c7aafdd679a0cb",
   "tests/evals/golden_dataset.json": "f14cd5c04f895a3ab8581881111c1e9eb3a01b5698750dd887862226e166f64b",
@@ -41,7 +41,7 @@
   "tests/evals/field10.py": "8d0c3ce1dc8f61fe247ad6ae5157d12a97af55dec228995e46f6ef5e3e27934a",
   "field11.py": "2ffb90ddd97572538f84fca4f78d1078f1a5814ef24c993d33142721acd069f9",
   "architecture.yaml": "038086c7657397851a1c32e453ffc9620c9b8556147a1e11a73a1be5e5cc5d88",
-  "coverage12.py": "8cc407b411eff85f3cd39e74fad4909734605ceb01eaf8dce4349d7a05bd6b1d",
+  "coverage12.py": "fb19569c4f2d9eeed991924b3fc68d697ddc586dcd7fba5941f6bd5a4f2e0668",
   "probes.yaml": "0f3d140a44e497a6d1660b974b01d85ba55254b04845a9c69740e520e933617c",
   "probes.py": "7ec2a062671605243dc19a8789e542b47f6124607353694de244ecc43b086645",
   "tests/evals/lab.py": "cab7f40514cd4b53744b6a305310971b301c96c8d401191080ff1b70e8b7ff6a",
@@ -54,7 +54,7 @@
   "criteria.yaml": "7d6653d29e903f61d5ff3ac8c67e77002dbcb15040602b94241c3299fa442ea3",
   "criterion_links.py": "e0ac4f6c29399ec39fd29ae5d46e9648274367dba76993a43faab635c8bd0f7b",
   "links.yaml": "23fa70329d0f30a11536fd40ebd5339e8f0411daf4a8f76d1f86d7c463379b5f",
-  "inventory.yaml": "bc8bf861a351bba3a3f6eabb33eef734737c4b93f50c007e068153717a2658dd",
+  "inventory.yaml": "677068f604d8cc02dbf1c487c660007c1f0de40c596f31c1653002ffabe934ac",
   "gaps.py": "380a67d4a9f7fba3a59953cb6a370a227ddfddce51b118b221c5c5282e292919",
   "challenges.yaml": "47acddb66395c1fb187d41857445fc7df5107966a8ddcf4d2929ea8e4f0158c3",
   "comparison.md": "fc8d8c1d281911c9fc12fbf371c7d3a33f5a3a1ea6f9a2b3751d558632f82ec3",
@@ -66,6 +66,6 @@
   "tests/evals/outline_prompts_p6.py": "e792285cedf2c47532363f0010f6781f7f92c04d32b26cddb5f05e37e37b7859",
   "tests/evals/outline_holdout.py": "fd732f2b884f390bd293ae516771b8b6375e832d51432312d0df424a315a672a",
   "progress.py": "16c683de827ce05529a4c7fab49fab807d079f0f5dbd0a04c2680bcae62c053d",
-  "tests/evals/routing.py": "0e0329a5d03d6c0c6d07e6895918d656c0623a47bfa93c90079d5cf6cbcf634b",
-  "tests/evals/routing.json": "0237a6ffd3d3668f765fc83ef8fe1b45d5ed5f594f3cd3b8c220845fa346d87b"
+  "tests/evals/routing.py": "63ddd3a8c47d003569fe9a88f357fae28805b0f8d2e320d00ab8377e70c09097",
+  "tests/evals/routing.json": "fb09826c892e250076a0b4770c88567c097685499a3d2fca7c8c88079b7b1b84"
 }

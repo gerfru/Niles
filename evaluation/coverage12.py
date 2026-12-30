@@ -1,7 +1,49 @@
 """One index over the existing evidence, never a second approval path."""
 
+import hashlib
 from collections import Counter
 from field04 import contrasts
+
+
+def worklist(items, proofs):
+    groups = {}
+    for item in items:
+        key = item["id"]
+        ref = proofs.get(key)
+        deps = item["dependencies"]
+        if deps:
+            action = "dependencies"
+        elif item["status"] == "fail":
+            action = "investigate"
+        elif ref:
+            action = "review"
+        elif key.startswith(("Dialog/", "pytest/", "Last/")):
+            action = "measure"
+        else:
+            action = "clarify"
+        identity = (action, ref or key, item["method"], item["expected"], item["control"], tuple(deps))
+        group = groups.setdefault(
+            identity, dict(action=action, evidence_ref=ref, ids=[], depends_on=deps, risk="unknown")
+        )
+        group["ids"].append(key)
+    priority = ("investigate", "measure", "review", "clarify", "dependencies")
+    return sorted(groups.values(), key=lambda g: priority.index(g["action"]))
+
+
+def sample(results, seed):
+    """One positive per rule, without weighting repeated trials more heavily."""
+    groups = {}
+    for key, state in sorted(results.items()):
+        if state != "pass" or not key.startswith(("Dialog/", "pytest/")):
+            continue
+        case = key.rsplit("/", 1)[0] if key.startswith("Dialog/") else key
+        rule = tuple(key.split("/")[:2])
+        groups.setdefault(rule, {}).setdefault(case, key)
+
+    def rank(case):
+        return hashlib.sha256(f"{seed}:{case}".encode()).digest()
+
+    return dict(seed=seed, ids=[cases[min(cases, key=rank)] for cases in groups.values()])
 
 
 def index(catalog, rows):
