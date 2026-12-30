@@ -424,13 +424,14 @@ async def test_outline_model_blocks_preserve_context_and_separate_rejected_raw_a
         assert variant["complete_sources"] == 0
 
 
-async def test_gemma_retrieval_reuses_p5_cases_and_restores_production_prompt(tmp_path, monkeypatch):
+@pytest.mark.parametrize("e4b,tag", [(False, "gemma4:12b-it-qat"), (True, "gemma4:e4b-it-qat")])
+async def test_gemma_retrieval_reuses_p5_cases_and_restores_production_prompt(tmp_path, monkeypatch, e4b, tag):
     from tests.evals import outline_prompts_p6 as p6
 
     original = p6.outline.FREE_TEXT_PROMPT
 
     async def run(dest, port, *, dialog, examples):
-        assert examples and dialog == "gemma4:12b-it-qat"
+        assert examples and dialog == tag
         assert p6.outline.FREE_TEXT_PROMPT == p6.PROMPTS["examples"]
         rows = [row for changed in (False, True) for row in p6.p5.schedule(changed, ("examples",))]
         assert [n for n, _, seed, change in rows if seed == 42 and not change] == list(range(1, 101))
@@ -438,7 +439,7 @@ async def test_gemma_retrieval_reuses_p5_cases_and_restores_production_prompt(tm
         assert rows[137][-1][0] == "revoked"
 
     monkeypatch.setattr(p6.p5, "main", run)
-    await p6.gemma_retrieval(tmp_path)
+    await p6.gemma_retrieval(tmp_path, e4b=e4b)
     assert p6.outline.FREE_TEXT_PROMPT == original
 
 

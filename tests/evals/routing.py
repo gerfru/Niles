@@ -257,6 +257,7 @@ async def run(path: Path, *, compare=False) -> None:
     report["summary"] = summarize(rows)
     if compare:
         report["summary"].update(
+            median_seconds=statistics.median(r["seconds"] for r in rows),
             swap_before_mib=before,
             swap_after_mib=swap_mib(),
             invalid_arguments=sum(r["error"] == "invalid_arguments" for r in rows),

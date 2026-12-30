@@ -24,6 +24,7 @@ PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
 OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models", "outline-gemma")
 TOOL_MODELS = ("qwen3:8b", "gemma4:12b-it-qat")
+E4B = "gemma4:e4b-it-qat"
 HELP = """make eval            Gesamtprüfung inkl. 312 Dialogdurchläufen und Outline-Abnahme
 make eval-quick      Synthetische Tests ohne Modell
 make eval-report     Letzten erfassten Lauf prüfen
@@ -40,6 +41,7 @@ Einzelprüfung: make eval FIELD=memory
                outline-models (P6.5: Qwen-Paar oder OUTLINE_PAIR=granite-gemma, Vorprüfungen + 256 Aufrufe)
                outline-gemma (P6.6: Gemma Few-Shot, Docker und Ollama, 143 Fälle)
   Werkzeuge:   tool-models (P6.7: Qwen3 vs. Gemma, isoliertes Ollama, simulierte Dienste)
+  P6.8:        GEMMA=e4b bei outline-gemma oder tool-models für Gemma E4B allein
   Auswertung:  open trace pairs probes
 
 Produktläufe: macOS, uv sync --frozen --extra dev, Ollama mit qwen3:8b.
@@ -267,7 +269,7 @@ def isolated(folder, *, image=None, tool_model=None):
     ollama = shutil.which("ollama")
     ensure(ollama, "Ollama fehlt im PATH")
     name = tool_model or os.getenv("LLM_MODEL", "qwen3:8b")
-    ensure(name in TOOL_MODELS if tool_model else name == "qwen3:8b", "Nicht unterstütztes Dialogmodell")
+    ensure(name in (*TOOL_MODELS, E4B) if tool_model else name == "qwen3:8b", "Nicht unterstütztes Dialogmodell")
     models = Path(os.getenv("OLLAMA_MODELS", Path.home() / ".ollama/models")).resolve()
     ensure(models.is_dir(), "Lokaler Ollama-Modellordner fehlt")
     import field11
@@ -385,16 +387,16 @@ def select(compare):
 
 def report(record, old=None, *, pending=False):
     if record.get("mode") == "tool-models":
-        ensure(not old, "Der Werkzeugvergleich enthält bereits beide Modelle. make eval-report verwenden.")
+        ensure(not old, "Werkzeugberichte einzeln mit make eval-report prüfen.")
         folder = Path(record["run"])
         ensure(sha(folder / "summary.json") == record["receipt"], "Werkzeugbericht verändert")
         summary = json.loads((folder / "summary.json").read_text())
+        ensure(set(summary) in (set(TOOL_MODELS), {E4B}), "Ungültige Modellgruppe")
         for name, item in summary.items():
             ensure(
-                name in TOOL_MODELS and sha(folder / name.split(":")[0] / "routing.json") == item["sha256"],
+                sha(folder / name.split(":")[0] / "routing.json") == item["sha256"],
                 "Werkzeugantworten verändert",
             )
-        ensure(set(summary) == set(TOOL_MODELS), "Modellpaar unvollständig")
         print(json.dumps(dict(run=str(folder), commit=record["pin"], tools=summary), indent=2))
         print("Keine Freigabe: Dialoge und Werkzeugargumente fachlich prüfen.", file=sys.stderr)
         return 1
@@ -505,6 +507,12 @@ def main(mode, targets=()):
         ),
         HELP,
     )
+    gemma = os.getenv("GEMMA")
+    if gemma is not None:
+        ensure(
+            mode in ("outline-gemma", "tool-models") and gemma == "e4b",
+            "Nur GEMMA=e4b mit FIELD=outline-gemma oder FIELD=tool-models unterstützt",
+        )
     pin = git("rev-parse", "HEAD")
     ensure(not git("status", "--porcelain", "--untracked-files=all"), "Git-Arbeitsverzeichnis nicht sauber")
     if targets:
@@ -526,7 +534,7 @@ def main(mode, targets=()):
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
         summary = {}
-        for name in TOOL_MODELS:
+        for name in (E4B,) if gemma else TOOL_MODELS:
             block = dest / name.split(":")[0]
             block.mkdir(mode=0o700)
             with isolated(block, tool_model=name) as (prefix, env, path):
@@ -550,6 +558,8 @@ def main(mode, targets=()):
         print(f"RUN={dest}", flush=True)
         if mode in ("outline-holdout", "outline-models", "outline-gemma"):
             flag = "--" + mode.removeprefix("outline-")
+            if gemma:
+                flag = "--gemma-e4b"
             command([*PY, "-u", "-m", "tests.evals.outline_prompts_p6", str(dest), flag], check=True)
         elif mode == "outline-prompts":
             source = next((r for r in history() if r["mode"] == "outline"), None)

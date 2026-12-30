@@ -40,8 +40,8 @@ Nach der Ausgabe von Laufpfad und receipt prüfe mit `make eval-report`, ob RUN 
 | `make eval FIELD=outline-prompts` | P6: drei Prompts auf denselben gespeicherten P5-Auszügen, nur lokales Qwen |
 | `make eval FIELD=outline-holdout` | P6.3/6.4: adaptive Promptauswahl auf neuen synthetischen Auszügen |
 | `make eval FIELD=outline-models` | P6.5: Qwen-Paar oder `OUTLINE_PAIR=granite-gemma` mit P4 und Few-Shot vergleichen |
-| `make eval FIELD=outline-gemma` | P6.6: 143 Fälle mit Gemma Few-Shot und echtem Retrieval im Outline-Labor |
-| `make eval FIELD=tool-models` | P6.7: Qwen3 und Gemma mit denselben Werkzeugen und simulierten Diensten |
+| `make eval FIELD=outline-gemma` | P6.6: 143 Fälle mit Gemma Few-Shot und echtem Retrieval, optional `GEMMA=e4b` |
+| `make eval FIELD=tool-models` | P6.7: Qwen3 und Gemma mit simulierten Diensten, mit `GEMMA=e4b` nur E4B |
 | `make eval-quick` | Synthetische Prüfungen ohne Modell |
 | `make eval FIELD=check` | Sandbox testen, Modell laden und Laufkontext erzeugen |
 | `make eval FIELD=grounding` | Nur Feld 06 ausführen |
@@ -628,6 +628,21 @@ Persistenz noch echte MCP-Transporte werden getestet.
 offener Fachprüfung ist erwartet. Beide Modelle stehen im selben
 Werkzeugbericht. Bei vorzeitigem Abbruch RUN prüfen, nicht den vorherigen
 Bericht verwechseln. Keine automatische Modellumstellung.
+
+### P6.8 – Nur Gemma 4 E4B testen
+
+Mit sauberem Git-Stand und lokalem `gemma4:e4b-it-qat` nacheinander starten:
+
+1. `make eval FIELD=outline-gemma GEMMA=e4b` – P6.6 mit Docker und Nomic.
+2. `make eval FIELD=tool-models GEMMA=e4b` – P6.7 mit nur einem Modellblock
+   (180 Entscheidungen, fünf Dialoge, systemweiter Swap vor/nach dem Block).
+
+Qwen und Gemma 12B werden nicht benötigt. Ohne `GEMMA=e4b` gelten die
+ursprünglichen Läufe. `make eval-report` nach jedem Lauf ohne Zusatz aufrufen;
+Exit 1 bei offener Fachprüfung ist erwartet. Frühere Berichte bleiben erhalten.
+Modellübergreifend die Berichte separat vergleichen, nicht `make eval-compare`.
+Ziele: mindestens 90 % fachlich richtige RAG-Hauptfälle, mindestens 95 %
+korrekte Werkzeugentscheidungen und höchstens 4 s Median über alle 180.
 
 ### Outline: separate Labordiagnosen
 

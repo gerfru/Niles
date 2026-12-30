@@ -227,6 +227,32 @@ class Workflow(unittest.TestCase):
         self.assertEqual(suite.prompt_review(self.base)["adaptive"]["accuracy"], 0.5)
 
     def test_tool_models_use_separate_blocks_and_verify_both_reports(self):
+        self.check_tool_models(local.TOOL_MODELS)
+
+    def test_e4b_only_runs_one_block_and_report_needs_no_environment(self):
+        os.environ["GEMMA"] = "e4b"
+        self.check_tool_models(("gemma4:e4b-it-qat",))
+
+    def test_invalid_gemma_does_not_fall_back_to_pair(self):
+        with (
+            patch.dict(os.environ, GEMMA="4b"),
+            patch.object(local.os, "umask"),
+            self.assertRaisesRegex(ValueError, "GEMMA=e4b"),
+        ):
+            local.main("tool-models")
+
+    def test_e4b_outline_uses_retrieval_instead_of_model_replay(self):
+        with (
+            patch.dict(os.environ, GEMMA="e4b"),
+            patch.object(local, "git", side_effect=["pin", ""]),
+            patch.object(local.os, "umask"),
+            patch.object(local, "command", side_effect=InterruptedError) as launch,
+            self.assertRaises(InterruptedError),
+        ):
+            local.main("outline-gemma")
+        self.assertEqual(launch.call_args.args[0][-1], "--gemma-e4b")
+
+    def check_tool_models(self, models):
         @contextlib.contextmanager
         def isolated(folder, *, tool_model):
             path = folder / "context.json"
@@ -247,7 +273,9 @@ class Workflow(unittest.TestCase):
             self.assertEqual(local.main("tool-models"), 1)
         record = local.history()[0]
         folder = Path(record["run"])
-        self.assertEqual(set(run.read(folder / "summary.json")), set(local.TOOL_MODELS))
+        self.assertEqual(set(run.read(folder / "summary.json")), set(models))
+        os.environ.pop("GEMMA", None)
+        self.assertEqual(local.report(record), 1)
         (folder / "gemma4" / "routing.json").write_text("{}")
         with self.assertRaisesRegex(ValueError, "Werkzeugantworten"):
             local.report(record)
