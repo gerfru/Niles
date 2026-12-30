@@ -18,6 +18,88 @@ import suite
 
 
 class Workflow(unittest.TestCase):
+    def test_p7_external_dataset(self):
+        import p7
+
+        root = self.base
+        (root / "documents").mkdir()
+        (root / "README.md").write_text("Synthetic")
+        docs, questions, refs = [], [], []
+        for i in reversed(range(75)):
+            name = f"documents/D{i}.md"
+            (root / name).write_text("Test " * (3100 if i < 5 else 1))
+            docs.append(
+                dict(
+                    id=f"D{i}",
+                    file=name,
+                    title=f"Title{i}",
+                    collection="Lab",
+                    parent_id="D0" if i else None,
+                    language="de",
+                    created_at="2025-01-01",
+                    updated_at="2025-01-02",
+                )
+            )
+        categories = [n for n, count in enumerate((5, 15, 15, 15, 15, 15, 20, 20, 30)) for _ in range(count)]
+        for i, category in enumerate(categories):
+            questions.append(dict(id=f"Q{i}", question=f"Example {i}", language="de" if i < 90 else "en"))
+            refs.append(
+                dict(
+                    id=f"Q{i}",
+                    domain=str(i % 5),
+                    category=str(category),
+                    cross_language=i >= 90,
+                    difficulty="easy" if i < 45 else "medium" if i < 120 else "difficult",
+                    answerable=i < 135,
+                    reference_answer="Test",
+                    optional_documents=[],
+                    required_documents=["D0"] if i < 135 else [],
+                    evidence=[dict(document_id="D0", quote="Test")] if i < 135 else [],
+                )
+            )
+        for name, data in (("documents", docs), ("questions", questions), ("references", refs)):
+            run.write(root / f"{name}.json", data)
+        checks = {str(f.relative_to(root)): run.digest(f) for f in root.rglob("*") if f.is_file()}
+        run.write(root / "manifest.json", dict(sha256=checks))
+        self.assertEqual(p7.load(root)[0]["D74"][2], 0)
+        (root / "documents/D0.md").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "Prüfsumme"):
+            p7.load(root)
+
+    def test_p7_baseline_and_blind_evidence(self):
+        import p7
+
+        rows = [
+            dict(
+                id="Q1",
+                question="Where?",
+                answer="Here [1]",
+                review_id="blind",
+                context=[],
+                hits=["D2", "D1"],
+                links=["D1"],
+                top5=["D2"],
+            )
+        ]
+        refs = {
+            "Q1": dict(
+                category="fact",
+                required_documents=["D1"],
+                reference_answer="private key for scoring",
+                evidence=[dict(document_id="D1", quote="Here")],
+            )
+        }
+        blind, scores = p7.assess(rows, refs, {"D1": ("Title", "Here", None)})
+        self.assertEqual(scores, dict(scored=1, recall3=1, recall5=0, mrr3=0.5))
+        self.assertEqual(blind[0]["sources"], [("Title", "Here")])
+        self.assertNotIn("reference_answer", blind[0])
+        records = [dict(mode=m, run=str(n)) for n, m in enumerate(("full", "p7", "p7", "p7"))]
+        with patch.object(local, "history", return_value=records), patch.dict(os.environ, FIELD="p7"):
+            self.assertEqual(local.select(True), (records[1], records[3]))
+        summary = dict(protocol="abc", models={}, variants={"p7": scores})
+        self.assertEqual(suite.outline_delta(summary, summary), {})
+        self.assertEqual(suite.outline_delta(summary, dict(summary, protocol="other"))["status"], "not_comparable")
+
     def test_worklist_preserves_ids_and_separates_parent(self):
         import coverage12
 

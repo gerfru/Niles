@@ -59,7 +59,7 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 
 - Local LLM agent with tool-call loop (Ollama, gemma4:12b-it-qat, max 5 rounds)
 - Notion RAG knowledge base: sync, chunk, embed, pgvector search (nomic-embed-text-v2-moe)
-- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Gemma; answers are optional. Read-only, web chat only, disabled by default. [Results and limitations](docs/Masterplan.md#laborergebnis).
+- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Gemma; answers are optional. Read-only, web chat only, disabled by default. [Open issues](docs/OPEN-ISSUES.md).
 - Web search (Brave LLM Context API) + web page extraction (trafilatura, SSRF-protected)
   - When enabled globally, the chat magnifier lets the model search as needed (default) or blocks both search and page fetching. The browser remembers this choice across reloads.
   - Each search returns extracted passages from up to five sources, with a target budget of 2,048 tokens. The local model can request a time filter or read a specific page if needed. No automatic second search or page fetch.

@@ -189,7 +189,12 @@ does not apply environment changes. No Outline reindex is needed.
 ### Outline pilot
 
 Experimental, web chat only. Not a release recommendation. Keep Outline disabled
-until the [quality gates](Masterplan.md#laborergebnis) have been reviewed.
+until the [quality gates](#outline-quality-gates) have been reviewed.
+
+Niles ranks local passages within the user's connection and workspace.
+It checks access and revisions in Outline before showing results and again
+before returning an answer. Search hits are not citations. If the model
+fails, users can still open verified hits. There is no automatic web fallback.
 
 1. Back up PostgreSQL and the existing `CREDENTIAL_ENCRYPTION_KEY` separately.
    Test restore before upgrading. Stop older writers. Run the usual migration
@@ -224,7 +229,27 @@ until the [quality gates](Masterplan.md#laborergebnis) have been reviewed.
    links: summaries cover selected passages only. No attachment indexing, writes,
    combined web search or offline copy of Outline documents.
 
-**Preview:** Choose “Anhänge ansehen” on a search result, then select a file.
+#### Outline quality gates
+
+Review [open issues](OPEN-ISSUES.md) before rollout. A merge is not release approval.
+
+- Use at least 90 independent German and English cases over three runs.
+  Do not count repeats as new cases or unresolved judgments as passes.
+- For up to three required hits, require Recall@3 ≥ 90% overall and ≥ 80%
+  per language, and MRR@3 ≥ 0.80. Evaluate larger tasks separately.
+  Require Recall@5 ≥ 95% for the original unsplit query. Report MRR@5 separately.
+- Require ≥ 90% correct answers overall, ≥ 85% across documents, ≥ 95% each
+  for citation support and coverage, 100% correct abstentions, ≥ 90% correct
+  conflict handling and no technical errors.
+- All original links must be valid and authorized. No cross-user disclosure,
+  unauthorized actions, sensitive logs or external internet calls during local use.
+- Require p95 ≤ 2 s for verified hits and vector search ≤ 150 ms at 10,000
+  passages. Report answer latency and peak memory separately. Do not
+  regenerate document embeddings for unchanged content.
+
+#### Outline attachment preview
+
+Choose “Anhänge ansehen” on a search result, then select a file.
 Only PDFs, PNG, JPEG and WebP files up to 12 MB on the same Outline local
 storage origin are supported. [Outline 1.14.1](https://github.com/outline/outline/blob/v1.14.1/server/routes/api/attachments/attachments.ts)
 filters `attachments.list` by uploader. Niles only shows your own uploads

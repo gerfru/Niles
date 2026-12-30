@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path.home() / ".niles-eval"
 PY = [sys.executable, "-B"]
 RUNNER = [*PY, str(ROOT / "evaluation/run.py")]
-OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models", "outline-gemma")
+OUTLINE_MODES = ("outline", "outline-prompts", "outline-holdout", "outline-models", "outline-gemma", "p7")
 GEMMA_12B = "gemma4:12b-it-qat"
 TOOL_MODELS = ("qwen3:8b", GEMMA_12B)
 E4B = "gemma4:e4b-it-qat"
@@ -42,6 +42,7 @@ Einzelprüfung: make eval FIELD=memory
                outline-holdout (P6.4: P4, Beispiele und adaptive Auswahl, 192 Aufrufe)
                outline-models (P6.5: Qwen-Paar oder OUTLINE_PAIR=granite-gemma, Vorprüfungen + 256 Aufrufe)
                outline-gemma (P6.6: Gemma Few-Shot, Docker und Ollama, 143 Fälle)
+               p7-check (externer Datensatz, offline), p7 (150 Fragen, Docker und lokales Ollama)
   Werkzeuge:   tool-models (P6.7: Qwen3 vs. Gemma, isoliertes Ollama, simulierte Dienste)
   P6.8:        GEMMA=e4b bei outline-gemma oder tool-models für Gemma E4B allein
   P6.9:        FIELD=tool-models GEMMA=12b-blocks (Web an, dann aus, mit Ollama-Zeiten)
@@ -370,6 +371,11 @@ def attach_suite(record):
 
 def select(compare):
     env = os.environ
+    if env.get("FIELD") == "p7" and not any(env.get(k) for k in ("RUN", "RECEIPT", "PREVIOUS", "PREVIOUS_RECEIPT")):
+        records = [r for r in history() if r["mode"] == "p7"]
+        ensure(records, "Noch kein P7-Lauf erfasst")
+        ensure(not compare or len(records) > 1, "Für den Vergleich ist ein zweiter P7-Lauf erforderlich")
+        return records[0], records[-1] if compare else None
     if env.get("RUN") and env.get("RECEIPT"):
         current = dict(run=env["RUN"], receipt=env["RECEIPT"], pin=env["PIN"], context=env.get("CONTEXT"))
         attach_suite(current)
@@ -592,6 +598,11 @@ def main(mode, targets=()):
         return report(select(False)[0], pending=True)
     if mode in ("report", "compare"):
         return report(*select(mode == "compare"))
+    if mode == "p7-check":
+        import p7
+
+        p7.dataset()
+        return 0
     ensure(
         mode
         in (
@@ -660,7 +671,11 @@ def main(mode, targets=()):
         dest = folder / "outline"
         dest.mkdir(mode=0o700)
         print(f"RUN={dest}", flush=True)
-        if mode in ("outline-holdout", "outline-models", "outline-gemma"):
+        if mode == "p7":
+            import p7
+
+            p7.collect(dest, pin)
+        elif mode in ("outline-holdout", "outline-models", "outline-gemma"):
             flag = "--" + mode.removeprefix("outline-")
             if gemma:
                 flag = "--gemma-e4b"

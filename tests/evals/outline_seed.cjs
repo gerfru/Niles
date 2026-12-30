@@ -35,21 +35,25 @@ async function seed(corpus) {
         await Attachment.create({id: image, key, userId: users[0], teamId: team.id, documentId: doc.id, contentType, size: body.length, acl: "private"});
         await storage.store({body, contentType, key});
     }
-    const shared = await Collection.create({ ...owner, name: "Labor", permission: "read" });
+    const collections = new Map();
     const ids = [];
-    for (const [title, body, parent] of corpus) {
-        const parentDocumentId = parent !== undefined ? ids[parent] :
+    for (const [title, body, parent, name = "Labor", createdAt, updatedAt] of corpus) {
+        if (!collections.has(name)) {
+            collections.set(name, await Collection.create({ ...owner, name, permission: "read" }));
+        }
+        const parentDocumentId = parent === null ? null : parent !== undefined ? ids[parent] :
             title.startsWith("Standort ") && ids.length > 18 ? ids.at(-1) : null;
         const item = await Document.create({
-            ...owner, collectionId: shared.id, lastModifiedById: users[0], title, parentDocumentId,
-            text: body, content: parser.parse(body).toJSON(), publishedAt: new Date(),
-        });
+            ...owner, collectionId: collections.get(name).id, lastModifiedById: users[0], title, parentDocumentId,
+            text: body, content: parser.parse(body).toJSON(), publishedAt: createdAt || new Date(),
+            ...(createdAt ? { createdAt, updatedAt } : {}),
+        }, { silent: Boolean(createdAt) });
         ids.push(item.id);
     }
     return { users, keys, private: doc.id, ids, image };
 }
 
-seed(JSON.parse(process.env.LAB_CORPUS)).then(result => {
+seed(JSON.parse(require("fs").readFileSync(0, "utf8"))).then(result => {
     process.stdout.write("LAB_RESULT:" + JSON.stringify(result), () => process.exit(0));
 }).catch(error => {
     console.error(error.name, error.errors?.map(item => item.path));
