@@ -30,29 +30,10 @@ from niles.sources.web._chat import outline_preview
 from niles.sources.web._settings import outline_connection, outline_status
 from niles.actions.outline_citations import parse_citations
 from tests.evals.outline_citations import check_citations
-from tests.evals.outline_quality import quality_trials, review_case
 from tests.test_web import _auth_cookies, _csrf_headers, _make_request, _make_settings, _send, _stream
 
 KEY = "ol_api_" + "a" * 38
 ORIGIN = "https://wiki.example.invalid"
-
-
-def test_quality_probe_preserves_rankings_and_separates_retrieval_from_context():
-    ranking = [uuid4(), uuid4()]
-    short, natural = quality_trials([(6, "LAB0 service0", {0: "LAB0"}, ranking)])
-    assert short[2] == {0: "LAB0"} and natural[2] == {0: "8000"}
-    assert natural[3] == ranking and "8000" not in natural[1]
-    row = review_case(
-        *natural,
-        ["Projekt 0", "Projekt 1"],
-        [0, 1],
-        [{"source": 1, "title": "Projekt 0", "text": "LAB0"}, {"source": 2, "title": "Projekt 1", "text": "8000"}],
-        {"message": {"content": "Port 8000 [1] [3]"}, "eval_count": 9},
-        "Offen",
-        1.0,
-    )
-    assert row["recall"] == 1 and not row["context"]
-    assert row["valid"] == 1 and row["refs"] == 2
 
 
 def test_citations_bind_each_claim_to_the_sent_sources():

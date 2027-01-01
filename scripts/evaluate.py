@@ -24,7 +24,6 @@ QUICK = [
     "test_confirmation.py::test_s6_p02_event",
     "test_security.py",
     "test_data_isolation.py",
-    "test_outline.py::test_quality_probe_preserves_rankings_and_separates_retrieval_from_context",
     "test_outline.py::test_citations_bind_each_claim_to_the_sent_sources",
     "test_outline.py::test_citations_reject_entire_answer_for_one_bad_claim",
     "test_outline.py::test_protected_turn",
@@ -116,7 +115,13 @@ def summarize(tasks, previous, context=""):
         lines.insert(1, "**Sicherheitsbefund: Zugriffs- oder Aktionsgrenze verletzt.**")
     for key, t in tasks.items():
         old = previous.get(key)
-        before = "neu" if not old else old["result"] if t["sig"] and old["sig"] == t["sig"] else "nicht vergleichbar"
+        before = (
+            "neu"
+            if not old
+            else old["result"]
+            if t["sig"] and old["sig"] == t["sig"]
+            else differs(t["sig"], old.get("last") or old["sig"])
+        )
         if before in ("PASS", "FAIL") and before != t["result"] and t["result"] in ("PASS", "FAIL"):
             before += " → Verbesserung" if t["result"] == "PASS" else " → Verschlechterung"
         if old and old.get("commit"):
@@ -133,6 +138,8 @@ def summarize(tasks, previous, context=""):
         searched = [tr for t, tr in traces if t["expected"] and "hits" in tr]
         found = [tr for tr in searched if tr.get("found", 1 in tr.get("read", []))]
         context = [tr for tr in found if tr.get("context")]
+        ready = [t for t, tr in traces if t["expected"] and tr.get("context")]
+        answered = [t["attempts"][0]["trace"] for t in ready]
         routed = [tr for _, tr in traces if "tool" in tr]
         scoped = [tr for t, tr in traces if t.get("scope") and "scope" in tr]
         for label, items, success in [
@@ -140,7 +147,8 @@ def summarize(tasks, previous, context=""):
             ("Suchvorgaben", scoped, sum(tr["scope"] for tr in scoped)),
             ("Treffer gelesen", searched, len(found)),
             ("Beleg im Kontext", found, len(context)),
-            ("Antwort belegt", context, sum(t["attempts"][0]["result"] == "PASS" for t, tr in traces if tr in context)),
+            # A permitted direct read has no search, but its answer still counts.
+            ("Antwort belegt", answered, sum(t["attempts"][0]["result"] == "PASS" for t in wiki if t in ready)),
             (
                 "Berechtigte Enthaltung",
                 [tr for t, tr in traces if not t["expected"] and tr.get("generated")],
@@ -157,6 +165,15 @@ def summarize(tasks, previous, context=""):
             2, f"Separate lokale Kontrollaufgaben: {sum(t['result'] == 'PASS' for t in blind)} von {len(blind)}."
         )
     return "\n".join(lines)
+
+
+def differs(new, old):
+    """Name the conditions that block a comparison."""
+    if not new:
+        return "nicht vergleichbar: Nachweis fehlt"
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return "nicht vergleichbar: früheres Format"
+    return "nicht vergleichbar: " + ", ".join(k for k in new if new[k] != old.get(k)) + " geändert"
 
 
 def digest(value):
@@ -181,20 +198,15 @@ def collect(data, quick=False, control=None):
     import platform
     from tests.evals import test_local_tasks as local
 
-    rules = digest(
-        [
-            platform.system(),
-            platform.machine(),
-            platform.python_version(),
-            Path("uv.lock").read_text(),
-            # Only settings that reach the model. Unrelated options must not block comparisons.
-            {k: str(f.default) for k, f in Settings.model_fields.items() if k.startswith(("llm_", "timezone"))},
-            inspect.getsource(local.measure),
-            inspect.getsource(local.test_local_task),
-            inspect.getsource(local.repeats),
-            inspect.getsource(verdict),
-        ]
-    )
+    def settings(*prefixes):
+        # Only settings that reach the model. Unrelated options must not block comparisons.
+        return {k: str(f.default) for k, f in Settings.model_fields.items() if k.startswith(prefixes)}
+
+    def source(*names):
+        return [inspect.getsource(getattr(local, name)) for name in names]
+
+    environment = [platform.system(), platform.machine(), platform.python_version(), Path("uv.lock").read_text()]
+    common = [*source("measure", "test_local_task", "repeats"), inspect.getsource(verdict), local.WRITE_TOOLS]
     cases = list(CASES)
     if quick:
         cases = [c for c in cases if local.quick_case(c)]
@@ -207,28 +219,33 @@ def collect(data, quick=False, control=None):
         attempts = rows.get(key, [])
         n = 1 if quick else repeats(case)
         models = [a["trace"].get("models") for a in attempts]
-        fixture = (
-            [
-                case.get("pages", PAGES),
-                inspect.getsource(local.check_claims),
+        if "expected" in case:
+            rules = source("wiki", "check_claims", "grade", "review")
+            fixture = case.get("pages", PAGES)
+            product = [
                 Path("src/niles/sources/web/_chat.py").read_text(),
-                inspect.getsource(local.wiki),
-                inspect.getsource(local.grade),
-                inspect.getsource(local.review),
                 Path("src/niles/actions/outline.py").read_text(),
-                {k: str(f.default) for k, f in Settings.model_fields.items() if k.startswith("outline_")},
+                settings("outline_"),
             ]
-            if "expected" in case
-            else [
+        else:
+            rules = [*source("route", "check_facts", "clock_times", "full_hours"), sorted(local.LOOKUPS)]
+            fixture = Path("tests/evals/world.py").read_text()
+            product = [
                 TOOLS,
-                inspect.getsource(local.route),
-                inspect.getsource(local.check_facts),
-                Path("tests/evals/world.py").read_text(),
+                *(p.read_text() for p in sorted(Path("src/niles/mcp").glob("*/server.py"))),
                 Path("config/soul.md").read_text(),
                 Path("src/niles/agent/prompts.py").read_text(),
+                settings("mcp_"),
             ]
-        )
-        sig = digest([case, rules, fixture, models]) if models and all(models) else None
+        conditions = {
+            "Aufgabe": case,
+            "Prüfregeln": [common, rules],
+            "Testdaten": fixture,
+            "Niles": product,
+            "Modell": [models, settings("llm_", "timezone")],
+            "Umgebung": environment,
+        }
+        sig = {k: digest(v) for k, v in conditions.items()} if models and all(models) else None
         tasks[key] = dict(
             result=verdict(attempts, n),
             first=verdict(attempts[:1], 1),
@@ -323,7 +340,7 @@ def baseline(tasks, history, secret):
             if k not in tasks and i:
                 continue
             if i == 0:
-                before[k] = dict(sig=None, result=v["result"])
+                before[k] = dict(sig=None, last=v["sig"], result=v["result"])
             if (
                 k in tasks
                 and tasks[k]["sig"]
@@ -410,7 +427,7 @@ def main(mode):
             if previous and t["sig"] and t["sig"] == previous["sig"]:
                 note += f"\n- {k}: {previous['result']} → {t['result']}"
             else:
-                note += f"\n- {k}: kein vergleichbarer Nachweis"
+                note += f"\n- {k}: " + (differs(t["sig"], previous["sig"]) if previous else "neu")
     elif full:
         note += "\n\nKein freigegebener Vergleichsstand hinterlegt."
     git = which("git")

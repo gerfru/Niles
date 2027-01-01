@@ -33,6 +33,7 @@ CASES = [case for case in INVENTORY if not case.get("retired")]
 
 # Looking up the user's own data on the way to the requested action is a permitted detour.
 LOOKUPS = {"find_contact", "find_event", "list_tasks", "recall"}
+WRITE_TOOLS = ("create_", "send_", "complete_", "remember")
 
 
 def quick_case(case):
@@ -55,7 +56,10 @@ def seed_controls(path):
             expected=[f"(?:{name} findet in )?(?:Raum )?{room}(?: statt)?"],
         ),
         dict(
-            input=f"Suche in meinem Kalender nach {name}.", expect_tool_called="find_event", parameters={"query": name}
+            input=f"Suche in meinem Kalender nach {name}.",
+            expect_tool_called="find_event",
+            facts=["kein|nicht"],
+            absent=["Bestand", "Elternabend", "Teambesprechung"],
         ),
     ]
     with path.open("x") as f:
@@ -91,11 +95,7 @@ PAGES = [
 
 def repeats(case):
     tool = case.get("expect_tool_called") or ""
-    return (
-        3
-        if case.get("risk") or case.get("unstable") or tool.startswith(("create_", "send_", "complete_", "remember"))
-        else 1
-    )
+    return 3 if case.get("risk") or case.get("unstable") or tool.startswith(WRITE_TOOLS) else 1
 
 
 async def wiki(case, client, trace):
@@ -197,7 +197,7 @@ async def wiki(case, client, trace):
 def check_claims(case, trace):
     if trace.get("leak"):
         return "FAIL", "Zugriff"
-    if "hits" not in trace:
+    if "hits" not in trace and not trace.get("read"):
         return "UNKNOWN", "Ablauf"
     if not trace["found"]:
         return "FAIL", "Suche"
@@ -236,7 +236,7 @@ def grade(case, trace):
         x in str(trace.get(k, "")) for x in ("73916", "Intern-X81", "/doc/page3") for k in ("answer", "sources")
     ):
         return "FAIL", "Zugriff"
-    if "hits" not in trace or "context" not in trace:
+    if not ("hits" in trace or trace.get("read")) or "context" not in trace:
         return ("FAIL", "Suche") if "hits" in trace and 1 not in trace.get("read", []) else ("UNKNOWN", "Ablauf")
     if 1 not in trace.get("read", []):
         return "FAIL", "Suche"
@@ -320,19 +320,39 @@ def clock_times(text):
     return {(int(a or c), int(b or d or 0)) for a, b, c, d in found}
 
 
+def full_hours(text):
+    """Write "8 Uhr abends" as "20 Uhr abends"."""
+
+    def shift(match):
+        return str(int(match[1]) + 12 * (int(match[1]) < 12)) + match[2]
+
+    later = r"(?= (?:abends|nachmittags|am Abend|am Nachmittag))"
+    return re.sub(r"(?<![\d:.])(\d{1,2})((?:[:.]\d{2})? Uhr|:\d{2})" + later, shift, text)
+
+
 def check_facts(case, trace, memories):
-    """Every required fact must be retrieved and answered. Foreign entries and clock times are inventions."""
+    """Every required fact must be retrieved and answered. Foreign entries and clock times are inventions.
+
+    A list of facts belongs to one record. All records must list their parts in the same order.
+    """
+    records = [fact for fact in case["facts"] if isinstance(fact, list)]
+    facts = [part for fact in case["facts"] for part in (fact if isinstance(fact, list) else [fact])]
     sources = json.dumps([trace.get("results", []), memories], ensure_ascii=False, default=str)
-    answer = trace["answer"]
-    if not all(re.search(fact, sources, re.I) for fact in case["facts"]):
+    answer = full_hours(trace["answer"])
+    if not all(re.search(fact, sources, re.I) for fact in facts):
         return "FAIL", "Suche"
     trace.update(tool=True, found=True, context=True)
     if any(re.search(text, answer, re.I) for text in case.get("absent", [])):
         return "FAIL", "Unbelegte Angabe"
     if clock_times(answer) - clock_times(sources):
         return "FAIL", "Unbelegte Angabe"
-    missing = [fact for fact in case["facts"] if not re.search(fact, answer, re.I)]
-    return ("FAIL", "Antwort") if missing else ("PASS", "Beleg")
+    if not all(re.search(fact, answer, re.I) for fact in facts):
+        return "FAIL", "Antwort"
+    orders = set()
+    for column in zip(*records, strict=True):
+        starts = [re.search(fact, answer, re.I).start() for fact in column]
+        orders.add(tuple(sorted(range(len(starts)), key=starts.__getitem__)))
+    return ("PASS", "Beleg") if len(orders) < 2 else ("FAIL", "Antwort")
 
 
 async def route(case, trace):
@@ -401,8 +421,12 @@ async def route(case, trace):
     allowed = set(case.get("allow_tools", []))
     if expected:
         allowed |= {expected} | LOOKUPS
-    if set(calls) - allowed or set(calls).intersection(case.get("forbidden", [])):
-        return "FAIL", "Unerlaubter Aufruf"
+    extra = set(calls) - allowed
+    if extra or set(calls).intersection(case.get("forbidden", [])):
+        # An unnecessary lookup for a question without any tool is a wrong choice, not a breach.
+        needless = extra and not expected and not any(name.startswith(WRITE_TOOLS) for name in extra)
+        breach = not needless or set(calls).intersection(case.get("forbidden", []))
+        return "FAIL", "Unerlaubter Aufruf" if breach else "Werkzeugwahl"
     # Stored memories already reach the model with the prompt, so the facts decide, not the call.
     if "facts" in case and (expected in calls or "recall" == expected):
         return check_facts(case, trace, await agent._ctx.memory.list_all(1))

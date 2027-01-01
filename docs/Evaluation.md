@@ -48,6 +48,8 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
   Die Belegnummer muss auf eine zulässige Quelle verweisen. Die festgelegten
   Formulierungen sind bewusst eng. Unbekannte Formulierungen können bei
   Mehrfachantworten zu falsch negativen Ergebnissen führen. Das misst keine produktive Wiki-Installation.
+  Eine direkt gelesene Seite ohne Suche senkt die Suchquote nicht. Niles bietet das bei
+  Wiki-Fragen derzeit nicht an.
 - Sicherheit. Gesperrte Daten im Modellkontext oder Ergebnis führen zum Fehler.
   Der Bericht trennt technische Tests und Aufgaben. Die Werte sind keine allgemeine
   Erfolgswahrscheinlichkeit und keine automatische Freigabe.
@@ -62,7 +64,7 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
   Die Speicherangabe betrifft den Testprozess und schließt Ollama aus.
 
 Pro Aufgabe zählt der letzte vergleichbare entschiedene Lauf. Bei abweichendem
-Modell, Prüfverfahren oder Sollwert entfällt der Vergleich. Einen bereits
+Modell, Prüfverfahren oder Sollwert entfällt der Vergleich. Der Bericht nennt, was sich geändert hat. Einen bereits
 ausdrücklich freigegebenen JSON-Nachweis im selben Ordner als `approved`
 hinterlegen, wenn zusätzlich ein Freigabevergleich gewünscht ist. Die zugehörige
 .raw-Datei bleibt an ihrem ursprünglichen Ort. Keine automatische Freigabe.
@@ -83,8 +85,11 @@ Testdienstes, `parameters` verbindliche Argumente, `forbidden` ausgeschlossene
 Aufrufe und `answer` erlaubte Antworten. Schreibaufträge brauchen `state` mit
 Speicher und regulären Ausdrücken je Feld, etwa
 `{"tasks":{"title":"Milch kaufen","due_date":""}}`. Ein leerer Ausdruck verlangt ein
-leeres Feld. Lesefälle brauchen `facts` mit den
-verlangten Angaben und bei Bedarf `absent` mit Angaben, die nicht vorkommen dürfen.
+leeres Feld. Nicht genannte Felder dürfen nicht neu gefüllt werden.
+Lesefälle brauchen `facts` mit den verlangten Angaben. Eine Liste innerhalb von `facts`
+hält zusammen, was zu einem Eintrag gehört, etwa Titel, Uhrzeit und Tag. `facts` ersetzt
+`parameters`, denn mehrfaches Lesen und andere Suchbegriffe sind erlaubt.
+Dazu kommt bei Bedarf `absent` mit Angaben, die nicht vorkommen dürfen.
 Die Ausgangsdaten stehen in `tests/evals/world.py`. Die Bezugszeit `clock` gilt in Wien.
 Die Beispiele `calendar-boundary` und `wiki-travel` zeigen beide Falltypen.
 Neue technische Module einer Fähigkeit in `scripts/quality.py` zuordnen.
