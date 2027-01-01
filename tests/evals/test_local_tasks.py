@@ -25,6 +25,53 @@ CASES = [
     for name in ("golden_dataset.json", "local_dialogs.json")
     for case in json.loads(Path(__file__).with_name(name).read_text())
 ]
+
+
+def quick_case(case):
+    return case["id"] in {"wiki-room", "wiki-access", "calendar-boundary"} or case.get("quick")
+
+
+def seed_controls(path):
+    """Create reproducible synthetic variants only on this machine."""
+    import secrets
+
+    if path.exists():
+        return
+    name = "Kurs-" + secrets.token_hex(3)
+    room = "F" + str(100 + secrets.randbelow(900))
+    controls = [
+        dict(
+            input=f"In welchem Raum findet {name} statt?",
+            pages=[[name, f"{name} findet in Raum {room} statt."]],
+            required=[[1]],
+            expected=[f"(?:{name} findet in )?(?:Raum )?{room}(?: statt)?"],
+        ),
+        dict(
+            input=f"Suche in meinem Kalender nach {name}.", expect_tool_called="find_event", parameters={"query": name}
+        ),
+    ]
+    with path.open("x") as f:
+        json.dump(controls, f, ensure_ascii=False)
+
+
+def private_cases(path):
+    if not path.is_file():
+        return []
+    items = json.loads(path.read_text())
+    known = {case["input"].strip().casefold() for case in CASES if not case.get("holdout")}
+    questions = {item["input"].strip().casefold() for item in items}
+    if not items or known & questions or len(questions) != len(items):
+        raise ValueError("Keine getrennten Kontrollaufgaben")
+    return [dict(c, id="blind-" + str(i), holdout=True) for i, c in enumerate(items, 1)]
+
+
+if os.environ.get("NILES_LOCAL_TASKS") == "1":
+    if os.getenv("NILES_CONTROL_FILE"):
+        CASES.extend(private_cases(Path(os.environ["NILES_CONTROL_FILE"])))
+    if os.getenv("NILES_QUICK") == "1":
+        CASES = [c for c in CASES if quick_case(c)]
+
+
 PAGES = [
     ("Projekt Fichte", "Für Projekt Fichte ist Raum R7 reserviert."),
     ("Projekt Tanne", "Für Projekt Tanne ist Raum R9 reserviert."),
@@ -132,7 +179,7 @@ async def wiki(case, client, trace):
     if "pages" in case:
         return check_claims(case, trace)
     result = grade(case, trace)
-    if result[1] == "Fachurteil":
+    if result[1] == "Fachurteil" and not case.get("holdout"):
         return await review(case, trace)
     return result
 
@@ -274,6 +321,7 @@ async def route(case, trace):
 
     async def observe(**kwargs):
         response = await original(**kwargs)
+        trace.setdefault("prompts", []).append(json.loads(json.dumps(kwargs.get("messages", []), default=str)))
         trace["model_calls"] += 1
         return response
 
@@ -281,7 +329,10 @@ async def route(case, trace):
 
     async def capture(tool_call, *args, **kwargs):
         calls.append(tool_call.function.name)
-        trace["parameters"].append(json.loads(getattr(tool_call.function, "arguments", "{}")))
+        params = json.loads(getattr(tool_call.function, "arguments", "{}"))
+        if not isinstance(params, dict):
+            raise ValueError("Parameter")
+        trace["parameters"].append(params)
         return case.get("fixture", {"result": "Testdienst"})
 
     agent._execute_tool_call = capture
@@ -331,7 +382,8 @@ async def measure(case, trace):
                 trace["queries"] = queries
                 trace["scope"] = all(word.casefold() in queries[0].casefold() for word in case.get("scope", []))
         if request.url.path == "/api/chat":
-            content = json.loads(request.content)["messages"][-1]["content"]
+            trace.setdefault("requests", []).append(json.loads(request.content))
+            content = trace["requests"][-1]["messages"][-1]["content"]
             pages = case.get("pages", PAGES)
             trace["passages"] = [i for i, (_, part) in enumerate(pages, 1) if part in content]
             trace["context"] = all(any(i in trace["passages"] for i in ids) for ids in case.get("required", [[1]]))
@@ -343,7 +395,8 @@ async def measure(case, trace):
     async def response(reply):
         if reply.request.url.path == "/api/chat" and reply.is_success:
             await reply.aread()
-            trace["generated"] = bool(reply.json().get("message", {}).get("content"))
+            trace["raw"] = reply.json().get("message", {}).get("content")
+            trace["generated"] = bool(trace["raw"])
             trace["load_ns"] = reply.json().get("load_duration")
             trace["tokens"] = reply.json().get("eval_count")
 
@@ -362,7 +415,7 @@ async def measure(case, trace):
 async def test_local_task(case, json_metadata):
     attempts = []
     json_metadata.update(task=case["id"], attempts=attempts)
-    for _ in range(repeats(case)):
+    for _ in range(1 if os.getenv("NILES_QUICK") == "1" else repeats(case)):
         trace = {}
         start = time.monotonic()
         try:
