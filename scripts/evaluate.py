@@ -521,7 +521,8 @@ def main(mode):
         file.write(render(run))
     print(render(run).splitlines()[4], body.splitlines()[0], md)
     if any(t["result"] == "UNKNOWN" for t in tasks.values()):
-        print("Offene Modellprüfung. Hinweise im Bericht prüfen.")
+        hints = [line for line in note.splitlines() if line.startswith("Ollama")]
+        print("Ungeklärte Modellaufgaben zählen nicht als erledigt.", *hints or ["Gründe stehen im Bericht."])
     return 0 if ok and all(t["result"] == "PASS" for t in tasks.values()) else 1
 
 
