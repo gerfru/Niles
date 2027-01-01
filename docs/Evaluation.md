@@ -115,7 +115,7 @@ Alle Kontrollurteile müssen stimmen. Die Unabhängigkeit der Personen muss
 organisatorisch sichergestellt werden.
 
 [Früherer Prüfumfang und Quellen](https://github.com/gerfru/Niles/tree/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation)
-und [bekannte Lücken](OPEN-ISSUES.md). Historische Ergebnisse sind nicht
+und [frühere Befunde](https://github.com/gerfru/Niles/blob/927b4e2/docs/OPEN-ISSUES.md). Historische Ergebnisse sind nicht
 automatisch mit dem neuen Set vergleichbar.
 
 

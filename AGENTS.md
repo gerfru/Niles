@@ -27,7 +27,7 @@ AP numbers refer to issue title prefixes, not GitHub issue numbers.
   FAIL or UNKNOWN. Read only. Replace AP03 with the requested ID.
 
 The [milestone](https://github.com/gerfru/Niles/milestone/1) tracks progress, not chat history.
-Read the [decision record](docs/SIMPLIFICATION.md) for scope and trade-offs.
+Read the [decision record](https://github.com/gerfru/Niles/blob/927b4e2/docs/SIMPLIFICATION.md) for scope and trade-offs.
 Start with [01 (baseline)](https://github.com/gerfru/Niles/issues/30) before product changes.
 
 ```sh
@@ -36,7 +36,7 @@ gh api 'repos/gerfru/Niles/issues?milestone=1&state=open' --jq 'sort_by(.title)[
 
 Read the relevant issues, comments and linked PRs. Check `git status -sb`
 and the latest commits before resuming. If GitHub is unavailable, do not guess
-completion. See [evaluation](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/README.md) and [known findings](docs/OPEN-ISSUES.md).
+completion. See [evaluation](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/README.md) and [known findings](https://github.com/gerfru/Niles/blob/927b4e2/docs/OPEN-ISSUES.md).
 
 For non-read-only tasks, comment on the issue before pausing: branch/commit or PR, completed work,
 commands and results, blockers, next concrete step. Never publish private data.
@@ -47,7 +47,7 @@ verified acceptance; missing measurements are not a pass.
 
 For `Eval` requests, use this section instead of the product workflow above.
 Reply in German. Read [evaluation](docs/Evaluation.md) and
-[known findings](docs/OPEN-ISSUES.md). Check GitHub issues, dependencies,
+[known findings](https://github.com/gerfru/Niles/blob/927b4e2/docs/OPEN-ISSUES.md). Check GitHub issues, dependencies,
 comments, branches, PRs and CI for **Niles Evaluation Simplification**.
 If the relevant issue or its acceptance criteria are missing, report the gap.
 

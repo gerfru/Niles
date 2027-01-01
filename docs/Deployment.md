@@ -231,7 +231,7 @@ fails, users can still open verified hits. There is no automatic web fallback.
 
 #### Outline quality gates
 
-Review [open issues](OPEN-ISSUES.md) before rollout. A merge is not release approval.
+Review [open issues](https://github.com/gerfru/Niles/issues) before rollout. A merge is not release approval.
 
 - Use at least 90 independent German and English cases over three runs.
   Do not count repeats as new cases or unresolved judgments as passes.
