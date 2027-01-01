@@ -188,7 +188,8 @@ def collect(data, quick=False, control=None):
             platform.machine(),
             platform.python_version(),
             Path("uv.lock").read_text(),
-            Path("src/niles/config.py").read_text(),
+            # Only settings that reach the model. Unrelated options must not block comparisons.
+            {k: str(f.default) for k, f in Settings.model_fields.items() if k.startswith(("llm_", "timezone"))},
             inspect.getsource(local.measure),
             inspect.getsource(local.test_local_task),
             inspect.getsource(local.repeats),
@@ -216,6 +217,7 @@ def collect(data, quick=False, control=None):
                 inspect.getsource(local.grade),
                 inspect.getsource(local.review),
                 Path("src/niles/actions/outline.py").read_text(),
+                {k: str(f.default) for k, f in Settings.model_fields.items() if k.startswith("outline_")},
             ]
             if "expected" in case
             else [
@@ -240,8 +242,11 @@ def collect(data, quick=False, control=None):
             scope=case.get("scope"),
             definition=case,
         )
+    retired = [f"{c['id']} ({c['retired']})" for c in local.INVENTORY if c.get("retired")]
     gaps = {t["function"]["name"] for t in TOOLS} - {c.get("expect_tool_called") for c in CASES}
     note = f"Modelle: {DIALOG_MODEL}, {MODEL}. Bedienbarkeit und allgemeine Antwortqualität bleiben offen.\n"
+    if retired:
+        note += "Stillgelegt: " + ", ".join(retired) + "\n"
     if gaps:
         note += "Ohne Dialogfall: " + ", ".join(sorted(gaps)) + "\n"
     missing = [

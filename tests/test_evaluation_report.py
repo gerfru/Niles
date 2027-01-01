@@ -440,6 +440,32 @@ def test_comparison_ignores_unrelated_case_changes(monkeypatch):
     assert first["a"]["sig"] != second["a"]["sig"] and first["b"]["sig"] == second["b"]["sig"]
 
 
+def test_only_model_settings_block_comparison_and_retired_cases_stay_listed(monkeypatch):
+    from copy import deepcopy
+    from niles.config import Settings
+    from scripts.evaluate import collect
+    from tests.evals import test_local_tasks as local
+
+    case = dict(id="a", input="a", expect_no_tool=True)
+    monkeypatch.setattr(local, "CASES", [case])
+    monkeypatch.setattr(local, "INVENTORY", [case, dict(id="alt", input="b", retired="0.3.0")])
+    attempts = [dict(result="PASS", stage="Werkzeugwahl", trace={"models": ["m"]})]
+    data = dict(tests=[dict(outcome="passed", metadata=dict(task="a", attempts=attempts))])
+
+    def signature(**changes):
+        fields = deepcopy(dict(Settings.model_fields))
+        for name, value in changes.items():
+            fields[name].default = value
+        with monkeypatch.context() as patch:
+            patch.setattr("niles.config.Settings", type("Changed", (), {"model_fields": fields}))
+            tasks, note = collect(data)
+        assert "Stillgelegt: alt (0.3.0)" in note and "alt" not in tasks
+        return tasks["a"]["sig"]
+
+    assert signature() == signature(signal_phone_number="+430000")
+    assert signature() != signature(llm_num_ctx=1)
+
+
 def test_quick_selection_never_filters_shared_fixtures(monkeypatch):
     from tests.evals import test_local_tasks as local
 
