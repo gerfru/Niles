@@ -502,7 +502,7 @@ async def test_overview_fits_seven_long_pages_in_one_model_call():
 
 
 @pytest.mark.parametrize(
-    "mode", ["chapters", "overview", "empty", "revoked", "wrong_parent", "ambiguous", "short", "free", "free_revoked"]
+    "mode", ["overview", "empty", "revoked", "wrong_parent", "ambiguous", "short", "free", "free_revoked"]
 )
 async def test_outline_overview_from_nested_hit(mode):
     now = datetime.now(UTC)
@@ -570,9 +570,7 @@ async def test_outline_overview_from_nested_hit(mode):
         claims = [] if mode == "empty" else [{"text": "Solarstrom", "quote": "Solarstrom", "source": 2}]
         return httpx.Response(200, json={"message": {"content": json.dumps({"claims": claims})}})
 
-    question = (
-        "Projekt Orion - was sind die Haupt-Kapitel?" if mode == "chapters" else "Worum geht es in Projekt Orion?"
-    )
+    question = "Worum geht es in Projekt Orion?"
     if mode == "overview":
         question = 'Welche Inhalte habe ich über "Projekt Orion"?'
         assert wants_outline(question)
@@ -596,6 +594,146 @@ async def test_outline_overview_from_nested_hit(mode):
     else:
         assert "Netzwerk [2]" in result.text and "Energie [3]" in result.text and "Details" not in result.text
         assert [s["url"] for s in result.sources] == [ORIGIN + p.url for p in (root, network, energy)]
+
+
+class _Wiki:
+    """A small page tree behind the real HTTP boundary."""
+
+    def __init__(self, *tree):
+        now = datetime.now(UTC)
+        self.pages, self.requests, self.on_answer, self.denied_lists = {}, [], None, False
+        for title, parent in tree:
+            page = Document(
+                id=uuid4(),
+                title=title,
+                text=f"Inhalt von {title}.",
+                url=f"/doc/{uuid4()}",
+                revision=1,
+                parentDocumentId=self.pages[parent].id if parent else None,
+                publishedAt=now,
+                createdAt=now,
+                updatedAt=now,
+                deletedAt=None,
+                archivedAt=None,
+            )
+            self.pages[title if title not in self.pages else f"{title}/{parent}"] = page
+
+    def serve(self, request):
+        data = json.loads(request.content)
+        if request.url.path == "/api/documents.info":
+            page = next((p for p in self.pages.values() if str(p.id) == data["id"]), None)
+            return httpx.Response(200, json={"data": {"document": page.model_dump(mode="json")}} if page else {})
+        assert request.url.path == "/api/documents.list"
+        if self.denied_lists:
+            return httpx.Response(403)
+        rows = [
+            p.model_dump(mode="json")
+            for p in self.pages.values()
+            if str(p.parentDocumentId) == data["parentDocumentId"]
+        ]
+        start, end = data["offset"], data["offset"] + data["limit"]
+        pagination = {"offset": start, "total": len(rows), "nextPath": "next" if end < len(rows) else None}
+        return httpx.Response(200, json={"data": rows[start:end], "pagination": pagination})
+
+    async def ask(self, question, *found, reply="NICHT_BELEGT", **settings):
+        """Return the final result and the excerpts the model received."""
+        store, evidence = AsyncMock(), []
+        store.origin = ORIGIN
+        store.get.return_value = Connection(uuid4(), uuid4(), KEY, uuid4(), datetime.now(UTC))
+        docs = [self.pages[name] for name in found]
+        store.search.return_value = [Hit(d.id, 1, next(iter(passages(d.title, d.text))), 0.7) for d in docs]
+
+        def model(request):
+            data = json.loads(request.content)
+            if request.url.path == "/api/embed":
+                return httpx.Response(200, json={"embeddings": [[1.0] * 768] * len(data["input"])})
+            evidence.extend(json.loads(data["messages"][1]["content"].splitlines()[-2]))
+            if self.on_answer:
+                self.on_answer()
+            return httpx.Response(200, json={"done_reason": "stop", "message": {"content": reply}})
+
+        async with (
+            httpx.AsyncClient(base_url=ORIGIN, transport=httpx.MockTransport(self.serve)) as client,
+            httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(model)) as ollama,
+        ):
+            action = Outline(store, client, ollama, _make_settings(**settings))
+            results = [r async for r in action.stream_outline(1, question)]
+        return results[-1], evidence
+
+
+TREE = (("Projekt Orion", None), ("Netzwerk", "Projekt Orion"), ("Energie", "Projekt Orion"), ("Details", "Netzwerk"))
+
+
+@pytest.mark.parametrize("found", ["Projekt Orion", "Netzwerk", "Details"])
+@pytest.mark.parametrize("question", ["Wie viele Kapitel hat Projekt Orion?", "projekt orion: woraus besteht das?"])
+async def test_named_page_comes_with_its_direct_children(found, question):
+    reply = "Projekt Orion hat 2 Kapitel [1]\nNetzwerk und Energie [1]"
+    result, evidence = await _Wiki(*TREE).ask(question, found, reply=reply)
+    assert evidence[0]["title"] == "Projekt Orion"
+    assert evidence[0]["text"].endswith("Direkte Unterseiten (Kapitel) dieser Seite: 2, nämlich „Netzwerk“, „Energie“.")
+    assert result.text == reply and result.sources[0]["title"].endswith("Projekt Orion")
+
+
+@pytest.mark.parametrize(
+    "question", ["Welche Kapitel hat Details?", "Was ist neu?", "Welche Projekte Orionis gibt es?"]
+)
+async def test_no_list_without_a_named_page_that_has_children(question):
+    _, evidence = await _Wiki(*TREE).ask(question, "Details")
+    assert [e["text"] for e in evidence] == ["Inhalt von Details."]
+
+
+async def test_longer_title_wins_over_a_title_it_contains():
+    wiki = _Wiki(("Projekt", None), ("Projekt Orion", "Projekt"), ("Netzwerk", "Projekt Orion"), ("Extra", "Projekt"))
+    _, evidence = await wiki.ask("Welche Kapitel hat Projekt Orion?", "Projekt Orion")
+    assert len(evidence) == 1 and "„Netzwerk“" in evidence[0]["text"] and "„Extra“" not in evidence[0]["text"]
+
+
+@pytest.mark.parametrize("count", [50, 51])
+async def test_shortened_child_list_is_marked(count):
+    wiki = _Wiki(("Projekt Orion", None), *((f"Kapitel {i:02}", "Projekt Orion") for i in range(count)))
+    _, evidence = await wiki.ask("Welche Kapitel hat Projekt Orion?", "Projekt Orion")
+    text = evidence[0]["text"]
+    assert text.count("„Kapitel") == 50 and ("mehr als 50, " in text and "(Liste gekürzt)" in text) == (count > 50)
+    assert ("dieser Seite: 50, " in text) == (count == 50)
+
+
+TWINS = (*TREE, ("Projekt Lyra", None), ("Netzwerk", "Projekt Lyra"), ("Antenne", "Netzwerk/Projekt Lyra"))
+
+
+async def test_same_title_asks_which_page_is_meant():
+    result, evidence = await _Wiki(*TWINS).ask("Welche Kapitel hat Netzwerk?", "Netzwerk", "Netzwerk/Projekt Lyra")
+    assert "Mehrere Seiten heißen" in result.text and not evidence and not result.sources
+    assert ["Projekt Orion / Netzwerk" in h["title"] for h in result.hits] == [True, False]
+
+
+async def test_parent_title_selects_one_of_several_pages():
+    question = "Welche Kapitel hat Netzwerk in Projekt Lyra?"
+    _, evidence = await _Wiki(*TWINS).ask(question, "Netzwerk", "Netzwerk/Projekt Lyra")
+    texts = "\n".join(e["text"] for e in evidence)
+    assert "„Antenne“" in texts and "„Details“" not in texts
+
+
+async def test_child_removed_during_the_answer_is_not_shown():
+    wiki = _Wiki(*TREE)
+    wiki.on_answer = lambda: wiki.pages.pop("Energie")
+    result, _ = await wiki.ask("Welche Kapitel hat Projekt Orion?", "Projekt Orion", reply="Netzwerk, Energie [1]")
+    assert "geändert" in result.text and "Energie" not in str(result)
+
+
+async def test_denied_child_list_still_answers_from_the_page():
+    wiki = _Wiki(*TREE)
+    wiki.denied_lists = True
+    result, evidence = await wiki.ask("Worum handelt Projekt Orion?", "Projekt Orion", reply="Inhalt [1]")
+    assert evidence[0]["text"] == "Inhalt von Projekt Orion." and result.text == "Inhalt [1]"
+
+
+async def test_quoted_answer_can_cite_the_child_list():
+    reply = json.dumps({"claims": [{"text": "2 Kapitel", "quote": "dieser Seite: 2", "source": 1}]})
+    wiki = _Wiki(*TREE)
+    result, _ = await wiki.ask(
+        "Wie viele Kapitel hat Projekt Orion?", "Projekt Orion", reply=reply, outline_free_text_answers=False
+    )
+    assert "2 Kapitel [1]" in result.text
 
 
 def test_only_personal_overviews_implicitly_select_outline():
@@ -890,6 +1028,8 @@ async def test_protected_turn(failure, caplog):
                 return httpx.Response(200, content=b"invalid")
             if failure == "redirect":
                 return httpx.Response(302, headers={"location": "https://other.invalid"})
+        if request.url.path == "/api/documents.list":
+            return httpx.Response(200, json={"data": [], "pagination": {"offset": 0, "total": 0, "nextPath": None}})
         assert request.url.path == "/api/documents.info"
         reads += 1
         if failure == "denied" or (failure == "revoked" and reads == 2):

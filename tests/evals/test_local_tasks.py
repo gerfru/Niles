@@ -121,12 +121,14 @@ async def wiki(case, client, trace):
     store.origin = ORIGIN
     store.get.return_value = conn
     documents, index = {}, []
+    parents = {child: int(page) for page, below in case.get("children", {}).items() for child in below}
     # Extra pages start at 101, so their links never contain the one of the protected page 3.
     for i, (title, text) in [*enumerate(case.get("pages", PAGES), 1), *enumerate(EXTRA_PAGES, 101)]:
         if not case.get("short"):
             text = "\n\n".join((FRAME[0], text, FRAME[1]))
         doc = Document(
             id=UUID(int=i),
+            parentDocumentId=UUID(int=parents[i]) if i in parents else None,
             title=title,
             text=text,
             url=f"/doc/page{i}",
@@ -141,6 +143,12 @@ async def wiki(case, client, trace):
         chunks = passages(title, text)
         vectors = await embed_passages(client, title, chunks, list(chunks))
         index.extend((doc.id, key, json.loads(value)) for key, value in vectors.items())
+
+    for doc in documents.values():
+        above = doc.parentDocumentId
+        while above:
+            doc._parents.append((above, documents[above].title))
+            above = documents[above].parentDocumentId
 
     async def search(uid, connection, query):
         if uid != 1 or connection != conn:
@@ -175,7 +183,7 @@ async def wiki(case, client, trace):
 
     async def children(key, parent):
         for doc in documents.values():
-            if doc.parentDocumentId == parent:
+            if doc.parentDocumentId == parent and doc.id.int not in case.get("denied", [3]):
                 yield doc
 
     action._documents = children
@@ -247,7 +255,9 @@ def check_claims(case, trace):
                 if matches:
                     supported.update(matches)
                     seen.add(i)
-        if supported != cited:
+        # "also" permits a correct further statement from page 1 that alone does not answer the question.
+        also = re.fullmatch(case.get("also", "(?!)"), clean, re.I) and cited == {ORIGIN + "/doc/page1"}
+        if supported != cited and not also:
             return "FAIL", "Antwort"
     return ("PASS", "Beleg") if len(seen) == len(case["expected"]) else ("FAIL", "Antwort")
 
