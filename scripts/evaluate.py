@@ -95,7 +95,50 @@ REASONS = {
 }
 
 
-def summarize(tasks, previous, context=""):
+# What defines a test. Changes to Niles, the model or the packages are what a comparison is meant to show.
+BASIS = ("Aufgabe", "Prüfregeln", "Testdaten")
+
+
+def basis(sig):
+    return {k: sig.get(k) for k in BASIS} if isinstance(sig, dict) else sig
+
+
+def label(key, task):
+    return "Verdeckte Kontrollaufgabe" if task.get("holdout") else f"„{task.get('question', key)}“"
+
+
+def compare(tasks, earlier, title):
+    """Count changed results over the same tasks and name what else changed since then."""
+    decided = ("PASS", "FAIL")
+    same = [
+        k
+        for k, t in tasks.items()
+        if k in earlier
+        and t.get("sig")
+        and basis(t["sig"]) == basis(earlier[k].get("sig"))
+        and t["result"] in decided
+        and earlier[k]["result"] in decided
+    ]
+    if not same:
+        return f"- {title}: noch kein vergleichbares Ergebnis."
+    pairs = [(earlier[k]["result"], tasks[k]["result"]) for k in same]
+    line = (
+        f"- {title}: {pairs.count(('FAIL', 'PASS'))} besser, {pairs.count(('PASS', 'FAIL'))} schlechter, "
+        f"bei {len(same)} vergleichbaren Aufgaben."
+    )
+    worse = [label(k, tasks[k]) for k, pair in zip(same, pairs, strict=True) if pair == ("PASS", "FAIL")]
+    if worse:
+        line += " Schlechter: " + ", ".join(worse) + "."
+    signatures = [(tasks[k]["sig"], earlier[k]["sig"]) for k in same if isinstance(tasks[k]["sig"], dict)]
+    changed = sorted({k for new, old in signatures for k in new if new[k] != old.get(k)})
+    if changed:
+        line += " Seither geändert: " + ", ".join(changed) + "."
+    if len(same) < len(tasks):
+        line += f" Ohne Vergleich: {len(tasks) - len(same)}."
+    return line
+
+
+def summarize(tasks, previous, context="", approved=None):
     counts = Counter(t.get("first", t["result"]) for t in tasks.values())
     passed, failed, unclear = (counts[k] for k in ("PASS", "FAIL", "UNKNOWN"))
     kinds = {}
@@ -140,22 +183,9 @@ def summarize(tasks, previous, context=""):
     if blind:
         right = sum(t["result"] == "PASS" for t in blind)
         lines.append(f"- Verdeckte Kontrollaufgaben, oben mitgezählt: {right} von {len(blind)} bestanden.")
-    compared = [
-        (previous[k]["result"], t["result"])
-        for k, t in tasks.items()
-        if k in previous
-        and t.get("sig")
-        and t["sig"] == previous[k].get("sig")
-        and t["result"] in ("PASS", "FAIL")
-        and previous[k]["result"] in ("PASS", "FAIL")
-    ]
-    if compared:
-        better, worse = compared.count(("FAIL", "PASS")), compared.count(("PASS", "FAIL"))
-        lines.append(
-            f"- Veränderung: {better} besser, {worse} schlechter, bei {len(compared)} vergleichbaren Aufgaben."
-        )
-    else:
-        lines.append("- Veränderung: noch kein vergleichbares Ergebnis.")
+    lines.append(compare(tasks, previous, "Veränderung"))
+    if approved:
+        lines.append(compare(tasks, approved["tasks"], f"Seit dem freigegebenen Stand {approved['commit']}"))
     lines.append(
         "- Grenzen: Nur erfundene Testdaten, keine Aussage über deine Installation. "
         "Nicht gemessen sind Verständlichkeit und Bedienaufwand."
@@ -165,26 +195,23 @@ def summarize(tasks, previous, context=""):
         lines.extend(["", "Nicht in jedem Versuch gelungen:"])
     for key, t in broken:
         stage = next((a["stage"] for a in t["attempts"] if a["result"] == "FAIL"), "")
-        question = "Verdeckte Kontrollaufgabe" if t.get("holdout") else f"„{t.get('question', key)}“"
-        lines.append(f"- {question} · {REASONS.get(stage, stage)} (`{key}`)")
+        lines.append(f"- {label(key, t)} · {REASONS.get(stage, stage)} (`{key}`)")
     groups = {}
     for t in tasks.values():
         case = t.get("definition")
         if case is None or t.get("first", t["result"]) == "N/A":
             continue
-        label = ability(case)
-        if label in ("WhatsApp", "Signal"):
-            label = "Nachrichten " + (
-                "lesen" if (case.get("expect_tool_called") or "").startswith("get_") else "senden"
-            )
-        groups.setdefault(label, []).append(t)
+        area = ability(case)
+        if area in ("WhatsApp", "Signal"):
+            area = "Nachrichten " + ("lesen" if (case.get("expect_tool_called") or "").startswith("get_") else "senden")
+        groups.setdefault(area, []).append(t)
     if groups:
         lines += ["", "| Fähigkeit | Im ersten Versuch richtig | Dreimal hintereinander |", "|---|---|---|"]
-    for label, rows in sorted(groups.items()):
+    for area, rows in sorted(groups.items()):
         right = sum(t.get("first", t["result"]) == "PASS" for t in rows)
         series = [t["result"] == "PASS" for t in rows if t["n"] > 1]
         stable = f"{sum(series)} von {len(series)}" if series else "nicht geprüft"
-        lines.append(f"| {label} | {right} von {len(rows)} | {stable} |")
+        lines.append(f"| {area} | {right} von {len(rows)} | {stable} |")
     lines.extend(["", context, "", "## Einzelergebnisse"])
     if passed + failed:
         share = f"{100 * passed / (passed + failed):.1f}".replace(".", ",")
@@ -196,7 +223,7 @@ def summarize(tasks, previous, context=""):
             "neu"
             if not old
             else old["result"]
-            if t["sig"] and old["sig"] == t["sig"]
+            if t["sig"] and basis(old["sig"]) == basis(t["sig"])
             else differs(t["sig"], old.get("last") or old["sig"])
         )
         if before in ("PASS", "FAIL") and before != t["result"] and t["result"] in ("PASS", "FAIL"):
@@ -220,7 +247,7 @@ def summarize(tasks, previous, context=""):
         answered = [t["attempts"][0]["trace"] for t in ready]
         routed = [tr for _, tr in traces if "tool" in tr]
         scoped = [tr for t, tr in traces if t.get("scope") and "scope" in tr]
-        for label, items, success in [
+        for step, items, success in [
             ("Outline gewählt", routed, sum(tr["tool"] for tr in routed)),
             ("Suchvorgaben", scoped, sum(tr["scope"] for tr in scoped)),
             ("Treffer gelesen", searched, len(found)),
@@ -234,10 +261,10 @@ def summarize(tasks, previous, context=""):
             ),
         ]:
             if items:
-                lines.append(f"- {label}: {success} von {len(items)}")
+                lines.append(f"- {step}: {success} von {len(items)}")
                 lost = {"Beleg im Kontext": len(searched) - len(found), "Antwort belegt": len(wanted) - len(ready)}
-                if lost.get(label):
-                    lines[-1] += f" ({lost[label]} nicht erreicht)"
+                if lost.get(step):
+                    lines[-1] += f" ({lost[step]} nicht erreicht)"
     if lines[-1].startswith("### Outline"):
         lines.append("Keine auswertbaren Ablaufdaten.")
     return "\n".join(lines)
@@ -249,7 +276,7 @@ def differs(new, old):
         return "nicht vergleichbar: Nachweis fehlt"
     if not isinstance(old, dict) or not isinstance(new, dict):
         return "nicht vergleichbar: früheres Format"
-    return "nicht vergleichbar: " + ", ".join(k for k in new if new[k] != old.get(k)) + " geändert"
+    return "nicht vergleichbar: " + ", ".join(k for k in BASIS if new[k] != old.get(k)) + " geändert"
 
 
 def digest(value):
@@ -284,6 +311,7 @@ def collect(data, quick=False, control=None, areas=()):
         return [inspect.getsource(getattr(local, name)) for name in names]
 
     environment = [platform.system(), platform.machine(), platform.python_version(), Path("uv.lock").read_text()]
+    product = {k: v for k, v in fingerprints().items() if not k.startswith("tests")}
     common = [*source("measure", "test_local_task", "repeats"), inspect.getsource(verdict), local.WRITE_TOOLS]
     cases = list(CASES)
     if quick:
@@ -299,22 +327,10 @@ def collect(data, quick=False, control=None, areas=()):
         models = [a["trace"].get("models") for a in attempts]
         if "expected" in case:
             rules = source("wiki", "check_claims", "grade", "review")
-            fixture = case.get("pages", PAGES)
-            product = [
-                Path("src/niles/sources/web/_chat.py").read_text(),
-                Path("src/niles/actions/outline.py").read_text(),
-                settings("outline_"),
-            ]
+            fixture = [case.get("pages", PAGES), local.EXTRA_PAGES, local.FRAME]
         else:
-            rules = [*source("route", "check_facts", "clock_times", "full_hours"), sorted(local.LOOKUPS)]
+            rules = [*source("route", "check_facts", "clock_times", "full_hours", "quantities"), sorted(local.LOOKUPS)]
             fixture = Path("tests/evals/world.py").read_text()
-            product = [
-                TOOLS,
-                *(p.read_text() for p in sorted(Path("src/niles/mcp").glob("*/server.py"))),
-                Path("config/soul.md").read_text(),
-                Path("src/niles/agent/prompts.py").read_text(),
-                settings("mcp_"),
-            ]
         conditions = {
             "Aufgabe": case,
             "Prüfregeln": [common, rules],
@@ -401,7 +417,7 @@ def render(run):
     return (
         f"# Niles · {run['mode']} · {run['commit']}\n\n{run['time']} · {run['duration']:.1f} s\n\n"
         + (
-            summarize(run["tasks"], run["previous"], summary + "\n\n" + run["note"]) + "\n"
+            summarize(run["tasks"], run["previous"], summary + "\n\n" + run["note"], run.get("approved")) + "\n"
             if run["tasks"]
             else "Kurzprüfung ohne Modell.\n\n"
         )
@@ -426,7 +442,7 @@ def baseline(tasks, history, secret):
             if (
                 k in tasks
                 and tasks[k]["sig"]
-                and tasks[k]["sig"] == v["sig"]
+                and basis(tasks[k]["sig"]) == basis(v["sig"])
                 and v["result"] in ("PASS", "FAIL")
                 and not before.get(k, {}).get("commit")
             ):
@@ -589,16 +605,12 @@ def main(mode):
     if not full:
         # The selection changes with the code, so a missing task is not a removed one.
         before = {k: v for k, v in before.items() if k in tasks}
-    release = folder / "approved"
+    release, approved = folder / "approved", None
     if full and release.exists():
         ref = read_run(release, secret)
-        note += "\n\n### Freigegebener Stand " + ref["commit"] + "\n"
-        for k, t in tasks.items():
-            previous = ref["tasks"].get(k)
-            if previous and t["sig"] and t["sig"] == previous["sig"]:
-                note += f"\n- {k}: {previous['result']} → {t['result']}"
-            else:
-                note += f"\n- {k}: " + (differs(t["sig"], previous["sig"]) if previous else "neu")
+        approved = dict(
+            commit=ref["commit"], tasks={k: dict(sig=v["sig"], result=v["result"]) for k, v in ref["tasks"].items()}
+        )
     elif full:
         note += "\n\nKein freigegebener Vergleichsstand hinterlegt."
     git = which("git")
@@ -650,6 +662,7 @@ def main(mode):
         },
         note=note,
         previous=before,
+        approved=approved,
     )
     with target.open("x") as file:
         json.dump(
