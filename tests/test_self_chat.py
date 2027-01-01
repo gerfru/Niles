@@ -94,6 +94,7 @@ class TestSelfChatWebhook:
         app.state.whatsapp_action = AsyncMock()
         app.state.history = AsyncMock()
         app.state.wa_store = AsyncMock()
+        app.state.wa_store.get_by_instance.return_value = {"user_id": 1, "phone_number": "435000000000"}
         app.state.settings = Settings(
             _env_file=None,
             postgres_password="test",
@@ -131,6 +132,7 @@ class TestSelfChatWebhook:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -148,6 +150,57 @@ class TestSelfChatWebhook:
             instance="niles-wa-1",
         )
 
+    @pytest.mark.parametrize(
+        ("jid", "session"),
+        [
+            ("436609999999@s.whatsapp.net", {"phone_number": "435000000000"}),
+            ("120363044917396064@g.us", {"phone_number": "435000000000"}),
+            ("435000000000@g.us", {"phone_number": "435000000000"}),
+            ("201846417309877@lid", {"phone_number": "435000000000"}),
+            ("435000000000@s.whatsapp.net", {"phone_number": None}),
+            ("@s.whatsapp.net", {"phone_number": None}),
+            ("435000000000@s.whatsapp.net", None),
+        ],
+    )
+    async def test_trigger_outside_own_chat_is_ignored(self, mock_app, jid, session):
+        from niles.sources.whatsapp import whatsapp_webhook
+
+        mock_app.state.wa_store.get_by_instance.return_value = session
+        request = AsyncMock()
+        request.json.return_value = self._self_chat_payload("Hey Niles, was steht morgen an?")
+        request.json.return_value["data"]["key"]["remoteJid"] = jid
+
+        result = await whatsapp_webhook(
+            request,
+            mock_app.state.settings,
+            mock_app.state.agent,
+            mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
+            token=VALID_WEBHOOK_TOKEN,
+        )
+
+        assert result == {"status": "ignored", "reason": "not the own chat"}
+        mock_app.state.wa_store.get_by_instance.assert_awaited_once_with("niles-wa-1")
+        mock_app.state.agent.process_event.assert_not_called()
+        mock_app.state.whatsapp_action.send_message.assert_not_called()
+
+    async def test_session_lookup_failure_does_not_reply(self, mock_app):
+        from niles.sources.whatsapp import whatsapp_webhook
+
+        mock_app.state.wa_store.get_by_instance.side_effect = OSError("database down")
+        request = AsyncMock()
+        request.json.return_value = self._self_chat_payload("Hey Niles, was steht morgen an?")
+        await whatsapp_webhook(
+            request,
+            mock_app.state.settings,
+            mock_app.state.agent,
+            mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
+            token=VALID_WEBHOOK_TOKEN,
+        )
+        mock_app.state.agent.process_event.assert_not_called()
+        mock_app.state.whatsapp_action.send_message.assert_not_called()
+
     async def test_self_chat_without_trigger_ignored(self, mock_app):
         from niles.sources.whatsapp import whatsapp_webhook
 
@@ -160,6 +213,7 @@ class TestSelfChatWebhook:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -180,6 +234,7 @@ class TestSelfChatWebhook:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -212,6 +267,7 @@ class TestSelfChatWebhook:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -248,6 +304,7 @@ class TestSelfChatWebhook:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -276,6 +333,7 @@ class TestSelfChatWebhook:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
