@@ -23,7 +23,7 @@ die das Projekt kennt. Das ersetzt keine Person.
 | 12 | Nur betroffene Vergleiche gesperrt, neuer Fall ist keine Verbesserung | `test_compare_per_case`, `test_changed_rules_block_the_comparison_and_are_named` | belegt |
 | 13 | Veränderte Nachweise zählen nicht, Bericht ändert keine Messdaten | `test_tamper`, `test_signed_run_cannot_survive_changed_raw` | belegt |
 | 14 | Ungetestetes wird Lücke, auch bei Internet-Werkzeugen, Stillgelegtes bleibt lesbar | `test_removing_the_only_check_shows_a_gap`, `test_only_model_settings_block_comparison_and_retired_cases_stay_listed` | belegt |
-| 15 | Regeln an einer Stelle, keine unnötige Abhängigkeit | [Regeln](#gemeinsame-regeln) | zur Bestätigung |
+| 15 | Regeln an einer Stelle, keine unnötige Abhängigkeit | [Regeln](#gemeinsame-regeln) | bestätigt am 1. Januar 2027 |
 | 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | Technik belegt, Bewerter nicht freigegeben |
 | 17 | Normal einmal, riskant und instabil dreimal | `test_only_risky_and_unstable_tasks_repeat` | belegt |
 | 18 | Jede Kennzahl beantwortet eine Frage | [Kennzahlen](#kennzahlen) | zur Bestätigung |
