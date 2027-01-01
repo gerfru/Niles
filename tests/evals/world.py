@@ -139,6 +139,8 @@ def attach(agent):
         return [dict(from_me=False, text=INBOX[number], timestamp=stamp)] if number in INBOX else []
 
     async def notion(query, max_results):
+        if "fichte" not in query.casefold():
+            return []
         text = "Projekt Fichte startet am 3. März. Die Leitung hat Jana Huber."
         url = "https://notion.example.invalid/fichte"
         return [dict(page_title="Projekt Fichte", page_url=url, chunk_text=text, similarity=0.9)]

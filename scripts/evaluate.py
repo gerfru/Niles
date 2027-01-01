@@ -97,6 +97,8 @@ def summarize(tasks, previous, context=""):
     passed, failed, unclear = (counts[k] for k in ("PASS", "FAIL", "UNKNOWN"))
     kinds = {}
     for t in tasks.values():
+        if t.get("first", t["result"]) == "N/A":
+            continue
         kind = t.get("definition", {}).get("kind", "Alltag")
         kinds.setdefault(kind, []).append(t.get("first", t["result"]) == "PASS")
     repeated = [t for t in tasks.values() if t["n"] > 1]
@@ -119,6 +121,10 @@ def summarize(tasks, previous, context=""):
             f"- Wiederholung: {stable} von {len(repeated)} gezielt ausgewählten Aufgaben gelangen dreimal "
             "hintereinander. Das gilt nur für diese Auswahl."
         )
+        mixed = sum(len({a["result"] for a in t["attempts"]}) > 1 for t in repeated)
+        short = sum(len(t["attempts"]) < t["n"] for t in repeated)
+        if mixed or short:
+            lines[-1] += f" {mixed} mit wechselndem Ergebnis, {short} unvollständig."
     else:
         lines.append("- Wiederholung: in dieser Auswahl nicht geprüft.")
     wiki = [t for t in tasks.values() if t.get("wiki")]
@@ -189,6 +195,7 @@ def summarize(tasks, previous, context=""):
         found = [tr for tr in searched if tr.get("found", 1 in tr.get("read", []))]
         context = [tr for tr in found if tr.get("context")]
         ready = [t for t, tr in traces if t["expected"] and tr.get("context")]
+        wanted = [t for t in wiki if t["expected"]]
         answered = [t["attempts"][0]["trace"] for t in ready]
         routed = [tr for _, tr in traces if "tool" in tr]
         scoped = [tr for t, tr in traces if t.get("scope") and "scope" in tr]
@@ -207,6 +214,9 @@ def summarize(tasks, previous, context=""):
         ]:
             if items:
                 lines.append(f"- {label}: {success} von {len(items)}")
+                lost = {"Beleg im Kontext": len(searched) - len(found), "Antwort belegt": len(wanted) - len(ready)}
+                if lost.get(label):
+                    lines[-1] += f" ({lost[label]} nicht erreicht)"
     if lines[-1].startswith("### Outline"):
         lines.append("Keine auswertbaren Ablaufdaten.")
     return "\n".join(lines)
@@ -324,7 +334,7 @@ def collect(data, quick=False, control=None, areas=()):
     if missing:
         note += "Ohne Abgleich im Qualitätsmodell: " + ", ".join(missing) + "\n"
     if quick:
-        note = "Kurzprüfung mit Modellstichprobe. Keine Aussage über andere Aufgaben.\n"
+        note = f"Modelle: {DIALOG_MODEL}, {MODEL}.\nKurzprüfung mit Modellstichprobe. Keine Aussage über andere Aufgaben.\n"
         if areas:
             note += (
                 "Wegen geänderter Dateien zusätzlich gewählt, soweit Aufgaben vorhanden: " + ", ".join(areas) + ".\n"

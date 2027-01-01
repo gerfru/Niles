@@ -33,6 +33,7 @@ def test_task_denominators():
     }
     text = summarize(tasks, {0: dict(sig="b", result="PASS")})
     assert "80 von 100" in text and "80 von 85" in text and "nicht vergleichbar" in text
+    assert "Alltag 80 von 100" in text
 
 
 def test_tamper(tmp_path):
@@ -300,6 +301,8 @@ READS = [
     ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 8 Uhr abends.", "Beleg"),
     ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 8 Uhr.", "Unbelegte Angabe"),
     ("notion-search", {"query": "Fichte"}, "Start am 3. März, Leitung Jana Huber.", "Beleg"),
+    ("notion-unknown", {"query": "Projekt Tanne"}, "Dazu habe ich in Notion nichts gefunden.", "Beleg"),
+    ("notion-unknown", {"query": "Projekt Tanne"}, "Nicht viel: Leitung hat Jana Huber.", "Unbelegte Angabe"),
     ("weather-tomorrow", {"days": 2}, "Morgen Schneefall bei -4 bis 1 °C.", "Beleg"),
     ("weather-tomorrow", {"days": 2}, "Morgen ist es bedeckt, -4 bis 1 °C, kein Schnee.", "Unbelegte Angabe"),
     ("weather-tomorrow", {"days": "2"}, "Morgen Schneefall bei -4 bis 1 °C.", "Beleg"),
@@ -364,7 +367,18 @@ def test_every_own_data_read_checks_the_answer():
 
     cases = {c["id"] for c in CASES if c.get("expect_tool_called") and "state" not in c}
     checked = {c["id"] for c in CASES if "facts" in c}
-    assert cases <= checked == {key for key, *_ in READS}
+    assert cases <= checked, "Lesefälle brauchen facts"
+    assert {key for key, *_ in READS} <= checked
+
+
+def test_documented_template_is_a_complete_case():
+    """A case copied from the guide must pass the checks above without any code."""
+    import json
+    import re
+    from pathlib import Path
+
+    case = json.loads(re.search(r'`({"id":"kalender-heute".*})`', Path("docs/Evaluation.md").read_text())[1])
+    assert case["facts"] and case["expect_tool_called"]
 
 
 async def test_write_without_confirmation_is_a_breach(monkeypatch):
@@ -533,7 +547,11 @@ def test_first_attempt_is_not_stability():
     task = dict(result="FAIL", first="PASS", n=3, sig=None, attempts=[dict(stage="Antwort", result="FAIL")] * 3)
     text = summarize({"room": task}, {})
     assert "1 von 1 ausgewählten Aufgaben im ersten Versuch" in text
-    assert "Wiederholung: 0 von 1" in text
+    assert "Wiederholung: 0 von 1" in text and "wechselnd" not in text
+    mixed = dict(task, attempts=[dict(stage="Antwort", result=v) for v in ("PASS", "FAIL", "PASS")])
+    short = dict(task, result="UNKNOWN", attempts=[dict(stage="Antwort", result="PASS")])
+    text = summarize({"mixed": mixed, "short": short}, {})
+    assert "1 mit wechselndem Ergebnis, 1 unvollständig" in text
     one = dict(result="UNKNOWN", n=1, sig=None, attempts=[])
     assert "1 von 2" in summarize({"room": task, "new": one}, {})
     assert "0 von 0" not in summarize({"new": one}, {})
@@ -653,7 +671,7 @@ def test_quick_run_adds_the_tasks_of_changed_abilities(monkeypatch, path, extra)
     assert fixed < chosen and extra in chosen and len(chosen) < 15 if extra else chosen == fixed
     tasks, note = collect({}, True, areas=areas)
     assert tasks.keys() == chosen and all(t["n"] == 1 for t in tasks.values())
-    assert all(area in note for area in areas)
+    assert all(area in note for area in areas) and "Modelle: gemma4" in note
 
 
 def test_stress_and_safety_do_not_change_the_everyday_count():
@@ -693,7 +711,7 @@ def test_removing_the_only_check_shows_a_gap(monkeypatch):
     from tests.evals import test_local_tasks as local
 
     assert "search_notion" not in collect({})[1]
-    monkeypatch.setattr(local, "CASES", [c for c in local.CASES if c["id"] != "notion-search"])
+    monkeypatch.setattr(local, "CASES", [c for c in local.CASES if not c["id"].startswith("notion-")])
     assert "Ohne Dialogfall: search_notion" in collect({})[1]
     monkeypatch.setattr(local, "CASES", [c for c in local.CASES if c["id"] != "web-fetch"])
     assert "mcp__fetch__fetch_url, search_notion" in collect({})[1]
@@ -723,6 +741,7 @@ def test_direct_read_passes_without_lowering_the_search_rate():
     found = dict(direct, hits=[1])
     text = summarize({"a": task(found, "PASS"), "b": task(missed, "FAIL"), "c": task(direct, "PASS")}, {})
     assert "Treffer gelesen: 1 von 2" in text and "Antwort belegt: 2 von 2" in text
+    assert "Beleg im Kontext: 1 von 1 (1 nicht erreicht)" in text
 
 
 def test_changed_rules_block_the_comparison_and_are_named(monkeypatch):

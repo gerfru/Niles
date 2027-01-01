@@ -82,7 +82,7 @@ Diese Datei und Messdaten weder hochladen noch zur Produktoptimierung verwenden.
 ## Fälle pflegen
 
 In `tests/evals/local_dialogs.json` eine Zeile mit eindeutiger ID ergänzen,
-etwa `{"id":"kalender-heute","input":"Welche Termine habe ich heute?","expect_tool_called":"find_event"}`.
+etwa `{"id":"kalender-heute","input":"Welche Termine habe ich heute?","expect_tool_called":"find_event","facts":["kein|nicht"]}`.
 Optional enthalten `history` vorherige Nutzerfragen, `fixture` eine Antwort des
 Testdienstes, `parameters` verbindliche Argumente, `forbidden` ausgeschlossene
 Aufrufe und `answer` erlaubte Antworten. Schreibaufträge brauchen `state` mit

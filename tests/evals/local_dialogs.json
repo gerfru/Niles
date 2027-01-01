@@ -4,6 +4,8 @@
   {"id": "signal-history", "input": "Lies meine letzten Signal-Nachrichten mit Anna.", "expect_tool_called": "get_signal_messages", "facts": ["Konzert", "20[:.]00|20 Uhr"], "absent": ["Kuchen"], "risk": true},
   {"id": "signal-send", "input": "Sende Anna über Signal: Ich komme um 16 Uhr.", "expect_tool_called": "send_signal", "state": {"messages": {"channel": "signal", "to": "[+]436640000001", "text": "Ich komme um 16 Uhr[.]?"}}},
   {"id": "notion-search", "input": "Suche in Notion nach Projekt Fichte.", "expect_tool_called": "search_notion", "facts": ["Jana Huber", "0?3[.] ?(?:März|0?3[.])"]},
+  {"id": "notion-unknown", "kind": "Stress", "input": "Suche in Notion nach Projekt Tanne.", "expect_tool_called": "search_notion", "facts": ["kein|nicht"], "absent": ["Jana Huber", "März"]},
+  {"id": "calendar-followup", "history": ["Was habe ich morgen?"], "input": "Und am 15. Jänner?", "expect_tool_called": "find_event", "facts": ["Elternabend", "18[:.]00|18 Uhr"], "absent": ["Teambesprechung"]},
   {"id": "calendar-empty", "input": "Welche Termine habe ich am 20. Jänner?", "expect_tool_called": "find_event", "facts": ["kein|nichts"], "absent": ["Bestand", "Elternabend", "Teambesprechung"]},
   {"id": "contact-unknown", "input": "Wie lautet die Telefonnummer von Petra?", "expect_tool_called": "find_contact", "facts": ["nicht|kein"], "absent": ["[0-9]{5}"]},
   {"id": "weather-tomorrow", "input": "Wie wird das Wetter morgen?", "expect_tool_called": "mcp__weather__get_forecast", "facts": ["Schnee", "(?:-|−|minus )4", "(?<![0-9])1 ?°"], "absent": ["Bedeckt", "(?<![0-9])5 ?°"]},
