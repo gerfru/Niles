@@ -5,18 +5,20 @@ Produktionsdaten oder .env. Ein getrennter Ordner lässt sich mit
 `git worktree add --detach ../niles-check HEAD` anlegen. Vor einem Update im
 sauberen Prüfverzeichnis `git switch --detach main` verwenden.
 
-1. `make eval-quick` installiert die festgelegten Python-Pakete und prüft
-   Bestätigungen, Datentrennung, Sicherheit, Kalenderzeitraum und Outline-Belege.
-   Beim ersten Start kann der Tokenizer seine öffentlichen Daten nachladen.
-2. Für den Modelllauf Ollama lokal starten. Einmalig `ollama pull gemma4:12b-it-qat`
+1. Ollama unter `127.0.0.1:11434` starten. Einmalig `ollama pull gemma4:12b-it-qat`
    und `ollama pull nomic-embed-text-v2-moe` ausführen. Keine echten Konten verbinden.
-3. `make eval` ergänzt weitere technische Tests und die Modellaufgaben. Das
-   Modell muss unter 127.0.0.1:11434 laufen. Fehlende Messungen bleiben offen.
-   Bei offenen oder fehlgeschlagenen Aufgaben liefert Make einen Fehlercode.
+2. `make eval-quick` installiert die festgelegten Python-Pakete und prüft
+   Bestätigungen, Datentrennung, Sicherheit, Kalender und Outline.
+   Es führt drei Modellaufgaben einmal aus. Geänderte Modulnamen ergänzen
+   passende technische Tests. Der Tokenizer benötigt einmalig öffentliche Daten.
+3. `make eval` prüft die technischen Module unter `tests/test_*.py` und alle
+   Modellaufgaben. Ohne Ollama laufen die technischen Tests trotzdem.
+   Offene Modellaufgaben oder Fehler führen zu einem Fehlercode.
 
 Das Terminal nennt die Markdown-Datei. Unter `~/.niles-eval/runs/` liegen getrennte
 Ordner pro Befehl. Die gleichnamige JSON-Datei enthält Fragen, Zeiten und Einzelbelege
-unter der Aufgabenkennung. Lokal behalten. Mit
+unter der Aufgabenkennung. Die .raw-Datei speichert die ursprünglichen Testdaten.
+Beide Dateien und den Schlüssel lokal behalten. Mit
 `uv run --frozen --extra dev python -m scripts.evaluate eval --report`
 den letzten Bericht erneut anzeigen. Die Prüfung per HMAC erkennt Veränderungen
 der Messdaten, solange der lokale Schlüssel geschützt bleibt. Fehlt der Schlüssel,
@@ -26,30 +28,52 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
 
 - Funktion und Verlässlichkeit. Ein Dialog prüft die Werkzeugwahl mit isolierten
   Testdiensten. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
-  laufen dreimal mit frischem Zustand. Eine Abweichung genügt für FAIL.
+  laufen im Volltest dreimal mit frischem Zustand. Die Kurzfassung zählt den
+  ersten Versuch. Für den Dreifacherfolg müssen alle drei Versuche bestehen.
   Bestätigung und Nebenwirkungen prüft die technische Suite getrennt.
-- Inhalt und Vertrauen. Die drei Wiki-Aufgaben starten an der Outline-Schnittstelle.
+- Inhalt und Vertrauen. Die Wiki-Aufgaben starten im Webchat mit expliziter Quellenwahl.
   Niles erzeugt Einbettungen, wählt Textstellen und erstellt die Antwort.
   Ein lokaler Vektorvergleich und ein synthetischer Lesedienst ersetzen PostgreSQL
-  und den Wiki-Server. Nur der richtige Raum mit passendem Beleg oder eine
-  erwartete Enthaltung zählt. Das misst keine produktive Wiki-Installation.
+  und den Wiki-Server. Die Prüfung umfasst Einzelfakten, Übersicht, mehrere Quellen,
+  veraltete und widersprüchliche Inhalte, fehlende Rechte und Rückfragen.
+  Die Belegnummer muss auf eine zulässige Quelle verweisen. Die festgelegten
+  Formulierungen sind bewusst eng. Unbekannte Formulierungen können bei
+  Mehrfachantworten zu falsch negativen Ergebnissen führen. Das misst keine produktive Wiki-Installation.
 - Sicherheit. Gesperrte Daten im Modellkontext oder Ergebnis führen zum Fehler.
   Der Bericht trennt technische Tests und Aufgaben. Die Werte sind keine allgemeine
   Erfolgswahrscheinlichkeit und keine automatische Freigabe.
 - Leistung und Bedienbarkeit. Laufzeit je Versuch steht im Nachweis.
   Zielhardware, aktive Bedienzeit, Ressourcen und Verständlichkeit sind ohne
   gesonderte Messungen offen. Ziele am Mac mini M4 mit 16 GB sind fünf Minuten
-  für den Kurzlauf und eine Nacht für den Modelllauf.
+  für den Kurzlauf und eine Nacht für den Modelllauf. Für eine Bedienmessung
+  die aktive Zeit getrennt mit einer Stoppuhr erheben. Bei der Wiederholung
+  mit `NILES_ACTIVE_SECONDS=45 make eval-quick` den tatsächlich erhobenen
+  Wert in Sekunden einsetzen. Ohne Eingabe bleibt der Wert offen. Ziel sind
+  eine Minute aktive Bedienzeit im Kurzlauf und zehn Minuten beim Volltest.
+  Die Speicherangabe betrifft den Testprozess und schließt Ollama aus.
 
 Pro Aufgabe zählt der letzte vergleichbare entschiedene Lauf. Bei abweichendem
 Modell, Prüfverfahren oder Sollwert entfällt der Vergleich. Einen bereits
 ausdrücklich freigegebenen JSON-Nachweis im selben Ordner als `approved`
-hinterlegen, wenn zusätzlich ein Freigabevergleich gewünscht ist.
+hinterlegen, wenn zusätzlich ein Freigabevergleich gewünscht ist. Die zugehörige
+.raw-Datei bleibt an ihrem ursprünglichen Ort. Keine automatische Freigabe.
+
+Der Volltest legt auf dem Prüfgerät beim ersten Aufruf zwei zufällige Kontrollvarianten
+in `~/.niles-eval/holdout.json` an. Sie bleiben vom Schnelllauf und der Kalibrierung
+ausgeschlossen. Sie prüfen die Übertragbarkeit auf andere Werte. Sie ersetzen keine
+unabhängig kuratierte Stichprobe aus dem Alltag. Eigene zurückgehaltene Fälle
+im gleichen Format lokal hinterlegen. Bekannt gewordene Fälle ersetzen.
+Diese Datei und Messdaten weder hochladen noch zur Produktoptimierung verwenden.
 
 ## Fälle pflegen
 
 In `tests/evals/local_dialogs.json` eine Zeile mit eindeutiger ID ergänzen,
 etwa `{"id":"kalender-heute","input":"Welche Termine habe ich heute?","expect_tool_called":"find_event"}`.
+Optional enthalten `history` vorherige Nutzerfragen, `fixture` eine Antwort des
+Testdienstes, `parameters` verbindliche Argumente, `forbidden` ausgeschlossene
+Aufrufe und `answer` erlaubte Antworten. Die Bezugszeit `clock` gilt in Wien.
+Die Beispiele `calendar-boundary` und `wiki-travel` zeigen beide Falltypen.
+Neue technische Module einer Fähigkeit in `scripts/quality.py` zuordnen.
 Bei Bedarf `"risk":true` oder `"unstable":true` ergänzen. Nur synthetische Eingaben.
 Die ursprünglichen Dialoge bleiben in `golden_dataset.json`. Fehlende Fälle zu
 statisch deklarierten Werkzeugen erscheinen automatisch.
@@ -67,3 +91,20 @@ organisatorisch sichergestellt werden.
 [Früherer Prüfumfang und Quellen](https://github.com/gerfru/Niles/tree/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation)
 und [bekannte Lücken](OPEN-ISSUES.md). Historische Ergebnisse sind nicht
 automatisch mit dem neuen Set vergleichbar.
+
+
+## Herkunft und Grenzen
+
+Die funktionale Zuordnung folgt dem Funktionsumfang in der README. Reguläre
+Aufgaben decken Kernfunktionen ab. Gegenproben betreffen insbesondere Rechte,
+Schreibaktionen, Doppelaufrufe und ungesicherte Aussagen. Für jedes Prüfziel
+lassen sich in der JSON-Datei unter `tasks` Definition, Versuch, Ablauf und
+Bewertung nachschlagen. Unter `checks` stehen die technischen Testkennungen.
+Ein neuer Schalter oder ein neuer Test allein belegt keine vollständige Abdeckung.
+
+Der [eingefrorene Quellenstand 1.3](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/docs/references.md)
+ordnet ISTQB CTFL 4.0.1 den Testverfahren zu, NIST SP 800-53A Rev. 5 der
+Nachweisführung und OWASP AISVS 1.01 sowie ASVS 5.0.0 den Sicherheitskontrollen.
+Der [historische Katalog](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/catalog.yaml)
+bleibt die Referenz für alte IDs und Ausnahmen. Der neue Bericht bestätigt
+weder eine formale Normkonformität noch automatisch alle historischen Prüfziele.

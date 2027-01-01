@@ -177,7 +177,7 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(reply), **kw))
     trace = dict(answer="Raum R7 ist reserviert. [1]", models=["test"])
-    result = await local.review(local.CASES[-3], trace)
+    result = await local.review(next(c for c in local.CASES if c["id"] == "wiki-room"), trace)
     assert result[0] == ("PASS" if valid else "UNKNOWN")
     assert len(seen) == (4 if valid else 1)
 
@@ -241,3 +241,114 @@ async def test_independent_state_after_confirmed_writes():
         assert await ctx.handle_confirmation("web-user-42", "ja") == "Termin erstellt."
         assert await ctx.handle_confirmation("web-user-42", "ja") is None
         assert events == ["bestehend", "Probe"] and store == {"Stadt": "Wien"}
+
+
+def test_control_inventory_stays_separate(tmp_path):
+    import json
+    from tests.evals.test_local_tasks import CASES, private_cases, seed_controls, quick_case
+
+    path = tmp_path / "control"
+    seed_controls(path)
+    first = private_cases(path)
+    seed_controls(path)
+    assert first == private_cases(path)
+    assert len(first) == 2 and all(c["holdout"] and not quick_case(c) for c in first)
+    path.write_text(json.dumps(CASES[:1]))
+    with pytest.raises(ValueError):
+        private_cases(path)
+
+
+def test_current_technical_modules_have_an_owner():
+    from pathlib import Path
+    from scripts.quality import FEATURES, relevant
+
+    modules = [n for names in FEATURES.values() for n in names.split()]
+    assert len(modules) == len(set(modules))
+    assert {f"test_{m}.py" for m in modules} == {p.name for p in Path("tests").glob("test_*.py")}
+    assert "test_signal.py" in relevant(["src/niles/actions/signal.py"], [])
+
+
+def test_first_attempt_is_not_stability():
+    from scripts.evaluate import summarize
+
+    task = dict(result="FAIL", first="PASS", n=3, sig=None, attempts=[dict(stage="Antwort")] * 3)
+    text = summarize({"room": task}, {})
+    assert "1 von 1 Aufgaben im ersten Versuch" in text
+    assert "dreimal bestanden: 0 von 1" in text
+    one = dict(result="UNKNOWN", n=1, sig=None, attempts=[])
+    assert "1 von 2" in summarize({"room": task, "new": one}, {})
+    assert "0 von 0" not in summarize({"new": one}, {})
+
+
+def test_source_and_answer_are_distinct():
+    from scripts.quality import criterion, profile
+
+    row = dict(trace=dict(tool=True, found=True, context=True), stage="Antwort", result="FAIL")
+    assert criterion("F", row) == "PASS"
+    assert criterion("I", row) == "FAIL"
+    assert criterion("V", row) == "FAIL"
+    assert criterion("S", dict(row, stage="Zugriff")) == "FAIL"
+    assert "| Outline | Lücke | offen |" in profile({}, {})
+    assert "| Outline | 1 | offen |" in profile({"tests/test_outline.py::test_a": "passed"}, {})
+
+
+def test_signed_run_cannot_survive_changed_raw(tmp_path):
+    import hmac
+    import json
+    from scripts.evaluate import digest, read_run
+
+    raw = tmp_path / "one.raw"
+    raw.write_text("[]")
+    run = {"raw_file": "one.raw", "raw_digest": digest([])}
+    key = b"fixture"
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(dict(run=run, mac=hmac.digest(key, digest(run).encode(), "sha256").hex())))
+    assert read_run(path, key) == run
+    raw.write_text("[1]")
+    with pytest.raises(ValueError):
+        read_run(path, key)
+
+
+def test_comparison_ignores_unrelated_case_changes(monkeypatch):
+    from scripts.evaluate import collect
+    from tests.evals import test_local_tasks as local
+
+    cases = [dict(id=k, input=k, expect_no_tool=True) for k in ("a", "b")]
+    monkeypatch.setattr(local, "CASES", cases)
+    data = dict(
+        tests=[
+            dict(
+                outcome="passed",
+                metadata=dict(
+                    task=c["id"], attempts=[dict(result="PASS", stage="Werkzeugwahl", trace={"models": ["m"]})]
+                ),
+            )
+            for c in cases
+        ]
+    )
+    first, _ = collect(data)
+    cases[0]["input"] = "changed"
+    second, _ = collect(data)
+    assert first["a"]["sig"] != second["a"]["sig"] and first["b"]["sig"] == second["b"]["sig"]
+
+
+def test_quick_selection_never_filters_shared_fixtures(monkeypatch):
+    from tests.evals import test_local_tasks as local
+
+    monkeypatch.setenv("NILES_LOCAL_TASKS", "1")
+    monkeypatch.setenv("NILES_QUICK", "1")
+    original = [c["id"] for c in local.CASES]
+    chosen = [c["id"] for c in local.selected_cases()]
+    assert "wiki-room" in chosen and "wiki-travel" not in chosen
+    assert "wiki-travel" in original and [c["id"] for c in local.CASES] == original
+
+
+def test_findings_show_expected_actual_and_preserve_blind_values():
+    from scripts.quality import findings
+
+    row = dict(result="FAIL", stage="Antwort", trace={"answer": "R9"})
+    item = dict(definition={"expected": "R7"}, wiki=True, attempts=[row])
+    detail = findings({"room": item})[-1]
+    assert all(value in detail for value in ("R7", "R9", "tasks.room.attempts[0]", "Belege vergleichen"))
+    item["holdout"] = True
+    assert "R9" not in findings({"room": item})[-1]

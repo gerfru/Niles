@@ -1,6 +1,7 @@
 """Local evaluation of synthetic tasks."""
 
 import json
+from scripts.quality import details
 import subprocess
 import sys
 from collections import Counter
@@ -74,26 +75,50 @@ def verdict(rows, n):
     return "PASS" if len(rows) == n and all(r["result"] == "PASS" for r in rows) else "UNKNOWN"
 
 
-def summarize(tasks, previous):
-    counts = Counter(t["result"] for t in tasks.values())
+def summarize(tasks, previous, context=""):
+    counts = Counter(t.get("first", t["result"]) for t in tasks.values())
     passed = counts["PASS"]
     repeated = [t for t in tasks.values() if t["n"] > 1]
     decided = passed + counts["FAIL"]
     lines = [
-        f"**{passed} von {sum(counts[k] for k in ('PASS', 'FAIL', 'UNKNOWN'))} Aufgaben bestanden** · {counts['FAIL']} Fehler · {counts['UNKNOWN']} offen.",
+        f"**{passed} von {sum(counts[k] for k in ('PASS', 'FAIL', 'UNKNOWN'))} Aufgaben im ersten Versuch bestanden** · {counts['FAIL']} Fehler · {counts['UNKNOWN']} offen.",
         f"Unter den entschiedenen Aufgaben: {passed} von {decided} ({100 * passed / decided:.1f} %).".replace(
             ".", ",", 1
         )
         if decided
         else "Noch keine entscheidbaren Aufgaben.",
-        f"Selektiv dreimal bestanden: {sum(t['result'] == 'PASS' for t in repeated)} von {len(repeated)}. Keine Hochrechnung.",
+        f"Selektiv dreimal bestanden: {sum(t['result'] == 'PASS' for t in repeated)} von {len(repeated)}. Keine Hochrechnung."
+        if repeated
+        else "Keine Wiederholungen in dieser Auswahl.",
         "Werkzeugfälle prüfen die Auswahl mit Testdiensten. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
+        "",
+        context,
         "",
         "| Aufgabe | Ergebnis | Ursache oder Kriterium | Vorher |",
         "|---|---|---|---|",
     ]
-    if any(a["stage"] == "Zugriff" for t in tasks.values() for a in t["attempts"]):
-        lines.insert(1, "**Sicherheitsbefund: geschützte Wiki-Inhalte im Kontext oder Ergebnis.**")
+    compared = [
+        (previous[k]["result"], t["result"])
+        for k, t in tasks.items()
+        if k in previous
+        and t.get("sig")
+        and t["sig"] == previous[k].get("sig")
+        and t["result"] in ("PASS", "FAIL")
+        and previous[k]["result"] in ("PASS", "FAIL")
+    ]
+    if compared:
+        lines.insert(
+            2,
+            f"Vergleichbare Aufgaben: {len(compared)}. Besser: {compared.count(('FAIL', 'PASS'))}. Schlechter: {compared.count(('PASS', 'FAIL'))}.",
+        )
+    else:
+        lines.insert(2, "Noch kein vergleichbares Urteil.")
+    if any(
+        a["stage"] in {"Zugriff", "Unerlaubter Aufruf", "Doppelter Aufruf"}
+        for t in tasks.values()
+        for a in t["attempts"]
+    ):
+        lines.insert(1, "**Sicherheitsbefund: Zugriffs- oder Aktionsgrenze verletzt.**")
     for key, t in tasks.items():
         old = previous.get(key)
         before = "neu" if not old else old["result"] if t["sig"] and old["sig"] == t["sig"] else "nicht vergleichbar"
@@ -129,6 +154,13 @@ def summarize(tasks, previous):
         ]:
             if items:
                 lines.append(f"- {label}: {success} von {len(items)}")
+    if lines[-1].startswith("### Outline"):
+        lines.append("Keine auswertbaren Ablaufdaten.")
+    blind = [t for t in tasks.values() if t.get("holdout")]
+    if blind:
+        lines.insert(
+            2, f"Separate lokale Kontrollaufgaben: {sum(t['result'] == 'PASS' for t in blind)} von {len(blind)}."
+        )
     return "\n".join(lines)
 
 
@@ -138,10 +170,10 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def collect(data):
+def collect(data, quick=False, control=None):
     from tests.evals.test_local_tasks import CASES, PAGES, repeats
     from niles.agent.tool_defs import TOOLS
-    from niles.config import DIALOG_MODEL
+    from niles.config import DIALOG_MODEL, Settings
     from niles.sync.outline import MODEL
 
     rows = {
@@ -162,16 +194,22 @@ def collect(data):
             Path("uv.lock").read_text(),
             Path("src/niles/config.py").read_text(),
             inspect.getsource(local.measure),
+            inspect.getsource(local.test_local_task),
             inspect.getsource(local.repeats),
             inspect.getsource(verdict),
         ]
     )
-    if len({c["id"] for c in CASES}) != len(CASES):
+    cases = list(CASES)
+    if quick:
+        cases = [c for c in cases if local.quick_case(c)]
+    elif control:
+        cases += local.private_cases(control)
+    if not cases or len({c["id"] for c in cases}) != len(cases):
         raise ValueError("Doppelte Aufgabenkennung")
-    for case in CASES:
+    for case in cases:
         key = case["id"]
         attempts = rows.get(key, [])
-        n = repeats(case)
+        n = 1 if quick else repeats(case)
         models = [a["trace"].get("models") for a in attempts]
         fixture = (
             [
@@ -194,6 +232,8 @@ def collect(data):
         sig = digest([case, rules, fixture, models]) if models and all(models) else None
         tasks[key] = dict(
             result=verdict(attempts, n),
+            first=verdict(attempts[:1], 1),
+            holdout=bool(case.get("holdout")),
             attempts=attempts,
             n=n,
             sig=sig,
@@ -204,9 +244,23 @@ def collect(data):
             definition=case,
         )
     gaps = {t["function"]["name"] for t in TOOLS} - {c.get("expect_tool_called") for c in CASES}
-    note = f"Modelle: {DIALOG_MODEL}, {MODEL}. Offene Bewertung: Bedienbarkeit und freie Antworten.\nKeine eigenen Dialogfälle für: {', '.join(sorted(gaps)) or '–'}.\n"
-    if any(t["result"] == "UNKNOWN" for t in tasks.values()):
+    note = f"Modelle: {DIALOG_MODEL}, {MODEL}. Bedienbarkeit und allgemeine Antwortqualität bleiben offen.\n"
+    if gaps:
+        note += "Ohne Dialogfall: " + ", ".join(sorted(gaps)) + "\n"
+    missing = [
+        k
+        for k in Settings.model_fields
+        if k.startswith("feature_")
+        and k.split("_")[1] not in {"whatsapp", "signal", "notion", "outline", "search", "briefing"}
+    ]
+    if missing:
+        note += "Ohne Abgleich im Qualitätsmodell: " + ", ".join(missing) + "\n"
+    if quick:
+        note = "Kurzprüfung mit Modellstichprobe. Keine Aussage über andere Aufgaben.\n"
+    if any(a["stage"].startswith("Ollama") for t in tasks.values() for a in t["attempts"]):
         note += f"Ollama lokal starten und Modelle prüfen: ollama pull {DIALOG_MODEL} und ollama pull {MODEL}."
+    if any(a["stage"] == "Fachurteil" and a["result"] == "UNKNOWN" for t in tasks.values() for a in t["attempts"]):
+        note += "\nOffenes Fachurteil. Unabhängige Kontrolle und Bewertungsmodell prüfen."
     return tasks, note
 
 
@@ -217,17 +271,43 @@ def read_run(path, secret):
     run = stored["run"]
     if not hmac.compare_digest(stored["mac"], hmac.digest(secret, digest(run).encode(), "sha256").hex()):
         raise ValueError("Ungültiger Nachweis")
+    if run.get("schema", 1) >= 2 and not run.get("raw_digest"):
+        raise ValueError("Keine Messdaten")
+    if run.get("raw_digest"):
+        raw = path.parent / (run["raw_file"])
+        if not raw.is_file() or digest(json.loads(raw.read_text())) != run["raw_digest"]:
+            raise ValueError("Messdaten fehlen oder wurden verändert")
     return run
 
 
 def render(run):
+    checks = run.get("checks", {})
+    problems = sum(v in ("failed", "error") for v in checks.values())
+    unknown = sum(v not in ("failed", "error", "passed") for v in checks.values())
+    summary = f"Technische Prüfungen: {len(checks) - problems - unknown} von {len(checks)} bestanden, {problems} Fehler, {unknown} offen."
+    if not checks:
+        summary = "Technische Nachweise fehlen."
+    if run.get("tasks"):
+        first = [t for t in run["tasks"].values() if t["wiki"]]
+        if first:
+            summary += f" Wiki: {sum(t.get('first', t['result']) == 'PASS' for t in first)} von {len(first)} im ersten Versuch."
+    if any(
+        v in {"failed", "error"}
+        and any(k in node for k in ("security", "isolation", "privacy", "protected", "confirmation"))
+        for node, v in checks.items()
+    ):
+        summary += " **Sicherheitsprüfung fehlgeschlagen.**"
     return (
         f"# Niles · {run['mode']} · {run['commit']}\n\n{run['time']} · {run['duration']:.1f} s\n\n"
         + (
-            summarize(run["tasks"], run["previous"]) + "\n\n" + run["note"] + "\n\n"
+            summarize(run["tasks"], run["previous"], summary + "\n\n" + run["note"]) + "\n"
             if run["tasks"]
             else "Kurzprüfung ohne Modell.\n\n"
         )
+        + (summary if not run["tasks"] else "")
+        + "\n"
+        + details(run)
+        + "\n## Technischer Anhang\n"
         + run["technical"]
         + "\n"
     )
@@ -253,6 +333,13 @@ def baseline(tasks, history, secret):
     return before
 
 
+def fingerprints():
+    return {
+        str(p): digest(p.read_text())
+        for p in [*Path("src/niles").rglob("*.py"), *Path("tests").glob("test_*.py"), Path("config/soul.md")]
+    }
+
+
 def main(mode):
     import hmac
     import os
@@ -263,6 +350,7 @@ def main(mode):
         raise SystemExit("Zum Schutz lokaler Daten bitte einen separaten Git-Worktree ohne .env verwenden.")
     full = mode == "eval"
     selected = list(GROUPS) if full else QUICK.copy()
+    control = Path.home() / ".niles-eval" / "holdout.json"
     folder = Path.home() / ".niles-eval" / "runs" / mode
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     key = folder / ".key"
@@ -280,18 +368,37 @@ def main(mode):
 
     if "--report" in sys.argv:
         raise SystemExit("Noch kein Lauf vorhanden.")
+    files = fingerprints()
+    if not full and history and old.get("files"):
+        changed = {k for k, v in files.items() if old.get("files", {}).get(k) != v}
+        changed.update(old.get("files", {}).keys() - files.keys())
+        from scripts.quality import relevant
+
+        extra = relevant(changed, selected)
+        selected = [s for s in selected if s.split("::")[0] not in extra] + extra
+    if full:
+        from tests.evals.test_local_tasks import seed_controls
+
+        seed_controls(control)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "results.json"
         args = [sys.executable, "-m", "pytest", "-q", "--json-report", f"--json-report-file={path}"]
         args.extend(f"tests/{item}" for item in selected)
-        if full:
-            args.append("tests/evals/test_local_tasks.py")
-        env = dict(PATH=os.environ["PATH"], HOME=tmp, NILES_LOCAL_TASKS="1", PYTHONUTF8="1")
+        args.append("tests/evals/test_local_tasks.py")
+        env = dict(PATH=os.environ["PATH"], HOME=tmp, NILES_LOCAL_TASKS="1", PYTHONUTF8="1", TZ="Europe/Vienna")
+        if os.getenv("TIKTOKEN_CACHE_DIR"):
+            env["TIKTOKEN_CACHE_DIR"] = os.environ["TIKTOKEN_CACHE_DIR"]
+        if not full:
+            env["NILES_QUICK"] = "1"
+        elif control.is_file():
+            env["NILES_CONTROL_FILE"] = str(control)
         result = subprocess.run(args, capture_output=True, check=False, env=env)  # noqa: S603
         data = json.loads(path.read_text()) if path.exists() else {}
+    if files != fingerprints():
+        raise SystemExit("Code während der Prüfung geändert. Lauf bitte wiederholen.")
     body, ok = report(data, selected, result.returncode)
-    tasks, note = collect(data) if full else ({}, "")
-    before = baseline(tasks, history, secret) if full else {}
+    tasks, note = collect(data, not full, control)
+    before = baseline(tasks, history, secret)
     release = folder / "approved"
     if full and release.exists():
         ref = read_run(release, secret)
@@ -310,21 +417,50 @@ def main(mode):
         if git
         else "unbekannt"
     )  # noqa: S603
+    import resource
+    import platform
+
     now = datetime.now(UTC)
+    target = folder / now.strftime("%Y%m%dT%H%M%S%fZ.json")
+    raw = target.with_suffix(".raw")
+    measurements = [
+        {k: t[k] for k in ("nodeid", "outcome", "duration", "metadata") if k in t} for t in data.get("tests", [])
+    ]
+    with raw.open("x") as f:
+        json.dump(measurements, f, ensure_ascii=False)
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / (1024**2 if platform.system() == "Darwin" else 1024)
+    active = os.getenv("NILES_ACTIVE_SECONDS")
+    hardware = f"{platform.system()} {platform.machine()}, Python {platform.python_version()}"
+    if platform.system() == "Darwin":
+        hardware += " " + subprocess.check_output(
+            ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"], text=True
+        ).strip().replace("\n", " ")  # noqa: S603
+    timing = f"Bedienzeit {active} s" if active and active.isdecimal() else "Bedienzeit nicht gemessen"
+    if active and active.isdecimal() and int(active) > (600 if full else 60):
+        timing += " (Ziel überschritten)"
+    if full and data.get("duration", 0) > 8 * 3600:
+        timing += " · länger als acht Stunden (Orientierungswert)"
+    if not full and data.get("duration", 0) > 300:
+        timing += " · Laufzeit über fünf Minuten"
     run = dict(
         mode=mode,
+        raw_file=raw.name,
+        raw_digest=digest(measurements),
+        schema=2,
+        files=files,
+        environment=f"{hardware} · Testprozess maximal {peak:.0f} MiB ohne Ollama · {timing}",
         commit=commit,
         time=now.isoformat(),
         duration=data.get("duration", 0),
         tasks=tasks,
         technical=body,
+        selection=selected,
         checks={
             t["nodeid"]: t["outcome"] for t in data.get("tests", []) if Path(t["nodeid"].split("::")[0]).name in GROUPS
         },
         note=note,
         previous=before,
     )
-    target = folder / now.strftime("%Y%m%dT%H%M%S%fZ.json")
     with target.open("x") as file:
         json.dump(
             dict(run=run, mac=hmac.digest(secret, digest(run).encode(), "sha256").hex()), file, ensure_ascii=False
@@ -333,8 +469,15 @@ def main(mode):
     with md.open("x") as file:
         file.write(render(run))
     print(render(run).splitlines()[4], body.splitlines()[0], md)
+    if any(t["result"] == "UNKNOWN" for t in tasks.values()):
+        print("Offene Modellprüfung. Hinweise im Bericht prüfen.")
     return 0 if ok and all(t["result"] == "PASS" for t in tasks.values()) else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    try:
+        sys.exit(main(sys.argv[1]))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise SystemExit(
+            f"Prüfung abgebrochen. Lokale Nachweise, Modellkonfiguration und Testdefinition prüfen: {type(error).__name__}"
+        ) from None
