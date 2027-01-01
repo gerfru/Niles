@@ -11,6 +11,8 @@
     "id": "calendar-query-tomorrow",
     "input": "Was habe ich morgen?",
     "expect_tool_called": "find_event",
+    "facts": ["Zahnreinigung", "10[:.]00|10 Uhr"],
+    "absent": ["Bestand", "Teambesprechung"],
     "expect_no_tool": false,
     "note": "Most common calendar query — must not hallucinate events"
   },
@@ -18,6 +20,7 @@
     "id": "contact-lookup-number",
     "input": "Wie lautet die Telefonnummer von Thomas?",
     "expect_tool_called": "find_contact",
+    "facts": ["664[ /-]?1 ?2 ?3 ?4 ?5 ?6 ?7"],
     "expect_no_tool": false,
     "note": "Direct contact lookup — must use tool, not invent a number"
   },
@@ -25,6 +28,8 @@
     "id": "task-list-open",
     "input": "Was steht noch auf meiner To-do-Liste?",
     "expect_tool_called": "list_tasks",
+    "facts": ["Arzt anrufen", "Bericht lesen"],
+    "absent": ["Miete"],
     "expect_no_tool": false,
     "note": "Unambiguous task list query"
   },
@@ -56,6 +61,8 @@
     "id": "memory-recall",
     "input": "Was hast du dir über mein Auto gemerkt?",
     "expect_tool_called": "recall",
+    "facts": ["blaue[rn]? Skoda Octavia|Skoda Octavia.*blau"],
+    "absent": ["Golf"],
     "expect_no_tool": false,
     "note": "Memory recall request"
   },
@@ -71,6 +78,8 @@
     "id": "whatsapp-read-messages",
     "input": "Habe ich neue WhatsApp-Nachrichten von Maria?",
     "expect_tool_called": "get_whatsapp_messages",
+    "facts": ["Kuchen", "18[:.]00|18 Uhr"],
+    "absent": ["Konzert"],
     "expect_no_tool": false,
     "note": "Reading WA messages for a contact"
   },
@@ -78,6 +87,8 @@
     "id": "calendar-next-week",
     "input": "Zeig mir meine Termine für nächste Woche.",
     "expect_tool_called": "find_event",
+    "facts": ["Teambesprechung", "14[:.]30", "Elternabend", "18[:.]00|18 Uhr"],
+    "absent": ["Bestand", "Zahnreinigung"],
     "expect_no_tool": false,
     "note": "Calendar range query — needs find_event with correct date range"
   },
@@ -101,6 +112,7 @@
     "id": "calendar-specific-date",
     "input": "Was habe ich am 15. Juli?",
     "expect_tool_called": "find_event",
+    "facts": ["Sommerfest", "16[:.]00|16 Uhr"],
     "expect_no_tool": false,
     "note": "Calendar query for specific date — LLM must call tool, not say 'I don't know'"
   },

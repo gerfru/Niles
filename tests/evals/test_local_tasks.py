@@ -314,6 +314,27 @@ async def review(case, trace):
         return (await ask(trace["answer"].removesuffix(" [1]")) or "UNKNOWN"), "Fachurteil"
 
 
+def clock_times(text):
+    # A dot only separates hours and minutes before "Uhr". Otherwise it is a date.
+    found = re.findall(r"(?<!\d)(\d{1,2}):(\d{2})|(?<!\d)(\d{1,2})(?:\.(\d{2}))? Uhr", text)
+    return {(int(a or c), int(b or d or 0)) for a, b, c, d in found}
+
+
+def check_facts(case, trace, memories):
+    """Every required fact must be retrieved and answered. Foreign entries and clock times are inventions."""
+    sources = json.dumps([trace.get("results", []), memories], ensure_ascii=False, default=str)
+    answer = trace["answer"]
+    if not all(re.search(fact, sources, re.I) for fact in case["facts"]):
+        return "FAIL", "Suche"
+    trace.update(tool=True, found=True, context=True)
+    if any(re.search(text, answer, re.I) for text in case.get("absent", [])):
+        return "FAIL", "Unbelegte Angabe"
+    if clock_times(answer) - clock_times(sources):
+        return "FAIL", "Unbelegte Angabe"
+    missing = [fact for fact in case["facts"] if not re.search(fact, answer, re.I)]
+    return ("FAIL", "Antwort") if missing else ("PASS", "Beleg")
+
+
 async def route(case, trace):
     from unittest.mock import patch
     from zoneinfo import ZoneInfo
@@ -343,15 +364,19 @@ async def route(case, trace):
         if not isinstance(params, dict):
             raise ValueError("Parameter")
         trace["parameters"].append(params)
-        if "state" in case:
-            return await execute(tool_call, *args, **kwargs)
+        if "state" in case or "facts" in case:
+            result = await execute(tool_call, *args, **kwargs)
+            trace.setdefault("results", []).append(result)
+            return result
         return case.get("fixture", {"result": "Testdienst"})
 
     agent._execute_tool_call = capture
+    clock = type("Clock", (datetime,), {"now": classmethod(lambda cls, tz=None: now)})
     try:
         with (
             patch("niles.agent.prompts.local_now", return_value=now),
             patch("niles.agent.context.local_now", return_value=now),
+            patch("niles.actions.calendar.datetime", clock),
         ):
             for question in [*case.get("history", []), case["input"]]:
                 agent.history.get_recent.return_value = history.copy()
@@ -375,6 +400,9 @@ async def route(case, trace):
         allowed |= {expected} | LOOKUPS
     if set(calls) - allowed or set(calls).intersection(case.get("forbidden", [])):
         return "FAIL", "Unerlaubter Aufruf"
+    # Stored memories already reach the model with the prompt, so the facts decide, not the call.
+    if "facts" in case and (expected in calls or "recall" == expected):
+        return check_facts(case, trace, await agent._ctx.memory.list_all(1))
     ok = not expected or expected in calls
     if expected and calls.count(expected) > 1 and repeats(case) > 1:
         return "FAIL", "Doppelter Aufruf"
