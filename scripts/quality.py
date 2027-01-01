@@ -67,7 +67,7 @@ def ability(case):
 
 def dimensions(case):
     fields = "FSP"
-    if "expected" in case or "answer" in case:
+    if case.keys() & {"expected", "answer", "facts"}:
         fields += "IV"
     return fields
 
@@ -153,13 +153,15 @@ def findings(tasks):
             trace, stage = row["trace"], row["stage"]
             expected = (
                 case.get("state")
+                or case.get("facts")
                 or case.get("parameters")
                 or case.get("expect_tool_called")
                 or case.get("answer")
                 or case.get("expected")
                 or "Enthaltung"
             )
-            actual = trace.get("answer") if task["wiki"] or stage == "Antwort" else trace.get("calls")
+            answered = task["wiki"] or stage in ("Antwort", "Unbelegte Angabe")
+            actual = trace.get("answer") if answered else trace.get("calls")
             if stage == "Endzustand":
                 actual = trace.get("change")
             if stage == "Parameter":

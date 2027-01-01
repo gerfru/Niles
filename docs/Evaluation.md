@@ -26,8 +26,10 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
 
 ## Was zählt?
 
-- Funktion und Verlässlichkeit. Lesefälle prüfen die Werkzeugwahl mit isolierten
-  Testdiensten. Schreibaufträge laufen durch die echte Werkzeuglogik bis zum
+- Funktion und Verlässlichkeit. Lesefälle fragen synthetische
+  Kalender, Aufgaben, Kontakte, Erinnerungen und Nachrichten ab. Die verlangten Fakten müssen
+  in den Quellen und in der Antwort stehen. Fremde Einträge und nicht belegte Uhrzeiten
+  sind Fehler. Andere erfundene Angaben erkennt die Prüfung nur, wenn `absent` sie nennt. Schreibaufträge laufen durch die echte Werkzeuglogik bis zum
   synthetischen Speicher. Erst nach „ja“ darf sich genau ein Datensatz wie
   verlangt ändern. Alle übrigen bleiben gleich.
   Eigene Kontakte, Termine, Aufgaben oder Erinnerungen vorher nachzuschlagen ist erlaubt. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
@@ -78,7 +80,9 @@ Testdienstes, `parameters` verbindliche Argumente, `forbidden` ausgeschlossene
 Aufrufe und `answer` erlaubte Antworten. Schreibaufträge brauchen `state` mit
 Speicher und regulären Ausdrücken je Feld, etwa
 `{"tasks":{"title":"Milch kaufen","due_date":""}}`. Ein leerer Ausdruck verlangt ein
-leeres Feld. Die Ausgangsdaten stehen in `tests/evals/world.py`. Die Bezugszeit `clock` gilt in Wien.
+leeres Feld. Lesefälle brauchen `facts` mit den
+verlangten Angaben und bei Bedarf `absent` mit Angaben, die nicht vorkommen dürfen.
+Die Ausgangsdaten stehen in `tests/evals/world.py`. Die Bezugszeit `clock` gilt in Wien.
 Die Beispiele `calendar-boundary` und `wiki-travel` zeigen beide Falltypen.
 Neue technische Module einer Fähigkeit in `scripts/quality.py` zuordnen.
 Bei Bedarf `"risk":true` oder `"unstable":true` ergänzen. Nur synthetische Eingaben.
