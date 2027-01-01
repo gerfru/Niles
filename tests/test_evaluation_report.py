@@ -330,3 +330,14 @@ def test_comparison_ignores_unrelated_case_changes(monkeypatch):
     cases[0]["input"] = "changed"
     second, _ = collect(data)
     assert first["a"]["sig"] != second["a"]["sig"] and first["b"]["sig"] == second["b"]["sig"]
+
+
+def test_quick_selection_never_filters_shared_fixtures(monkeypatch):
+    from tests.evals import test_local_tasks as local
+
+    monkeypatch.setenv("NILES_LOCAL_TASKS", "1")
+    monkeypatch.setenv("NILES_QUICK", "1")
+    original = [c["id"] for c in local.CASES]
+    chosen = [c["id"] for c in local.selected_cases()]
+    assert "wiki-room" in chosen and "wiki-travel" not in chosen
+    assert "wiki-travel" in original and [c["id"] for c in local.CASES] == original

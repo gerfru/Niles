@@ -361,7 +361,7 @@ def main(mode):
     if "--report" in sys.argv:
         raise SystemExit("Noch kein Lauf vorhanden.")
     files = fingerprints()
-    if not full and history:
+    if not full and history and old.get("files"):
         changed = {k for k, v in files.items() if old.get("files", {}).get(k) != v}
         changed.update(old.get("files", {}).keys() - files.keys())
         from scripts.quality import relevant

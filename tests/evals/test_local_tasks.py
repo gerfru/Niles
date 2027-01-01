@@ -65,11 +65,13 @@ def private_cases(path):
     return [dict(c, id="blind-" + str(i), holdout=True) for i, c in enumerate(items, 1)]
 
 
-if os.environ.get("NILES_LOCAL_TASKS") == "1":
-    if os.getenv("NILES_CONTROL_FILE"):
-        CASES.extend(private_cases(Path(os.environ["NILES_CONTROL_FILE"])))
+def selected_cases():
+    if os.getenv("NILES_LOCAL_TASKS") != "1":
+        return CASES
     if os.getenv("NILES_QUICK") == "1":
-        CASES = [c for c in CASES if quick_case(c)]
+        return [c for c in CASES if quick_case(c)]
+    path = os.getenv("NILES_CONTROL_FILE")
+    return CASES + private_cases(Path(path)) if path else CASES
 
 
 PAGES = [
@@ -411,7 +413,7 @@ async def measure(case, trace):
 
 @pytest.mark.llm_eval
 @pytest.mark.skipif(os.getenv("NILES_LOCAL_TASKS") != "1", reason="make eval")
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
+@pytest.mark.parametrize("case", selected_cases(), ids=lambda c: c["id"])
 async def test_local_task(case, json_metadata):
     attempts = []
     json_metadata.update(task=case["id"], attempts=attempts)
