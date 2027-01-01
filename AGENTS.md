@@ -46,7 +46,7 @@ verified acceptance; missing measurements are not a pass.
 ## Niles Evaluation
 
 For `Eval` requests, use this section instead of the product workflow above.
-Reply in German. Read [evaluation](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/README.md) and
+Reply in German. Read [evaluation](docs/Evaluation.md) and
 [known findings](docs/OPEN-ISSUES.md). Check GitHub issues, dependencies,
 comments, branches, PRs and CI for **Niles Evaluation Simplification**.
 If the relevant issue or its acceptance criteria are missing, report the gap.
