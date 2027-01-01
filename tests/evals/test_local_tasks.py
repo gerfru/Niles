@@ -19,7 +19,7 @@ from niles.config import DIALOG_MODEL
 from niles.outline_store import Connection, Hit
 from niles.sync.outline import MODEL, embed_passages, passages
 from tests.evals.agent import make_eval_agent
-from tests.evals.world import attach, matches
+from tests.evals.world import attach, attach_mcp, matches
 
 URL = "http://127.0.0.1:11434"
 ORIGIN = "https://wiki.example.invalid"
@@ -342,6 +342,7 @@ async def route(case, trace):
     agent = make_eval_agent(URL + "/v1")
     world = attach(agent)
     before = deepcopy(world)
+    await attach_mcp(agent)
     now = datetime.fromisoformat(case.get("clock", "2026-01-05T09:00:00")).replace(tzinfo=ZoneInfo("Europe/Vienna"))
     trace["clock"] = now.isoformat()
     trace["parameters"] = []
@@ -380,7 +381,9 @@ async def route(case, trace):
         ):
             for question in [*case.get("history", []), case["input"]]:
                 agent.history.get_recent.return_value = history.copy()
-                answer = await agent.process_event({"from": "web-user-1", "content": question, "metadata": {}})
+                answer = await agent.process_event(
+                    {"type": "web", "from": "web-user-1", "content": question, "metadata": {}}
+                )
                 history.extend([dict(role="user", content=question), dict(role="assistant", content=answer)])
             if "state" in case:
                 trace["early"] = world != before
