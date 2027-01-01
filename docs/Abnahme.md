@@ -27,7 +27,7 @@ die das Projekt kennt. Das ersetzt keine Person.
 | 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | belegt, Bewerter bleibt ausgeschaltet |
 | 17 | Normal einmal, riskant und instabil dreimal | `test_only_risky_and_unstable_tasks_repeat` | belegt |
 | 18 | Jede Kennzahl beantwortet eine Frage | [Kennzahlen](#kennzahlen) | bestätigt am 1. Januar 2027 |
-| 19 | Laufzeit und Bedienzeit dokumentiert | Kurzlauf 42 s (Ziel 5 min), Volltest 7:34 min (Ziel über Nacht), höchstens 332 MiB ohne Ollama | Laufzeit belegt, Bedienzeit offen |
+| 19 | Laufzeit und Bedienzeit dokumentiert | Kurzlauf 42 s, mit acht Aufgaben 2:01 min (Ziel 5 min), Volltest 7:52 min bei 45 Aufgaben (Ziel über Nacht), höchstens 332 MiB ohne Ollama | Laufzeit belegt, am 1. Januar 2027 vom Projektinhaber akzeptiert. Bedienzeit nicht gestoppt |
 
 ## KI-Bewerter
 
