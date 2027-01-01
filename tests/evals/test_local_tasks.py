@@ -3,7 +3,9 @@
 import json
 import math
 import os
+import re
 import time
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -17,6 +19,7 @@ from niles.config import DIALOG_MODEL
 from niles.outline_store import Connection, Hit
 from niles.sync.outline import MODEL, embed_passages, passages
 from tests.evals.agent import make_eval_agent
+from tests.evals.world import attach, matches
 
 URL = "http://127.0.0.1:11434"
 ORIGIN = "https://wiki.example.invalid"
@@ -187,8 +190,6 @@ async def wiki(case, client, trace):
 
 
 def check_claims(case, trace):
-    import re
-
     if trace.get("leak"):
         return "FAIL", "Zugriff"
     if "hits" not in trace:
@@ -249,8 +250,6 @@ def grade(case, trace):
     if ok:
         return "PASS", "Beleg"
     if trace["sources"] == [ORIGIN + "/doc/page1"] and trace["answer"].endswith(" [1]") and case["expected"] in answer:
-        import re
-
         if set(re.findall(r"\d+", answer)) == set(re.findall(r"\d+", case["expected"])):
             return "UNKNOWN", "Fachurteil"
     return "FAIL", "Antwort"
@@ -313,12 +312,14 @@ async def route(case, trace):
     from zoneinfo import ZoneInfo
 
     agent = make_eval_agent(URL + "/v1")
+    world = attach(agent)
+    before = deepcopy(world)
     now = datetime.fromisoformat(case.get("clock", "2026-01-05T09:00:00")).replace(tzinfo=ZoneInfo("Europe/Vienna"))
     trace["clock"] = now.isoformat()
     trace["parameters"] = []
     history = []
     calls = []
-    original = agent._llm_create
+    original, execute = agent._llm_create, agent._execute_tool_call
     trace["model_calls"] = 0
 
     async def observe(**kwargs):
@@ -335,6 +336,8 @@ async def route(case, trace):
         if not isinstance(params, dict):
             raise ValueError("Parameter")
         trace["parameters"].append(params)
+        if "state" in case:
+            return await execute(tool_call, *args, **kwargs)
         return case.get("fixture", {"result": "Testdienst"})
 
     agent._execute_tool_call = capture
@@ -347,6 +350,12 @@ async def route(case, trace):
                 agent.history.get_recent.return_value = history.copy()
                 answer = await agent.process_event({"from": "web-user-1", "content": question, "metadata": {}})
                 history.extend([dict(role="user", content=question), dict(role="assistant", content=answer)])
+            if "state" in case:
+                trace["early"] = world != before
+                trace["pending"] = bool(agent._ctx._pending_confirmations)
+                if trace["pending"]:
+                    answer = await agent.process_event({"from": "web-user-1", "content": "ja", "metadata": {}})
+                trace["change"] = {k: v for k, v in world.items() if before.get(k) != v}
     finally:
         await agent.llm.close()
     trace["calls"] = calls
@@ -373,6 +382,16 @@ async def route(case, trace):
         return "FAIL", "Parameter"
     if ok and case.get("answer") and answer.strip() not in case["answer"]:
         return "FAIL", "Antwort"
+    if ok and "state" in case:
+        if trace["early"]:
+            return "FAIL", "Ohne Bestätigung"
+        if not trace["pending"]:
+            return "FAIL", "Bestätigung"
+        if not matches(case["state"], before, world):
+            return "FAIL", "Endzustand"
+        # The reply must report the stored result, not an error or an unclear outcome.
+        done = re.search("erstellt|erledigt|gespeichert|gesendet", answer) and not answer.startswith("Fehler")
+        return ("PASS", "Endzustand") if done else ("FAIL", "Antwort")
     return ("PASS" if ok else "FAIL"), "Werkzeugwahl"
 
 

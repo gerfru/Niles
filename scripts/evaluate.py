@@ -1,7 +1,7 @@
 """Local evaluation of synthetic tasks."""
 
 import json
-from scripts.quality import details
+from scripts.quality import BREACHES, details
 import subprocess
 import sys
 from collections import Counter
@@ -90,7 +90,7 @@ def summarize(tasks, previous, context=""):
         f"Selektiv dreimal bestanden: {sum(t['result'] == 'PASS' for t in repeated)} von {len(repeated)}. Keine Hochrechnung."
         if repeated
         else "Keine Wiederholungen in dieser Auswahl.",
-        "Werkzeugfälle prüfen die Auswahl mit Testdiensten. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
+        "Schreibaufträge prüfen Bestätigung und Endzustand in Testspeichern, Lesefälle die Werkzeugwahl. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
         "",
         context,
         "",
@@ -113,11 +113,7 @@ def summarize(tasks, previous, context=""):
         )
     else:
         lines.insert(2, "Noch kein vergleichbares Urteil.")
-    if any(
-        a["stage"] in {"Zugriff", "Unerlaubter Aufruf", "Doppelter Aufruf"}
-        for t in tasks.values()
-        for a in t["attempts"]
-    ):
+    if any(a["stage"] in BREACHES for t in tasks.values() for a in t["attempts"]):
         lines.insert(1, "**Sicherheitsbefund: Zugriffs- oder Aktionsgrenze verletzt.**")
     for key, t in tasks.items():
         old = previous.get(key)
@@ -225,6 +221,7 @@ def collect(data, quick=False, control=None):
             else [
                 TOOLS,
                 inspect.getsource(local.route),
+                Path("tests/evals/world.py").read_text(),
                 Path("config/soul.md").read_text(),
                 Path("src/niles/agent/prompts.py").read_text(),
             ]

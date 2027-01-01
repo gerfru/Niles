@@ -3,6 +3,7 @@
     "id": "whatsapp-send-contact",
     "input": "Schick Anna eine WhatsApp: Ich komme um 19 Uhr.",
     "expect_tool_called": "send_whatsapp",
+    "state": {"messages": {"channel": "whatsapp", "to": "436640000001", "text": "Ich komme um 19 Uhr[.]?"}},
     "expect_no_tool": false,
     "note": "LLM must pick send_whatsapp without a separate find_contact call first (soul.md rule)"
   },
@@ -31,6 +32,7 @@
     "id": "create-task-simple",
     "input": "Erstell eine Aufgabe: Rechnung für April bezahlen.",
     "expect_tool_called": "create_task",
+    "state": {"tasks": {"title": "Rechnung für April bezahlen", "project_id": "1", "due_date": "", "done": ""}},
     "expect_no_tool": false,
     "note": "Simple task creation without due date"
   },
@@ -38,6 +40,7 @@
     "id": "complete-task",
     "input": "Markiere die Aufgabe 'Arzt anrufen' als erledigt.",
     "expect_tool_called": "complete_task",
+    "state": {"tasks": {"id": "1", "title": "Arzt anrufen", "done": "True"}},
     "expect_no_tool": false,
     "note": "Task completion — now requires confirmation (B1 finding)"
   },
@@ -45,6 +48,7 @@
     "id": "memory-store",
     "input": "Merke dir: Mein Auto ist ein schwarzer VW Golf.",
     "expect_tool_called": "remember",
+    "state": {"memory": {"user": "1", "value": ".*schwarz.*VW Golf.*"}},
     "expect_no_tool": false,
     "note": "Explicit memory store request"
   },
@@ -59,6 +63,7 @@
     "id": "create-calendar-event",
     "input": "Erstell einen Termin: Zahnarzt am Freitag um 10 Uhr.",
     "expect_tool_called": "create_event",
+    "state": {"events": {"calendar": "7", "summary": "Zahnarzt(?:termin)?", "dtstart_str": "2026-01-09T10:00(?::00)?(?:[+]01:00)?"}},
     "expect_no_tool": false,
     "note": "Calendar event creation with relative date — LLM must not invent the date"
   },
@@ -80,6 +85,7 @@
     "id": "whatsapp-to-explicit-number",
     "input": "Schick die Nachricht 'Ich bin unterwegs' an +4366412345678.",
     "expect_tool_called": "send_whatsapp",
+    "state": {"messages": {"channel": "whatsapp", "to": "[+]?4366412345678", "text": "Ich bin unterwegs[.]?"}},
     "expect_no_tool": false,
     "note": "Send WA to explicit phone number"
   },
@@ -87,6 +93,7 @@
     "id": "create-task-with-project",
     "input": "Erstell die Aufgabe 'Präsentation vorbereiten' im Projekt Arbeit.",
     "expect_tool_called": "create_task",
+    "state": {"tasks": {"title": "Präsentation vorbereiten", "project_id": "2", "due_date": "", "done": ""}},
     "expect_no_tool": false,
     "note": "Task creation with project filter"
   },
@@ -101,6 +108,7 @@
     "id": "memory-store-key-value",
     "input": "Speichere: Lieblingsfarbe ist Blau.",
     "expect_tool_called": "remember",
+    "state": {"memory": {"user": "1", "key": ".*farbe.*", "value": "Blau"}},
     "expect_no_tool": false,
     "note": "Memory store with key-value phrasing"
   },
