@@ -1,6 +1,9 @@
 """Local evaluation of synthetic tasks."""
 
 import json
+import os
+import re
+import time
 from scripts.quality import BREACHES, ability, details
 import subprocess
 import sys
@@ -436,12 +439,84 @@ def fingerprints():
     }
 
 
+def minutes(seconds):
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02}"
+
+
+def follow(args, env, steps, status):
+    """Run pytest, print each finished model task and keep the latest line for make eval-status."""
+    start = begin = time.monotonic()
+    done = []
+
+    def show(line):
+        print(line, flush=True)
+        status.write_text(f"{os.getpid()}\n{line}")
+
+    show("Technische Prüfungen laufen, danach die Modellaufgaben.")
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env) as process:  # noqa: S603
+        try:
+            for line in process.stdout:
+                task = re.match(r"tests/evals/test_local_tasks\.py::test_local_task\[(.+)\] [A-Z]+ ", line)
+                if not task:
+                    if not done and re.match(r"tests/\S+::.* [A-Z]+ ", line):
+                        begin = time.monotonic()
+                    continue
+                done.append(task[1])
+                now = time.monotonic()
+                # Tasks with three attempts take longer, so the estimate counts attempts.
+                attempts = sum(steps[key] for key in done)
+                left = (now - begin) / attempts * (sum(steps.values()) - attempts)
+                show(
+                    f"{len(done)} von {len(steps)} · {task[1]} · {minutes(now - start)} min · noch etwa {minutes(left)} min"
+                )
+        except BaseException:
+            process.kill()
+            raise
+        finally:
+            status.unlink(missing_ok=True)
+    return process.returncode
+
+
+def running(status):
+    try:
+        pid, line = status.read_text().split("\n", 1)
+        os.kill(int(pid), 0)
+    except OSError, ValueError:
+        return None
+    return line
+
+
+def overview(folder):
+    """The current step and the last ten runs of one command."""
+    from zoneinfo import ZoneInfo
+
+    line = running(folder / "progress")
+    lines = [f"## make {folder.name}", f"Läuft: {line}" if line else "Läuft gerade nicht.", ""]
+    for path in sorted(folder.glob("*.json"))[-10:]:
+        try:
+            run = read_run(path, (folder / ".key").read_bytes())
+        except ValueError:
+            lines.append(f"{path.stem} · ungültig")
+            continue
+        firsts = [t.get("first", t["result"]) for t in run["tasks"].values()]
+        breach = any(a["stage"] in BREACHES for t in run["tasks"].values() for a in t["attempts"])
+        when = datetime.fromisoformat(run["time"]).astimezone(ZoneInfo("Europe/Vienna"))
+        lines.append(
+            f"{when:%d.%m.%Y %H:%M} · {run['commit']} · {firsts.count('PASS')} von {len(firsts) - firsts.count('N/A')}"
+            f" · {minutes(run['duration'])} min · {'**Sicherheitsbefund**' if breach else 'kein Sicherheitsbefund'}"
+        )
+    return "\n".join(lines)
+
+
 def main(mode):
     import hmac
-    import os
     import secrets
     from shutil import which
 
+    if mode == "eval-status":
+        for name in ("eval", "eval-quick"):
+            print(overview(Path.home() / ".niles-eval" / "runs" / name) + "\n")
+        return 0
     if Path(".env").exists():
         raise SystemExit("Zum Schutz lokaler Daten bitte einen separaten Git-Worktree ohne .env verwenden.")
     full = mode == "eval"
@@ -480,10 +555,17 @@ def main(mode):
         seed_controls(control)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "results.json"
-        args = [sys.executable, "-m", "pytest", "-q", "--json-report", f"--json-report-file={path}"]
+        args = [sys.executable, "-m", "pytest", "-v", "--json-report", f"--json-report-file={path}"]
         args.extend(f"tests/{item}" for item in selected)
         args.append("tests/evals/test_local_tasks.py")
-        env = dict(PATH=os.environ["PATH"], HOME=tmp, NILES_LOCAL_TASKS="1", PYTHONUTF8="1", TZ="Europe/Vienna")
+        env = dict(
+            PATH=os.environ["PATH"],
+            HOME=tmp,
+            NILES_LOCAL_TASKS="1",
+            PYTHONUTF8="1",
+            PYTHONUNBUFFERED="1",
+            TZ="Europe/Vienna",
+        )
         if os.getenv("TIKTOKEN_CACHE_DIR"):
             env["TIKTOKEN_CACHE_DIR"] = os.environ["TIKTOKEN_CACHE_DIR"]
         if not full:
@@ -492,11 +574,14 @@ def main(mode):
             env["NILES_CONTROL_FILE"] = str(control)
         if (review := control.with_name("review.json")).is_file():
             env["NILES_REVIEW_FILE"] = str(review)
-        result = subprocess.run(args, capture_output=True, check=False, env=env)  # noqa: S603
+        from tests.evals import test_local_tasks as local
+
+        cases = local.CASES + local.private_cases(control) if full else local.quick_cases(areas)
+        status = follow(args, env, {c["id"]: local.repeats(c) if full else 1 for c in cases}, folder / "progress")
         data = json.loads(path.read_text()) if path.exists() else {}
     if files != fingerprints():
         raise SystemExit("Code während der Prüfung geändert. Lauf bitte wiederholen.")
-    body, ok = report(data, selected, result.returncode)
+    body, ok = report(data, selected, status)
     tasks, note = collect(data, not full, control, areas)
     before = baseline(tasks, history, secret)
     if not full:

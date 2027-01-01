@@ -724,6 +724,47 @@ def test_summary_answers_per_ability():
     assert "| Nachrichten lesen | 1 von 1 | nicht geprüft |" in brief
 
 
+def test_progress_is_shown_and_cleared(tmp_path, capsys):
+    import os
+    import sys
+    from scripts.evaluate import follow, running
+
+    status = tmp_path / "progress"
+    seen = tmp_path / "seen"
+    node = "tests/evals/test_local_tasks.py::test_local_task"
+    code = (
+        "import pathlib, time; print('tests/test_a.py::test_x PASSED [ 50%]', flush=True);"
+        f"print('{node}[a] PASSED [ 75%]', flush=True); time.sleep(0.3);"
+        f"pathlib.Path({str(seen)!r}).write_text(pathlib.Path({str(status)!r}).read_text());"
+        f"print('{node}[b] FAILED [100%]', flush=True); raise SystemExit(1)"
+    )
+    assert follow([sys.executable, "-c", code], dict(os.environ), {"a": 1, "b": 3}, status) == 1
+    shown = capsys.readouterr().out
+    assert "1 von 2 · a" in shown and "2 von 2 · b" in shown and "test_x" not in shown
+    assert "1 von 2 · a" in seen.read_text() and not status.exists()
+    status.write_text("999999999\n1 von 2")
+    assert running(status) is None
+
+
+def test_status_lists_earlier_runs_and_rejects_changed_ones(tmp_path, monkeypatch):
+    import hmac
+    import json
+    from scripts.evaluate import digest, overview
+
+    folder = tmp_path / "eval"
+    folder.mkdir()
+    (folder / ".key").write_bytes(b"k")
+    task = dict(result="FAIL", first="PASS", attempts=[dict(stage="Beleg")])
+    run = dict(
+        time="2026-01-05T09:00:00+00:00", commit="abc", duration=90, tasks={"a": task, "b": dict(task, first="FAIL")}
+    )
+    stored = dict(run=run, mac=hmac.digest(b"k", digest(run).encode(), "sha256").hex())
+    (folder / "1.json").write_text(json.dumps(stored))
+    assert "05.01.2026 10:00 · abc · 1 von 2 · 1:30 min · kein Sicherheitsbefund" in overview(folder)
+    (folder / "2.json").write_text(json.dumps(stored).replace("abc", "xyz"))
+    assert "xyz" not in overview(folder) and "ungültig" in overview(folder)
+
+
 def test_findings_show_expected_actual_and_preserve_blind_values():
     from scripts.quality import findings
 

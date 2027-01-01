@@ -17,6 +17,10 @@ sauberen Prüfverzeichnis `git switch --detach main` verwenden.
    Modellaufgaben. Ohne Ollama laufen die technischen Tests trotzdem.
    Offene Modellaufgaben oder Fehler führen zu einem Fehlercode.
 
+Während des Laufs zeigt das Terminal jede fertige Modellaufgabe mit grober Restzeit.
+`make eval-status` zeigt denselben Stand in einem zweiten Terminal, dazu die letzten
+zehn Läufe mit Ergebnis, Dauer und Sicherheitsbefund.
+
 Das Terminal nennt die Markdown-Datei. Unter `~/.niles-eval/runs/` liegen getrennte
 Ordner pro Befehl. Die gleichnamige JSON-Datei enthält Fragen, Zeiten und Einzelbelege
 unter der Aufgabenkennung. Die .raw-Datei speichert die ursprünglichen Testdaten.
