@@ -32,7 +32,7 @@ FEATURES = {
     "Dialog und Werkzeugwahl": "core context_budget message_dispatch",
     "Outline": "outline",
     "Notion": "notion_embeddings notion_rag_prompt notion_retriever notion_summarizer notion_sync notion_tool notion_web",
-    "Websuche und Seitenabruf": "search_mcp fetch_mcp network",
+    "Websuche und Seitenabruf": "search_mcp fetch_mcp network web_consent",
     "Wetter": "weather_action weather_mcp",
     "Werkzeugdienste": "mcp",
     "Projekte und Verlauf": "project_store project_instructions chat_store",
