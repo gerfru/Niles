@@ -10,16 +10,15 @@ class TestContactStore:
     async def test_find_fails_closed_without_user_id(self):
         pool = AsyncMock()
         store = ContactStore(pool)
-        result = await store.find_contact_row("Anna", user_id=None)
-        assert result is None
-        pool.fetchrow.assert_not_called()  # data layer never queries unscoped
+        result = await store.find_contact_rows("Anna", user_id=None)
+        assert result == []
+        pool.fetch.assert_not_called()  # data layer never queries unscoped
 
     async def test_find_scopes_query_to_user(self):
         pool = AsyncMock()
-        pool.fetchrow.return_value = None
         store = ContactStore(pool)
-        await store.find_contact_row("Anna", user_id=42)
-        assert 42 in pool.fetchrow.call_args.args
+        await store.find_contact_rows("Anna", user_id=42)
+        assert 42 in pool.fetch.call_args.args
 
     async def test_count_and_last_sync_scoped(self):
         pool = AsyncMock()

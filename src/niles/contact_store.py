@@ -163,8 +163,8 @@ class ContactStore:
             await self.pool.execute("DELETE FROM contacts")
             logger.info("All contacts cleared")
 
-    async def find_contact_row(self, name: str, *, user_id: int | None) -> Mapping | None:
-        """Find the best-matching contact row, scoped to the user.
+    async def find_contact_rows(self, name: str, *, user_id: int | None) -> Sequence[Mapping]:
+        """Find up to 11 matching contact rows, best first, scoped to the user.
 
         Fails closed: without a ``user_id`` no lookup runs, so an unresolved
         chat context can never read another user's contacts.
@@ -174,8 +174,8 @@ class ContactStore:
         partial full_name matches.
         """
         if user_id is None:
-            logger.warning("find_contact_row called without user_id — failing closed (no lookup)")
-            return None
+            logger.warning("find_contact_rows called without user_id — failing closed (no lookup)")
+            return []
 
         words = name.split()
         if len(words) > 1:
@@ -209,11 +209,11 @@ class ContactStore:
                         ELSE 4
                     END,
                     full_name ASC
-                LIMIT 1
+                LIMIT 11
             """
-            return await self.pool.fetchrow(query, *params)
+            return await self.pool.fetch(query, *params)
 
-        return await self.pool.fetchrow(
+        return await self.pool.fetch(
             """
             SELECT id, full_name, first_name, last_name,
                    phone_primary, phone_mobile, phone_work, email
@@ -230,9 +230,23 @@ class ContactStore:
                     ELSE 4
                 END,
                 full_name ASC
-            LIMIT 1
+            LIMIT 11
             """,
             name,
+            user_id,
+        )
+
+    async def phone_names(self, user_id: int) -> Sequence[Mapping]:
+        """Return full_name and number for every stored number of the user's contacts."""
+        return await self.pool.fetch(
+            """
+            SELECT c.full_name, p.number FROM contacts c JOIN contact_phones p ON p.contact_id = c.id
+            WHERE c.user_id = $1
+            UNION
+            SELECT c.full_name, n.number
+            FROM contacts c, unnest(ARRAY[c.phone_mobile, c.phone_primary, c.phone_work]) AS n(number)
+            WHERE c.user_id = $1 AND n.number <> ''
+            """,
             user_id,
         )
 

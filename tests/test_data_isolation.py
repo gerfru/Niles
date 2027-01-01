@@ -45,18 +45,18 @@ class TestContactsFailClosed:
         result = await action.find_by_name("Thomas", user_id=None)
 
         assert result is None
-        pool.fetchrow.assert_not_called()
+        pool.fetch.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_scoped_query_includes_user_id(self):
         pool = AsyncMock()
-        pool.fetchrow.return_value = None
+        pool.fetch.return_value = []
         action = ContactsAction(ContactStore(pool))
 
         await action.find_by_name("Thomas", user_id=42)
 
         # user_id is passed as the final bind parameter of the scoped query
-        args = pool.fetchrow.call_args.args
+        args = pool.fetch.call_args.args
         assert 42 in args
 
 

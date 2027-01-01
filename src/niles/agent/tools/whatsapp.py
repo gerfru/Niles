@@ -2,11 +2,12 @@
 """WhatsApp tools: send_whatsapp and get_whatsapp_messages."""
 
 import logging
-import time
 
+from ...actions.contacts import AmbiguousContact, normalize_phone
 from ...actions.message_dispatch import SEND_OTHERS_DISABLED, message_confirmation
 from . import ToolContext, register_tool
 from .formatting import format_message_transcript
+from .recipient import ask_number, recipient_label
 
 logger = logging.getLogger(__name__)
 
@@ -15,36 +16,26 @@ logger = logging.getLogger(__name__)
 async def handle_send_whatsapp(args: dict, chat_id: str, ctx: ToolContext) -> dict:
     to = args["to"]
     text = args["text"]
-    resolved_number: str
 
     # 1. Contact resolution (if name instead of number)
     if not to.replace("+", "").replace(" ", "").isdigit():
-        contact = await ctx.contacts.find_by_name(to, user_id=ctx.user_id)
+        try:
+            contact = await ctx.contacts.find_by_name(to, user_id=ctx.user_id)
+        except AmbiguousContact as exc:
+            return ask_number(ctx, chat_id, "send_whatsapp", text, exc.contacts, more=exc.more)
         if not contact:
             return {"error": f"Kontakt '{args['to']}' nicht gefunden"}
-        phones = contact.get("phones", [])
-        if len(phones) > 1:
-            # Multiple numbers — store state and ask user to choose
-            ctx.pending_phone_choices[chat_id] = {
-                "phones": phones,
-                "text": text,
-                "contact_name": contact["full_name"],
-                "owner_id": ctx.user_id,
-                "expires_at": time.monotonic() + 300,
-            }
-            lines = [f"Es gibt mehrere Nummern für {contact['full_name']}:"]
-            for i, p in enumerate(phones, 1):
-                lines.append(f"{i}. 00{p['number']} ({p['type']})")
-            return {"choose_phone": "\n".join(lines)}
+        if len(contact.get("phones", [])) > 1:
+            return ask_number(ctx, chat_id, "send_whatsapp", text, [contact])
         resolved_phone = contact.get("phone")
         if not resolved_phone:
             return {"error": f"Kontakt '{args['to']}' hat keine Telefonnummer"}
         resolved_number = resolved_phone
     else:
-        resolved_number = to
+        resolved_number = normalize_phone(to, ctx.config.phone_country_code)
 
     # 2. Policy (self-check + feature gate) lives in MessageDispatch
-    _, allowed = await ctx.dispatch.policy("whatsapp", resolved_number, chat_id)
+    is_self, allowed = await ctx.dispatch.policy("whatsapp", resolved_number, chat_id)
     if not allowed:
         logger.info("send_whatsapp to others disabled via feature flag")
         return {"error": SEND_OTHERS_DISABLED}
@@ -53,7 +44,7 @@ async def handle_send_whatsapp(args: dict, chat_id: str, ctx: ToolContext) -> di
     instance = await ctx.resolve_wa_instance(chat_id)
 
     # Store pending confirmation and ask user
-    display_to = f"{to} ({resolved_number})" if to != resolved_number else resolved_number
+    display_to = await recipient_label(ctx, resolved_number, is_self)
     ctx.pending_confirmations[chat_id] = message_confirmation(
         chat_id,
         action="send_whatsapp",

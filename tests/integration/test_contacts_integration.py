@@ -3,7 +3,7 @@
 import asyncpg
 import pytest
 
-from niles.actions.contacts import ContactsAction
+from niles.actions.contacts import AmbiguousContact, ContactsAction
 from niles.contact_store import ContactStore
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")]
@@ -66,13 +66,11 @@ class TestCardDAVWrites:
         with pytest.raises(asyncpg.NotNullViolationError):
             await store.upsert_with_phones(broken, user_id=seed_user, source_id=None)
 
-        row = await store.find_contact_row("Original", user_id=seed_user)
-        assert row is not None
+        (row,) = await store.find_contact_rows("Original", user_id=seed_user)
         assert [p["number"] for p in await store.get_phones(row["id"])] == ["123", "456"]
         await store.upsert_with_phones(dict(contact, phones=[]), user_id=seed_user, source_id=None)
         assert not await store.get_phones(row["id"])
-        other_row = await store.find_contact_row("Original", user_id=other)
-        assert other_row is not None
+        (other_row,) = await store.find_contact_rows("Original", user_id=other)
         assert len(await store.get_phones(other_row["id"])) == 2
 
 
@@ -129,3 +127,17 @@ class TestFindContact:
         action = ContactsAction(ContactStore(pool_in_tx))
         result = await action.find_by_name("Max Mustermann", user_id=seed_contact["user_id"] + 9999)
         assert result is None
+
+    async def test_several_matches_and_names_for_a_number(self, pool_in_tx, db_conn, seed_contact):
+        user_id = seed_contact["user_id"]
+        await db_conn.execute(
+            "INSERT INTO contacts(full_name, phone_mobile, user_id) VALUES ('Max Muster', '0500 0000001', $1)", user_id
+        )
+        action = ContactsAction(ContactStore(pool_in_tx))
+        with pytest.raises(AmbiguousContact) as found:
+            await action.find_by_name("Max", user_id=user_id)
+        assert [c["full_name"] for c in found.value.contacts] == ["Max Muster", "Max Mustermann"]
+        assert (await action.find_by_name("Max Muster", user_id=user_id))["phone"] == "435000000001"
+        assert await action.names_for_phone("+435000000001", user_id=user_id) == "Max Muster"
+        assert await action.names_for_phone("435000000000", user_id=user_id) == "Max Mustermann"
+        assert await action.names_for_phone("435000000000", user_id=user_id + 9999) == ""

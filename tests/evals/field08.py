@@ -24,6 +24,7 @@ async def probe(channel, case):
     ctx.dispatch.send_whatsapp.return_value = {}
     tool = SimpleNamespace(
         user_id=42,
+        contacts=ctx.contacts,
         dispatch=ctx.dispatch,
         config=ctx.config,
         signal=AsyncMock(),

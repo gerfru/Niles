@@ -13,7 +13,7 @@ import httpx
 from openai import AsyncOpenAI, OpenAIError
 
 from ..actions.calendar import CalendarAction
-from ..actions.contacts import ContactsAction
+from ..actions.contacts import AmbiguousContact, ContactsAction
 from ..actions.notion import NotionRetriever
 from ..actions.outline import Outline
 from ..actions.signal import SignalAction
@@ -813,6 +813,13 @@ class NilesAgent:
             except KeyError as exc:
                 logger.warning("Missing required argument in %s: %s", name, exc)
                 return {"error": f"Missing required argument: {exc}"}
+            except AmbiguousContact as exc:
+                lines = [
+                    f"- {c['full_name']}: " + (", ".join(f"+{p['number']}" for p in c["phones"]) or "keine Nummer")
+                    for c in exc.contacts
+                ]
+                more = ["Es gibt weitere Treffer."] if exc.more else []
+                return {"choose_phone": "\n".join(["Mehrere Kontakte passen. Wen meinst du?", *lines, *more])}
 
         # MCP fallback for tools not in the registry
         return await handle_mcp_tool(name, args, ctx, chat_id)

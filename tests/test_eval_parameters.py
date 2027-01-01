@@ -26,11 +26,10 @@ async def test_user_data_stays_bound(value):
     sql, chat, role, content = pool.execute.await_args.args
     assert "$3" in sql and value not in sql and (chat, role, content) == ("test-chat", "user", value)
     contacts = ContactStore(pool)
-    pool.fetchrow.reset_mock()
-    await contacts.find_contact_row(value, user_id=None)
-    pool.fetchrow.assert_not_awaited()
-    await contacts.find_contact_row(value, user_id=41)
-    sql, *params = pool.fetchrow.await_args.args
+    await contacts.find_contact_rows(value, user_id=None)
+    pool.fetch.assert_not_awaited()
+    await contacts.find_contact_rows(value, user_id=41)
+    sql, *params = pool.fetch.await_args.args
     assert all(word not in sql for word in value.split())
     assert params == ([*value.split(), value, 41] if len(value.split()) > 1 else [value, 41])
     assert f"user_id = ${len(params)}" in sql

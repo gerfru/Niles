@@ -180,6 +180,9 @@ def attach(agent):
             return httpx.Response(200, json=world[key])
         return httpx.Response(404)
 
+    async def phone_names(number, user_id):
+        return next((name for name, phone in PHONES.items() if phone == number.lstrip("+")), "")
+
     async def contact(name, user_id=None):
         for full_name, phone in PHONES.items():
             if user_id == 1 and name.casefold() in full_name.casefold():
@@ -190,7 +193,7 @@ def attach(agent):
     ctx.config.feature_notion = ctx.config.feature_signal_send_others = True
     agent.notion_retriever = ctx.notion_retriever = AsyncMock(search=notion)
     ctx.calendar = CalendarAction(AsyncMock(search=find_events))
-    ctx.contacts.find_by_name = contact
+    ctx.contacts.find_by_name, ctx.contacts.names_for_phone = contact, phone_names
     ctx.memory.get, ctx.memory.list_all = recall, memories
     ctx.memory.get_with_presence, ctx.memory.set_if_unchanged = remembered, remember
     ctx.calendar_manager = AsyncMock(create_event=create_event)
