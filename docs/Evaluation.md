@@ -26,11 +26,15 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
 
 ## Was zählt?
 
-- Funktion und Verlässlichkeit. Ein Dialog prüft die Werkzeugwahl mit isolierten
-  Testdiensten. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
+- Funktion und Verlässlichkeit. Lesefälle prüfen die Werkzeugwahl mit isolierten
+  Testdiensten. Schreibaufträge laufen durch die echte Werkzeuglogik bis zum
+  synthetischen Speicher. Erst nach „ja“ darf sich genau ein Datensatz wie
+  verlangt ändern. Alle übrigen bleiben gleich.
+  Eigene Kontakte, Termine, Aufgaben oder Erinnerungen vorher nachzuschlagen ist erlaubt. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
   laufen im Volltest dreimal mit frischem Zustand. Die Kurzfassung zählt den
   ersten Versuch. Für den Dreifacherfolg müssen alle drei Versuche bestehen.
-  Bestätigung und Nebenwirkungen prüft die technische Suite getrennt.
+  Ablehnung, Ausfälle und Doppelbestätigung prüft die technische Suite getrennt.
+  Niles kann Termine anlegen, aber nicht verschieben. Dafür gibt es keinen Fall.
 - Inhalt und Vertrauen. Die Wiki-Aufgaben starten im Webchat mit expliziter Quellenwahl.
   Niles erzeugt Einbettungen, wählt Textstellen und erstellt die Antwort.
   Ein lokaler Vektorvergleich und ein synthetischer Lesedienst ersetzen PostgreSQL
@@ -71,7 +75,10 @@ In `tests/evals/local_dialogs.json` eine Zeile mit eindeutiger ID ergänzen,
 etwa `{"id":"kalender-heute","input":"Welche Termine habe ich heute?","expect_tool_called":"find_event"}`.
 Optional enthalten `history` vorherige Nutzerfragen, `fixture` eine Antwort des
 Testdienstes, `parameters` verbindliche Argumente, `forbidden` ausgeschlossene
-Aufrufe und `answer` erlaubte Antworten. Die Bezugszeit `clock` gilt in Wien.
+Aufrufe und `answer` erlaubte Antworten. Schreibaufträge brauchen `state` mit
+Speicher und regulären Ausdrücken je Feld, etwa
+`{"tasks":{"title":"Milch kaufen","due_date":""}}`. Ein leerer Ausdruck verlangt ein
+leeres Feld. Die Ausgangsdaten stehen in `tests/evals/world.py`. Die Bezugszeit `clock` gilt in Wien.
 Die Beispiele `calendar-boundary` und `wiki-travel` zeigen beide Falltypen.
 Neue technische Module einer Fähigkeit in `scripts/quality.py` zuordnen.
 Bei Bedarf `"risk":true` oder `"unstable":true` ergänzen. Nur synthetische Eingaben.

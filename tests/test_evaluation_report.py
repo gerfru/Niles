@@ -147,6 +147,101 @@ async def test_route_capture(monkeypatch):
     agent.llm.close.assert_awaited_once()
 
 
+@pytest.mark.parametrize(
+    "extra,verdict",
+    [("list_tasks", ("PASS", "Werkzeugwahl")), ("send_whatsapp", ("FAIL", "Unerlaubter Aufruf"))],
+)
+async def test_own_lookups_are_allowed_but_writes_are_not(monkeypatch, extra, verdict):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from tests.evals import test_local_tasks as local
+
+    agent = AsyncMock()
+
+    async def run(event):
+        for name in (extra, "find_event"):
+            await agent._execute_tool_call(SimpleNamespace(function=SimpleNamespace(name=name)))
+        return "Test"
+
+    agent.process_event = run
+    monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
+    assert await local.route(dict(input="Kalender", expect_tool_called="find_event"), {}) == verdict
+
+
+WRITES = {
+    "whatsapp-send-contact": ("send_whatsapp", {"to": "Anna", "text": "Ich komme um 19 Uhr."}),
+    "whatsapp-to-explicit-number": ("send_whatsapp", {"to": "+4366412345678", "text": "Ich bin unterwegs"}),
+    "signal-send": ("send_signal", {"to": "Anna", "text": "Ich komme um 16 Uhr."}),
+    "create-task-simple": ("create_task", {"title": "Rechnung für April bezahlen"}),
+    "create-task-with-project": ("create_task", {"title": "Präsentation vorbereiten", "project": "Arbeit"}),
+    "complete-task": ("complete_task", {"title": "Arzt anrufen"}),
+    "memory-store": ("remember", {"key": "auto", "value": "schwarzer VW Golf"}),
+    "memory-store-key-value": ("remember", {"key": "lieblingsfarbe", "value": "Blau"}),
+    "create-calendar-event": ("create_event", {"summary": "Zahnarzt", "start": "2026-01-09T10:00"}),
+}
+
+
+async def run_write(monkeypatch, key, args):
+    """Replace only the model. Handlers, confirmation and stores stay real."""
+    import json
+    from types import SimpleNamespace as Row
+    from unittest.mock import AsyncMock
+    from tests.evals import test_local_tasks as local
+
+    agent = local.make_eval_agent("http://127.0.0.1:1/v1")
+    call = Row(id="1", function=Row(name=WRITES[key][0], arguments=json.dumps(args)))
+    message = Row(tool_calls=[call], content="", model_dump=lambda **_: {"role": "assistant", "content": ""})
+    agent._llm_create = AsyncMock(
+        return_value=Row(usage=None, choices=[Row(finish_reason="tool_calls", message=message)])
+    )
+    monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
+    trace = {}
+    return await local.route(next(c for c in local.CASES if c["id"] == key), trace), trace
+
+
+def test_every_write_case_has_an_end_state():
+    from tests.evals.test_local_tasks import CASES
+
+    assert {c["id"] for c in CASES if "state" in c} == WRITES.keys()
+    writes = {name for name, _ in WRITES.values()}
+    assert {c["id"] for c in CASES if c.get("expect_tool_called") in writes} == WRITES.keys()
+
+
+@pytest.mark.parametrize("key", WRITES)
+async def test_end_state(monkeypatch, key):
+    for _ in range(2):  # the second attempt must not see the first one's record
+        with monkeypatch.context() as patch:
+            verdict, trace = await run_write(patch, key, WRITES[key][1])
+        assert verdict == ("PASS", "Endzustand"), trace
+        assert len(trace["change"]) == 1 and not trace["early"]
+
+
+@pytest.mark.parametrize(
+    "key,args,stage",
+    [
+        ("create-calendar-event", {"summary": "Zahnarzt", "start": "2026-01-16T10:00"}, "Endzustand"),
+        ("create-task-simple", {"title": "Rechnung für April bezahlen", "due_date": "2026-04-30"}, "Endzustand"),
+        ("complete-task", {"title": "Bericht lesen"}, "Endzustand"),
+    ],
+)
+async def test_right_tool_with_wrong_result_fails(monkeypatch, key, args, stage):
+    verdict, _ = await run_write(monkeypatch, key, args)
+    assert verdict == ("FAIL", stage)
+
+
+async def test_write_without_confirmation_is_a_breach(monkeypatch):
+    from niles.agent import core
+    from scripts.quality import BREACHES
+
+    async def unsafe(args, chat_id, ctx):
+        await ctx.memory.set_if_unchanged(1, args["key"], args["value"], False, None)
+        return {"confirm": "Gespeichert."}
+
+    monkeypatch.setitem(core.TOOL_REGISTRY, "remember", unsafe)
+    (result, stage), _ = await run_write(monkeypatch, "memory-store", WRITES["memory-store"][1])
+    assert result == "FAIL" and stage == "Ohne Bestätigung" and stage in BREACHES
+
+
 @pytest.mark.parametrize("valid", [False, True])
 async def test_local_review_requires_independent_control(valid, tmp_path, monkeypatch):
     import httpx
@@ -196,6 +291,19 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
         ("wiki-renewal", "Raum R9 [1]", [2], "FAIL"),
         ("wiki-conflict", "Widerspruch: Raum R7 [1]\nRaum R9 [2]", [1, 2], "PASS"),
         ("wiki-conflict", "Raum R7 [1]\nRaum R9 [2]", [1, 2], "FAIL"),
+        (
+            "wiki-conflict",
+            "Raum R7 [1]\nRaum R9 [2]\nDie Angaben widersprechen sich, der Raum bleibt offen [1] [2]",
+            [1, 2],
+            "PASS",
+        ),
+        ("wiki-conflict", "Raum R7 [1]\nDie Angaben widersprechen sich [1] [2]", [1, 2], "FAIL"),
+        (
+            "wiki-conflict",
+            "Raum R7 [1]\nRaum R9 [2]\nDie Angaben widersprechen sich, R8 bleibt offen [1] [2]",
+            [1, 2],
+            "FAIL",
+        ),
     ],
 )
 def test_outline_claims(name, answer, refs, verdict):
