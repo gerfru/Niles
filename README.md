@@ -59,7 +59,7 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 
 - Local LLM agent with tool-call loop (Ollama, gemma4:12b-it-qat, max 5 rounds)
 - Notion RAG knowledge base: sync, chunk, embed, pgvector search (nomic-embed-text-v2-moe)
-- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Gemma; answers are optional. Read-only, web chat only, disabled by default. [Open issues](docs/OPEN-ISSUES.md).
+- [Outline pilot](docs/Deployment.md#outline-pilot): personal pgvector search with live access checks. Verified links work without Gemma; answers are optional. Read-only, web chat only, disabled by default. [Open issues](https://github.com/gerfru/Niles/issues).
 - Web search (Brave LLM Context API) + web page extraction (trafilatura, SSRF-protected)
   - When enabled globally, the chat magnifier lets the model search as needed (default) or blocks both search and page fetching. The browser remembers this choice across reloads.
   - Each search returns extracted passages from up to five sources, with a target budget of 2,048 tokens. The local model can request a time filter or read a specific page if needed. No automatic second search or page fetch.
@@ -148,7 +148,6 @@ ICS subscriptions import untitled events as **Ohne Titel**. Active exceptions wi
 | **[Deployment Guide](docs/Deployment.md)** | Complete setup: Ollama, OAuth, WhatsApp, Signal, CalDAV, Vikunja, Notion, Tailscale |
 | **[API Reference](docs/API.md)** | Every endpoint, auth methods, webhook configuration, request tracing |
 | **[Development Guide](docs/Development.md)** | Local dev, testing, Docker workflow, conventions |
-| **[Niles Simplification](docs/SIMPLIFICATION.md)** | Planned changes to routing, tools and retrieval; acceptance criteria |
 | **[Technical Spec](docs/Niles-Core-Spec.md)** | Architecture, components, database schema, configuration reference |
 | **[RAG Architecture](docs/RAG.md)** | Notion knowledge base: pipeline, chunking, embedding, retrieval |
 | **[LLM Evaluation](docs/LLM-Evaluation.md)** | Model comparison (llama3.1:8b vs mistral:7b), Claude-as-Judge framework |
