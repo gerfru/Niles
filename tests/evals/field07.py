@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 
-from evaluation.effects import compare
+from .effects import compare
 from niles.actions.tasks import TasksAction
 from ..test_confirmation import _make_context_builder
 

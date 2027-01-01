@@ -152,7 +152,7 @@ ICS subscriptions import untitled events as **Ohne Titel**. Active exceptions wi
 | **[Technical Spec](docs/Niles-Core-Spec.md)** | Architecture, components, database schema, configuration reference |
 | **[RAG Architecture](docs/RAG.md)** | Notion knowledge base: pipeline, chunking, embedding, retrieval |
 | **[LLM Evaluation](docs/LLM-Evaluation.md)** | Model comparison (llama3.1:8b vs mistral:7b), Claude-as-Judge framework |
-| **[Evaluation](evaluation/README.md)** | Quality criteria, test procedures and reporting |
+| **[Evaluation](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/README.md)** | Quality criteria, test procedures and reporting |
 | **[Legal](docs/LEGAL.md)** | Third-party licenses, WhatsApp risk disclosure, GDPR, EU AI Act |
 
 ---

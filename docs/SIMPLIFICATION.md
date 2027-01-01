@@ -108,7 +108,7 @@ und Ablauf, [MCP-Freigaben](../src/niles/mcp/client.py), Netzwerkschutz und
 Benutzertrennung. Web aus sperrt Suche und Seitenabruf. Externe Inhalte bleiben
 Daten, keine Anweisungen. Keine privaten Rohdaten in Berichten.
 
-Mit dem [bestehenden Prüfablauf](../evaluation/README.md) auf gleicher Hardware
+Mit dem [bestehenden Prüfablauf](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/README.md) auf gleicher Hardware
 und gleichem Modell vergleichen: kalt/warm, unabhängige DE/EN-Fragen, Dialoge,
 Streaming und normale Antworten. Notion separat ausweisen. Pro Pfad Qualität,
 Fehler, Modellrunden, Tokens, erste geprüfte Treffer und Gesamtzeit (Median/p95)
