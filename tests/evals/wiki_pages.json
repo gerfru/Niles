@@ -24,7 +24,7 @@
   ["Arbeitszeit", "Die Kernzeit geht von 9 bis 13 Uhr. Überstunden werden in der Zeiterfassung notiert."],
   ["Empfang", "Der Empfang ist montags bis donnerstags von 8 bis 17 Uhr besetzt. Besucher tragen sich dort ein."],
   ["Werkstatt", "Die Werkstatt ist dienstags von 10 bis 12 Uhr geöffnet. Schutzbrillen liegen bereit."],
-  ["Inventur", "Die Inventur im Lager findet im Dezember statt. Währenddessen werden keine Waren ausgegeben."],
+  ["Inventur", "Die Inventur findet einmal im Jahr statt. Gezählt wird immer zu zweit."],
   ["Warenannahme", "Lieferungen nimmt die Warenannahme an der Rampe entgegen. Beschädigte Pakete werden fotografiert."],
   ["Gabelstapler", "Den Gabelstapler darf nur fahren, wer einen Staplerschein hat. Der Schlüssel hängt im Meisterbüro."],
   ["Kopierraum", "Für den Kopierraum ist Jonas Weiß zuständig. Papier wird einmal pro Woche nachgefüllt."],
