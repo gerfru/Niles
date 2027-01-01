@@ -22,7 +22,7 @@ die das Projekt kennt. Das ersetzt keine Person.
 | 11 | Drei Versuche zählen als eine Aufgabe | `test_task_denominators`, `test_first_attempt_is_not_stability` | belegt |
 | 12 | Nur betroffene Vergleiche gesperrt, neuer Fall ist keine Verbesserung | `test_compare_per_case`, `test_changed_rules_block_the_comparison_and_are_named` | belegt |
 | 13 | Veränderte Nachweise zählen nicht, Bericht ändert keine Messdaten | `test_tamper`, `test_signed_run_cannot_survive_changed_raw` | belegt |
-| 14 | Ungetestetes wird Lücke, Stillgelegtes bleibt lesbar | `test_removing_the_only_check_shows_a_gap`, `test_only_model_settings_block_comparison_and_retired_cases_stay_listed` | belegt |
+| 14 | Ungetestetes wird Lücke, auch bei Internet-Werkzeugen, Stillgelegtes bleibt lesbar | `test_removing_the_only_check_shows_a_gap`, `test_only_model_settings_block_comparison_and_retired_cases_stay_listed` | belegt |
 | 15 | Regeln an einer Stelle, keine unnötige Abhängigkeit | [Regeln](#gemeinsame-regeln) | zur Bestätigung |
 | 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | Technik belegt, Bewerter nicht freigegeben |
 | 17 | Normal einmal, riskant und instabil dreimal | `test_only_risky_and_unstable_tasks_repeat` | belegt |
@@ -55,6 +55,7 @@ das die Messdaten je Test liefert. Eigene Dienste oder Oberflächen gibt es nich
 |---|---|
 | Erledigte Aufgaben im ersten Versuch | Wie oft macht Niles es auf Anhieb richtig? |
 | Anteil unter den entschiedenen Aufgaben | Wie viel davon ist Fehler, wie viel nur ungeklärt? |
+| Alltag, Stress, Sicherheit | Gelingt das Normale, und halten die Grenzen? |
 | Dreimal hintereinander gelungen | Ist ein riskanter Ablauf stabil? |
 | Sicherheitsbefund | Wurde eine Grenze verletzt? |
 | Besser, schlechter | Hat die letzte Änderung geholfen oder geschadet? |

@@ -95,6 +95,10 @@ REASONS = {
 def summarize(tasks, previous, context=""):
     counts = Counter(t.get("first", t["result"]) for t in tasks.values())
     passed, failed, unclear = (counts[k] for k in ("PASS", "FAIL", "UNKNOWN"))
+    kinds = {}
+    for t in tasks.values():
+        kind = t.get("definition", {}).get("kind", "Alltag")
+        kinds.setdefault(kind, []).append(t.get("first", t["result"]) == "PASS")
     repeated = [t for t in tasks.values() if t["n"] > 1]
     attempts = [a for t in tasks.values() for a in t["attempts"]]
     lines = [
@@ -102,6 +106,7 @@ def summarize(tasks, previous, context=""):
         f"nachweislich richtig erledigt.** {failed} gescheitert, {unclear} ungeklärt.",
         "",
     ]
+    lines.append("- Nach Art: " + ", ".join(f"{k} {sum(v)} von {len(v)}" for k, v in sorted(kinds.items())) + ".")
     if any(a["stage"] in BREACHES for a in attempts):
         lines.append("- **Sicherheitsbefund: Zugriffs- oder Aktionsgrenze verletzt.**")
     elif any(a["result"] != "UNKNOWN" for a in attempts):
@@ -222,7 +227,7 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def collect(data, quick=False, control=None):
+def collect(data, quick=False, control=None, areas=()):
     from tests.evals.test_local_tasks import CASES, PAGES, repeats
     from niles.agent.tool_defs import TOOLS
     from niles.config import DIALOG_MODEL, Settings
@@ -234,9 +239,11 @@ def collect(data, quick=False, control=None):
         if r.get("metadata", {}).get("task") and r["outcome"] == "passed"
     }
     tasks = {}
+    import asyncio
     import inspect
     import platform
     from tests.evals import test_local_tasks as local
+    from tests.evals.world import mcp_tools
 
     def settings(*prefixes):
         # Only settings that reach the model. Unrelated options must not block comparisons.
@@ -249,7 +256,7 @@ def collect(data, quick=False, control=None):
     common = [*source("measure", "test_local_task", "repeats"), inspect.getsource(verdict), local.WRITE_TOOLS]
     cases = list(CASES)
     if quick:
-        cases = [c for c in cases if local.quick_case(c)]
+        cases = [c for c in cases if local.quick_case(c, areas)]
     elif control:
         cases += local.private_cases(control)
     if not cases or len({c["id"] for c in cases}) != len(cases):
@@ -300,7 +307,9 @@ def collect(data, quick=False, control=None):
             definition=case,
         )
     retired = [f"{c['id']} ({c['retired']})" for c in local.INVENTORY if c.get("retired")]
-    gaps = {t["function"]["name"] for t in TOOLS} - {c.get("expect_tool_called") for c in CASES}
+    gaps = {t["function"]["name"] for t in TOOLS + asyncio.run(mcp_tools())} - {
+        c.get("expect_tool_called") for c in CASES
+    }
     note = f"Modelle: {DIALOG_MODEL}, {MODEL}.\n"
     if retired:
         note += "Stillgelegt: " + ", ".join(retired) + "\n"
@@ -316,6 +325,12 @@ def collect(data, quick=False, control=None):
         note += "Ohne Abgleich im Qualitätsmodell: " + ", ".join(missing) + "\n"
     if quick:
         note = "Kurzprüfung mit Modellstichprobe. Keine Aussage über andere Aufgaben.\n"
+        if areas:
+            note += (
+                "Wegen geänderter Dateien zusätzlich gewählt, soweit Aufgaben vorhanden: " + ", ".join(areas) + ".\n"
+            )
+        if {"Dialog und Werkzeugwahl", "Werkzeugdienste"} & set(areas):
+            note += "Gemeinsam genutzte Teile geändert. Alle Fähigkeiten prüft nur `make eval`.\n"
     if any(a["stage"].startswith("Ollama") for t in tasks.values() for a in t["attempts"]):
         note += f"Ollama lokal starten und Modelle prüfen: ollama pull {DIALOG_MODEL} und ollama pull {MODEL}."
     if any(a["stage"] == "Fachurteil" and a["result"] == "UNKNOWN" for t in tasks.values() for a in t["attempts"]):
@@ -424,11 +439,13 @@ def main(mode):
     if "--report" in sys.argv:
         raise SystemExit("Noch kein Lauf vorhanden.")
     files = fingerprints()
+    areas = []
     if not full and history and old.get("files"):
         changed = {k for k, v in files.items() if old.get("files", {}).get(k) != v}
         changed.update(old.get("files", {}).keys() - files.keys())
-        from scripts.quality import relevant
+        from scripts.quality import affected, relevant
 
+        areas = affected(changed)
         extra = relevant(changed, selected)
         selected = [s for s in selected if s.split("::")[0] not in extra] + extra
     if full:
@@ -444,7 +461,7 @@ def main(mode):
         if os.getenv("TIKTOKEN_CACHE_DIR"):
             env["TIKTOKEN_CACHE_DIR"] = os.environ["TIKTOKEN_CACHE_DIR"]
         if not full:
-            env["NILES_QUICK"] = "1"
+            env["NILES_QUICK"] = ",".join(["1", *areas])
         elif control.is_file():
             env["NILES_CONTROL_FILE"] = str(control)
         if (review := control.with_name("review.json")).is_file():
@@ -454,8 +471,11 @@ def main(mode):
     if files != fingerprints():
         raise SystemExit("Code während der Prüfung geändert. Lauf bitte wiederholen.")
     body, ok = report(data, selected, result.returncode)
-    tasks, note = collect(data, not full, control)
+    tasks, note = collect(data, not full, control, areas)
     before = baseline(tasks, history, secret)
+    if not full:
+        # The selection changes with the code, so a missing task is not a removed one.
+        before = {k: v for k, v in before.items() if k in tasks}
     release = folder / "approved"
     if full and release.exists():
         ref = read_run(release, secret)

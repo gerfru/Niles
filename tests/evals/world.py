@@ -29,6 +29,8 @@ Kurzparkzone ab 1. Jänner 2026: 2,40 Euro pro Stunde.
 [2] Parken in Musterstadt (Archiv 2019)
 https://archiv.example.org/parken
 Kurzparkzone im Jahr 2019: 1,90 Euro pro Stunde.""",
+    "verein": """Mitgliedsbeitrag Turnverein Musterstadt
+Erwachsene zahlen 48 Euro pro Jahr, Jugendliche 24 Euro pro Jahr.""",
     "bad": """[1] Hallenbad Musterstadt
 https://bad.example.org/zeiten
 Das Hallenbad öffnet täglich um 9 Uhr.
@@ -51,14 +53,18 @@ async def forecast(params):
     }
 
 
-async def attach_mcp(agent):
-    """Offer the real tool definitions. Weather formatting is real, only its HTTP call is replaced."""
+async def mcp_tools():
     servers = {"weather": weather.mcp, "search": search, "fetch": fetch}
-    tools = [
+    return [
         _mcp_tool_to_openai(f"mcp__{name}__{tool.name}", tool)
         for name, server in servers.items()
         for tool in await server.list_tools()
     ]
+
+
+async def attach_mcp(agent):
+    """Offer the real tool definitions. Weather formatting is real, only its HTTP call is replaced."""
+    tools = await mcp_tools()
 
     async def call(name, args):
         args = _coerce_arguments(args)
