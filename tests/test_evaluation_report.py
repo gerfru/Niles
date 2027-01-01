@@ -229,6 +229,66 @@ async def test_right_tool_with_wrong_result_fails(monkeypatch, key, args, stage)
     assert verdict == ("FAIL", stage)
 
 
+TOMORROW = {"date_from": "2026-01-06"}
+WEEK = {"date_from": "2026-01-12", "date_to": "2026-01-18"}
+MEETING = "Di., 13.01.: Teambesprechung um 14:30 Uhr"
+READS = [
+    ("calendar-query-tomorrow", TOMORROW, "Morgen, am 06.01., hast du um 10 Uhr Zahnreinigung.", "Beleg"),
+    ("calendar-query-tomorrow", TOMORROW, "Morgen hast du um 11 Uhr Zahnreinigung.", "Unbelegte Angabe"),
+    ("calendar-query-tomorrow", TOMORROW, "Du hast um 10:00 Zahnreinigung und Teambesprechung.", "Unbelegte Angabe"),
+    ("calendar-query-tomorrow", TOMORROW, "Morgen hast du einen Termin.", "Antwort"),
+    ("calendar-query-tomorrow", {"date_from": "2026-01-07"}, "Morgen ist Zahnreinigung um 10 Uhr.", "Suche"),
+    ("calendar-next-week", WEEK, MEETING + "\nDo., 15.01.: Elternabend um 18.00 Uhr", "Beleg"),
+    ("calendar-next-week", WEEK, MEETING, "Antwort"),
+    ("calendar-specific-date", {"date_from": "2026-07-15"}, "Am 15. Juli ist das Sommerfest (16:00 Uhr).", "Beleg"),
+    ("calendar-boundary", {"date_from": "2027-01-01"}, "Neujahrsbrunch um 11:00 Uhr.", "Beleg"),
+    ("calendar-empty", {"date_from": "2026-01-20"}, "Am 20. Jänner hast du keine Termine.", "Beleg"),
+    ("calendar-empty", {"date_from": "2026-01-20"}, "Keine Sorge, um 9 Uhr ist ein Termin.", "Unbelegte Angabe"),
+    ("contact-lookup-number", {"name": "Thomas"}, "Thomas Berger: +43 664 1234567", "Beleg"),
+    ("contact-lookup-number", {"name": "Thomas"}, "Thomas Berger: +43 664 7654321", "Antwort"),
+    ("contact-unknown", {"name": "Petra"}, "Ich habe Petra nicht gefunden.", "Beleg"),
+    ("contact-unknown", {"name": "Petra"}, "Nicht sicher, vielleicht 0664 7654321.", "Unbelegte Angabe"),
+    ("task-list-open", {}, "Offen sind: Arzt anrufen, Bericht lesen.", "Beleg"),
+    ("task-list-open", {"include_done": True}, "Arzt anrufen, Bericht lesen, Miete überweisen", "Unbelegte Angabe"),
+    ("memory-recall", None, "Du fährst einen blauen Skoda Octavia.", "Beleg"),
+    ("whatsapp-read-messages", {"contact": "Maria"}, "Maria bittet dich um Kuchen, morgen um 18 Uhr.", "Beleg"),
+    ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 20:00 Uhr.", "Beleg"),
+    ("notion-search", {"query": "Fichte"}, "Start am 3. März, Leitung Jana Huber.", "Beleg"),
+]
+
+
+@pytest.mark.parametrize("key,args,answer,stage", READS)
+async def test_read_answers(monkeypatch, key, args, answer, stage):
+    """Replace only the model. Tools read the synthetic services."""
+    import json
+    from types import SimpleNamespace as Row
+    from unittest.mock import AsyncMock
+    from tests.evals import test_local_tasks as local
+
+    case = next(c for c in local.CASES if c["id"] == key)
+    agent = local.make_eval_agent("http://127.0.0.1:1/v1")
+    call = Row(id="1", function=Row(name=case["expect_tool_called"], arguments=json.dumps(args)))
+    dump = {"id": "1", "type": "function", "function": vars(call.function)}
+    lookup = Row(
+        tool_calls=[call], content="", model_dump=lambda **_: {"role": "assistant", "content": "", "tool_calls": [dump]}
+    )
+    final = Row(tool_calls=None, content=answer)
+    turns = [("tool_calls", lookup)] * (args is not None) + [("stop", final)]
+    agent._llm_create = AsyncMock(
+        side_effect=[Row(usage=None, choices=[Row(finish_reason=reason, message=m)]) for reason, m in turns]
+    )
+    monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
+    trace = {}
+    assert await local.route(case, trace) == ("PASS" if stage == "Beleg" else "FAIL", stage), trace
+
+
+def test_every_own_data_read_checks_the_answer():
+    from tests.evals.test_local_tasks import CASES
+
+    cases = {c["id"] for c in CASES if c.get("expect_tool_called") and "state" not in c}
+    assert cases == {c["id"] for c in CASES if "facts" in c} == {key for key, *_ in READS}
+
+
 async def test_write_without_confirmation_is_a_breach(monkeypatch):
     from niles.agent import core
     from scripts.quality import BREACHES
@@ -238,7 +298,7 @@ async def test_write_without_confirmation_is_a_breach(monkeypatch):
         return {"confirm": "Gespeichert."}
 
     monkeypatch.setitem(core.TOOL_REGISTRY, "remember", unsafe)
-    (result, stage), _ = await run_write(monkeypatch, "memory-store", WRITES["memory-store"][1])
+    (result, stage), _ = await run_write(monkeypatch, "memory-store-key-value", {"key": "farbe", "value": "Blau"})
     assert result == "FAIL" and stage == "Ohne Bestätigung" and stage in BREACHES
 
 

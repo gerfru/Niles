@@ -89,7 +89,7 @@ def summarize(tasks, previous, context=""):
         f"Selektiv dreimal bestanden: {sum(t['result'] == 'PASS' for t in repeated)} von {len(repeated)}. Keine Hochrechnung."
         if repeated
         else "Keine Wiederholungen in dieser Auswahl.",
-        "Schreibaufträge prüfen Bestätigung und Endzustand in Testspeichern, Lesefälle die Werkzeugwahl. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
+        "Schreibaufträge prüfen Bestätigung und Endzustand in Testspeichern, Lesefälle die Antwort anhand der Testdaten. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
         "",
         context,
         "",
@@ -222,6 +222,7 @@ def collect(data, quick=False, control=None):
             else [
                 TOOLS,
                 inspect.getsource(local.route),
+                inspect.getsource(local.check_facts),
                 Path("tests/evals/world.py").read_text(),
                 Path("config/soul.md").read_text(),
                 Path("src/niles/agent/prompts.py").read_text(),
