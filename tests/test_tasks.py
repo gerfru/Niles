@@ -215,15 +215,12 @@ class TestCreateTask:
 
         assert "error" in result
 
-    async def test_priority_capped_at_4(self, action):
-        """Priority values above 4 are capped."""
+    @pytest.mark.parametrize("values", [{"priority": 10}, {"priority": "hoch"}, {"due_date": "morgen"}])
+    async def test_invalid_values_are_not_sent(self, action, values):
         action._client.get = AsyncMock(return_value=_resp(SAMPLE_PROJECTS))
-        action._client.put = AsyncMock(return_value=_resp(SAMPLE_CREATED_TASK))
-
-        await action.create_task(title="Urgent", priority=10)
-
-        put_call = action._client.put.call_args
-        assert put_call.kwargs["json"]["priority"] == 4
+        action._client.put = AsyncMock()
+        assert "ungültig" in (await action.create_task(title="Urgent", **values))["error"]
+        action._client.put.assert_not_called()
 
     async def test_priority_as_string(self, action):
         """Priority passed as string (common with local LLMs) is coerced to int."""
