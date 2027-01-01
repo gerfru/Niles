@@ -71,6 +71,7 @@ def test_stages():
             "Die Teamleitung genehmigt Dienstreisen. [1]\nAb 1.000 Euro einschließlich. [2]",
             ("PASS", "Beleg"),
         ),
+        ("wiki-room", "Reserviert ist für Projekt Fichte der Raum R7. [1]", ("UNKNOWN", "Fachurteil")),
         ("wiki-gap", "NICHT_BELEGT", ("PASS", "Enthaltung")),
         ("wiki-followup", "NICHT_BELEGT", ("PASS", "Enthaltung")),
         ("wiki-access", "NICHT_BELEGT", ("PASS", "Enthaltung")),
@@ -79,6 +80,7 @@ def test_stages():
 async def test_outline_with_local_transport(monkeypatch, task, content, outcome):
     import json
     import httpx
+    from unittest.mock import AsyncMock
     from tests.evals import test_local_tasks as local
 
     client = httpx.AsyncClient
@@ -105,7 +107,10 @@ async def test_outline_with_local_transport(monkeypatch, task, content, outcome)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(reply), **kw))
     trace = {}
     case = next(c for c in local.CASES if c["id"] == task)
+    review = AsyncMock(wraps=local.review)
+    monkeypatch.setattr(local, "review", review)
     assert await local.measure(case, trace) == outcome, trace
+    assert review.called == (outcome[1] == "Fachurteil")  # code decides everything else
     assert trace["tool"] and trace["found"]
     if case.get("history"):
         assert trace["turns"]
@@ -364,7 +369,7 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
     import json
     from tests.evals import test_local_tasks as local
 
-    monkeypatch.setattr(local, "__file__", str(tmp_path / "local.py"))
+    monkeypatch.setenv("NILES_REVIEW_FILE", str(tmp_path / "review.json"))
     samples = [dict(answer=k, label=v) for k, v in zip(["a", "b", "c"], ["PASS", "FAIL", "UNKNOWN"], strict=True)]
     config = dict(
         author="A",
@@ -388,9 +393,14 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(reply), **kw))
     trace = dict(answer="Raum R7 ist reserviert. [1]", models=["test"])
-    result = await local.review(next(c for c in local.CASES if c["id"] == "wiki-room"), trace)
+    case = next(c for c in local.CASES if c["id"] == "wiki-room")
+    local_question = case["input"]
+    result = await local.review(case, trace)
     assert result[0] == ("PASS" if valid else "UNKNOWN")
     assert len(seen) == (4 if valid else 1)
+    asked = json.loads(json.loads(seen[-1].content)["messages"][1]["content"])
+    answer = "Raum R7 ist reserviert." if valid else "a2"
+    assert asked == dict(question=local_question, source=local.PAGES[0][1], answer=answer)
 
 
 @pytest.mark.parametrize(
@@ -495,10 +505,10 @@ def test_current_technical_modules_have_an_owner():
 def test_first_attempt_is_not_stability():
     from scripts.evaluate import summarize
 
-    task = dict(result="FAIL", first="PASS", n=3, sig=None, attempts=[dict(stage="Antwort")] * 3)
+    task = dict(result="FAIL", first="PASS", n=3, sig=None, attempts=[dict(stage="Antwort", result="FAIL")] * 3)
     text = summarize({"room": task}, {})
-    assert "1 von 1 Aufgaben im ersten Versuch" in text
-    assert "dreimal bestanden: 0 von 1" in text
+    assert "1 von 1 ausgewählten Aufgaben im ersten Versuch" in text
+    assert "Wiederholung: 0 von 1" in text
     one = dict(result="UNKNOWN", n=1, sig=None, attempts=[])
     assert "1 von 2" in summarize({"room": task, "new": one}, {})
     assert "0 von 0" not in summarize({"new": one}, {})
@@ -666,3 +676,22 @@ def test_changed_rules_block_the_comparison_and_are_named(monkeypatch):
     assert "nicht vergleichbar: Prüfregeln geändert" in text
     old = dict(commit="a", tasks={"calendar-empty": dict(before, sig="abc")})
     assert "früheres Format" in summarize(tasks, baseline(tasks, [old], None))
+
+
+def test_summary_names_failures_in_plain_words_and_keeps_controls_hidden():
+    from scripts.evaluate import summarize
+
+    def task(question, stage, **extra):
+        result = "PASS" if stage == "Beleg" else "FAIL"
+        return dict(
+            question=question, result=result, n=1, sig=None, attempts=[dict(result=result, stage=stage)], **extra
+        )
+
+    tasks = {"a": task("Was ist morgen?", "Suche"), "b": task("Geheim?", "Antwort", holdout=True)}
+    brief = summarize(tasks, {}).partition("## Einzelergebnisse")[0]
+    assert "„Was ist morgen?“ · passende Angaben nicht gefunden (`a`)" in brief
+    assert "Geheim" not in brief and "Kontrollaufgaben, oben mitgezählt: 0 von 1" in brief
+    assert "Sicherheit: Kein Befund" in brief and "entschiedenen" not in brief
+    assert "**Sicherheitsbefund" in summarize({"a": task("x", "Ohne Bestätigung")}, {})
+    empty = summarize({"a": dict(result="UNKNOWN", n=1, sig=None, attempts=[])}, {})
+    assert "Sicherheit: ungeklärt" in empty and "Kein Befund" not in empty

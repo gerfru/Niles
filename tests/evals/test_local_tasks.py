@@ -266,10 +266,10 @@ async def review(case, trace):
     """Only paraphrases with correct reference and numbers can reach the local reviewer."""
     from hashlib import sha256
 
-    config = Path(__file__).with_name("review.json")
     unknown = ("UNKNOWN", "Fachurteil")
-    if not config.is_file():
+    if not (path := os.getenv("NILES_REVIEW_FILE")):
         return unknown
+    config = Path(path)
     cfg = json.loads(config.read_text())
     refs = cfg["control"]
     labels = {"PASS", "FAIL", "UNKNOWN"}

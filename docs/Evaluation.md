@@ -101,7 +101,7 @@ statisch deklarierten Werkzeugen erscheinen automatisch.
 
 Nur bei einer nicht eindeutig entscheidbaren Raum-Paraphrase kommt ein zweites,
 lokales Modell infrage. Ohne unabhängig bewertete Beispiele bleibt sie UNKNOWN.
-Die optionale, lokale Datei `tests/evals/review.json` enthält `model` (exakter
+Die optionale, lokale Datei `~/.niles-eval/review.json` enthält `model` (exakter
 Ollama-Tag), `author`, `reviewer` und die getrennten Listen `examples` und
 `control`. Jede Liste braucht unterschiedliche, von Menschen geprüfte
 `answer`-Texte mit `label` PASS, FAIL und UNKNOWN für dieselbe Raumfrage.
@@ -115,6 +115,8 @@ automatisch mit dem neuen Set vergleichbar.
 
 
 ## Herkunft und Grenzen
+
+Welche Anforderung womit belegt ist, steht in [Abnahme](Abnahme.md).
 
 Die funktionale Zuordnung folgt dem Funktionsumfang in der README. Reguläre
 Aufgaben decken Kernfunktionen ab. Gegenproben betreffen insbesondere Rechte,
