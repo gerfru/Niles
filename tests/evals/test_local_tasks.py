@@ -206,6 +206,8 @@ def check_claims(case, trace):
     if not trace.get("generated"):
         return "UNKNOWN", "Modell"
     answer = trace["answer"]
+    if answer == "In den gefundenen Auszügen nicht belegt.":
+        return "FAIL", "Antwort"  # the passage was there, so declining is a wrong answer
     if case.get("conflict") and not re.search("widerspr|abweich|uneinig|unklar", answer, re.I):
         return "FAIL", "Widerspruch"
     seen = set()
@@ -266,10 +268,10 @@ async def review(case, trace):
     """Only paraphrases with correct reference and numbers can reach the local reviewer."""
     from hashlib import sha256
 
-    config = Path(__file__).with_name("review.json")
     unknown = ("UNKNOWN", "Fachurteil")
-    if not config.is_file():
+    if not (path := os.getenv("NILES_REVIEW_FILE")):
         return unknown
+    config = Path(path)
     cfg = json.loads(config.read_text())
     refs = cfg["control"]
     labels = {"PASS", "FAIL", "UNKNOWN"}

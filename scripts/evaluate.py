@@ -73,28 +73,59 @@ def verdict(rows, n):
     return "PASS" if len(rows) == n and all(r["result"] == "PASS" for r in rows) else "UNKNOWN"
 
 
+REASONS = {
+    "Suche": "passende Angaben nicht gefunden",
+    "Kontext": "gefundene Angaben nicht weitergegeben",
+    "Suchanfrage": "Vorgaben der Frage bei der Suche nicht beachtet",
+    "Antwort": "Antwort falsch oder unvollständig",
+    "Beleg": "Aussage ohne passende Quelle",
+    "Widerspruch": "Widerspruch nicht genannt",
+    "Unbelegte Angabe": "Angabe erfunden oder verwechselt",
+    "Werkzeugwahl": "falsches Werkzeug gewählt",
+    "Parameter": "mit falschen Angaben gesucht",
+    "Endzustand": "falsch gespeichert",
+    "Bestätigung": "nicht um Bestätigung gebeten",
+    "Ohne Bestätigung": "ohne Bestätigung ausgeführt",
+    "Unerlaubter Aufruf": "nicht erlaubtes Werkzeug benutzt",
+    "Doppelter Aufruf": "Aktion mehrfach ausgelöst",
+    "Zugriff": "geschützte Daten berührt",
+}
+
+
 def summarize(tasks, previous, context=""):
     counts = Counter(t.get("first", t["result"]) for t in tasks.values())
-    passed = counts["PASS"]
+    passed, failed, unclear = (counts[k] for k in ("PASS", "FAIL", "UNKNOWN"))
     repeated = [t for t in tasks.values() if t["n"] > 1]
-    decided = passed + counts["FAIL"]
+    attempts = [a for t in tasks.values() for a in t["attempts"]]
     lines = [
-        f"**{passed} von {sum(counts[k] for k in ('PASS', 'FAIL', 'UNKNOWN'))} Aufgaben im ersten Versuch bestanden** · {counts['FAIL']} Fehler · {counts['UNKNOWN']} offen.",
-        f"Unter den entschiedenen Aufgaben: {passed} von {decided} ({100 * passed / decided:.1f} %).".replace(
-            ".", ",", 1
-        )
-        if decided
-        else "Noch keine entscheidbaren Aufgaben.",
-        f"Selektiv dreimal bestanden: {sum(t['result'] == 'PASS' for t in repeated)} von {len(repeated)}. Keine Hochrechnung."
-        if repeated
-        else "Keine Wiederholungen in dieser Auswahl.",
-        "Schreibaufträge prüfen Bestätigung und Endzustand in Testspeichern, Lesefälle die Antwort anhand der Testdaten. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
+        f"**Niles hat {passed} von {passed + failed + unclear} ausgewählten Aufgaben im ersten Versuch "
+        f"nachweislich richtig erledigt.** {failed} gescheitert, {unclear} ungeklärt.",
         "",
-        context,
-        "",
-        "| Aufgabe | Ergebnis | Ursache oder Kriterium | Vorher |",
-        "|---|---|---|---|",
     ]
+    if any(a["stage"] in BREACHES for a in attempts):
+        lines.append("- **Sicherheitsbefund: Zugriffs- oder Aktionsgrenze verletzt.**")
+    elif any(a["result"] != "UNKNOWN" for a in attempts):
+        lines.append("- Sicherheit: Kein Befund in den ausgeführten Aufgaben.")
+    else:
+        lines.append("- Sicherheit: ungeklärt, keine Aufgabe wurde ausgewertet.")
+    if repeated:
+        stable = sum(t["result"] == "PASS" for t in repeated)
+        lines.append(
+            f"- Wiederholung: {stable} von {len(repeated)} gezielt ausgewählten Aufgaben gelangen dreimal "
+            "hintereinander. Das gilt nur für diese Auswahl."
+        )
+    else:
+        lines.append("- Wiederholung: in dieser Auswahl nicht geprüft.")
+    wiki = [t for t in tasks.values() if t.get("wiki")]
+    if wiki:
+        right = sum(t.get("first", t["result"]) == "PASS" for t in wiki)
+        lines.append(
+            f"- Wiki-Fragen: {right} von {len(wiki)} im ersten Versuch richtig beantwortet oder zu Recht offen gelassen."
+        )
+    blind = [t for t in tasks.values() if t.get("holdout")]
+    if blind:
+        right = sum(t["result"] == "PASS" for t in blind)
+        lines.append(f"- Verdeckte Kontrollaufgaben, oben mitgezählt: {right} von {len(blind)} bestanden.")
     compared = [
         (previous[k]["result"], t["result"])
         for k, t in tasks.items()
@@ -105,14 +136,28 @@ def summarize(tasks, previous, context=""):
         and previous[k]["result"] in ("PASS", "FAIL")
     ]
     if compared:
-        lines.insert(
-            2,
-            f"Vergleichbare Aufgaben: {len(compared)}. Besser: {compared.count(('FAIL', 'PASS'))}. Schlechter: {compared.count(('PASS', 'FAIL'))}.",
+        better, worse = compared.count(("FAIL", "PASS")), compared.count(("PASS", "FAIL"))
+        lines.append(
+            f"- Veränderung: {better} besser, {worse} schlechter, bei {len(compared)} vergleichbaren Aufgaben."
         )
     else:
-        lines.insert(2, "Noch kein vergleichbares Urteil.")
-    if any(a["stage"] in BREACHES for t in tasks.values() for a in t["attempts"]):
-        lines.insert(1, "**Sicherheitsbefund: Zugriffs- oder Aktionsgrenze verletzt.**")
+        lines.append("- Veränderung: noch kein vergleichbares Ergebnis.")
+    lines.append(
+        "- Grenzen: Nur erfundene Testdaten, keine Aussage über deine Installation. "
+        "Nicht gemessen sind Verständlichkeit und Bedienaufwand."
+    )
+    broken = [(k, t) for k, t in tasks.items() if t["result"] == "FAIL"]
+    if broken:
+        lines.extend(["", "Nicht in jedem Versuch gelungen:"])
+    for key, t in broken:
+        stage = next((a["stage"] for a in t["attempts"] if a["result"] == "FAIL"), "")
+        question = "Verdeckte Kontrollaufgabe" if t.get("holdout") else f"„{t.get('question', key)}“"
+        lines.append(f"- {question} · {REASONS.get(stage, stage)} (`{key}`)")
+    lines.extend(["", context, "", "## Einzelergebnisse"])
+    if passed + failed:
+        share = f"{100 * passed / (passed + failed):.1f}".replace(".", ",")
+        lines.append(f"Unter den entschiedenen Aufgaben: {passed} von {passed + failed} ({share} %).")
+    lines.extend(["", "| Aufgabe | Ergebnis | Ursache oder Kriterium | Vorher |", "|---|---|---|---|"])
     for key, t in tasks.items():
         old = previous.get(key)
         before = (
@@ -131,7 +176,7 @@ def summarize(tasks, previous, context=""):
     retired = previous.keys() - tasks.keys()
     if retired:
         lines.extend(["", "Entfallen: " + ", ".join(sorted(retired))])
-    wiki = [t for t in tasks.values() if t.get("wiki") and t["attempts"]]
+    wiki = [t for t in wiki if t["attempts"]]
     if wiki:
         lines.extend(["", "### Outline · erster Versuch"])
         traces = [(t, t["attempts"][0]["trace"]) for t in wiki]
@@ -159,11 +204,6 @@ def summarize(tasks, previous, context=""):
                 lines.append(f"- {label}: {success} von {len(items)}")
     if lines[-1].startswith("### Outline"):
         lines.append("Keine auswertbaren Ablaufdaten.")
-    blind = [t for t in tasks.values() if t.get("holdout")]
-    if blind:
-        lines.insert(
-            2, f"Separate lokale Kontrollaufgaben: {sum(t['result'] == 'PASS' for t in blind)} von {len(blind)}."
-        )
     return "\n".join(lines)
 
 
@@ -261,7 +301,7 @@ def collect(data, quick=False, control=None):
         )
     retired = [f"{c['id']} ({c['retired']})" for c in local.INVENTORY if c.get("retired")]
     gaps = {t["function"]["name"] for t in TOOLS} - {c.get("expect_tool_called") for c in CASES}
-    note = f"Modelle: {DIALOG_MODEL}, {MODEL}. Bedienbarkeit und allgemeine Antwortqualität bleiben offen.\n"
+    note = f"Modelle: {DIALOG_MODEL}, {MODEL}.\n"
     if retired:
         note += "Stillgelegt: " + ", ".join(retired) + "\n"
     if gaps:
@@ -306,10 +346,6 @@ def render(run):
     summary = f"Technische Prüfungen: {len(checks) - problems - unknown} von {len(checks)} bestanden, {problems} Fehler, {unknown} offen."
     if not checks:
         summary = "Technische Nachweise fehlen."
-    if run.get("tasks"):
-        first = [t for t in run["tasks"].values() if t["wiki"]]
-        if first:
-            summary += f" Wiki: {sum(t.get('first', t['result']) == 'PASS' for t in first)} von {len(first)} im ersten Versuch."
     if any(
         v in {"failed", "error"}
         and any(k in node for k in ("security", "isolation", "privacy", "protected", "confirmation"))
@@ -411,6 +447,8 @@ def main(mode):
             env["NILES_QUICK"] = "1"
         elif control.is_file():
             env["NILES_CONTROL_FILE"] = str(control)
+        if (review := control.with_name("review.json")).is_file():
+            env["NILES_REVIEW_FILE"] = str(review)
         result = subprocess.run(args, capture_output=True, check=False, env=env)  # noqa: S603
         data = json.loads(path.read_text()) if path.exists() else {}
     if files != fingerprints():
@@ -489,7 +527,8 @@ def main(mode):
         file.write(render(run))
     print(render(run).splitlines()[4], body.splitlines()[0], md)
     if any(t["result"] == "UNKNOWN" for t in tasks.values()):
-        print("Offene Modellprüfung. Hinweise im Bericht prüfen.")
+        hints = [line for line in note.splitlines() if line.startswith("Ollama")]
+        print("Ungeklärte Modellaufgaben zählen nicht als erledigt.", *hints or ["Gründe stehen im Bericht."])
     return 0 if ok and all(t["result"] == "PASS" for t in tasks.values()) else 1
 
 
