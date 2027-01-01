@@ -114,8 +114,8 @@ async def run_and_judge(
     # Wrap _execute_tool_call to capture tool results (not exposed in stream)
     original_execute = agent._execute_tool_call
 
-    async def _capturing_execute(tool_call, tc_chat_id):
-        result = await original_execute(tool_call, tc_chat_id)
+    async def _capturing_execute(tool_call, tc_chat_id, **kwargs):
+        result = await original_execute(tool_call, tc_chat_id, **kwargs)
         collected_tool_results.append({"name": tool_call.function.name, "result": result})
         return result
 

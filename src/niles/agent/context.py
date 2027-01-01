@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from datetime import date
 from typing import TYPE_CHECKING
@@ -186,6 +187,8 @@ class ContextBuilder:
         self._pending_phone_choices: dict[str, dict] = {}
         # Generic pending confirmations: chat_id → {action, params, display, expires_at}
         self._pending_confirmations: dict[str, dict] = {}
+        # Set by the agent, which owns the model call for the answer.
+        self.finish_web_read: Callable[[dict, str], Awaitable[str]] | None = None
 
         # Single owner of the send-policy + send (used by tools and confirm-replay)
         self.dispatch = MessageDispatch(config, whatsapp, signal, get_own_phone_number=self.get_own_phone_number)
@@ -422,6 +425,9 @@ class ContextBuilder:
                 logger.warning("MCP write failed")
             return "Fehler: Erfolg der MCP-Aktion nicht bestätigt."
         try:
+            if action == "web_read" and self.finish_web_read:
+                return await self.finish_web_read(params, chat_id)
+
             if action == "send_whatsapp":
                 if pending.get("owner_id") is not None and params["instance"] != await self.resolve_wa_instance(
                     chat_id
