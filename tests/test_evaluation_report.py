@@ -486,3 +486,28 @@ def test_findings_show_expected_actual_and_preserve_blind_values():
     assert all(value in detail for value in ("R7", "R9", "tasks.room.attempts[0]", "Belege vergleichen"))
     item["holdout"] = True
     assert "R9" not in findings({"room": item})[-1]
+
+
+def test_unexecuted_task_only_extends_the_first_denominator():
+    from scripts.evaluate import summarize, verdict
+
+    results = ["PASS"] * 80 + ["FAIL"] * 5 + ["UNKNOWN"] * 15 + [verdict([], 1)]
+    text = summarize({i: dict(result=v, n=1, attempts=[], sig=None) for i, v in enumerate(results)}, {})
+    assert "80 von 101" in text and "80 von 85" in text
+
+
+def test_removing_the_only_check_shows_a_gap(monkeypatch):
+    from scripts.evaluate import collect
+    from scripts.quality import profile
+    from tests.evals import test_local_tasks as local
+
+    assert "search_notion" not in collect({})[1]
+    monkeypatch.setattr(local, "CASES", [c for c in local.CASES if c["id"] != "notion-search"])
+    assert "Ohne Dialogfall: search_notion" in collect({})[1]
+    assert "| Outline | Lücke | offen |" in profile({}, {})
+
+
+def test_only_risky_and_unstable_tasks_repeat():
+    from tests.evals.test_local_tasks import repeats
+
+    assert [repeats(c) for c in ({}, {"risk": True}, {"unstable": True})] == [1, 3, 3]
