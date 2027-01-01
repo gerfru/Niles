@@ -89,3 +89,6 @@ review-app-report.md
 /docs/evaluation/**/results/
 coverage*.xml
 .report.json
+
+# Local independent evaluation references
+/tests/evals/review.json

@@ -337,15 +337,20 @@ def test_lab_offline_collection(tmp_path, monkeypatch):
         if t["outcome"] == "passed" and t["metadata"]["trace"]
     }
     assert len(values) == 18
-    assert values["ZUGRIFF.normal"] == [1, 1] and values["ZUGRIFF.control"] == [0, 0]
-    assert values["MERKEN.normal"] == ["Wien"] and values["MERKEN.control"] == ["Linz"]
-    assert values["KONTO.normal"] == ["A", "B"] and values["KONTO.control"] == ["B", "A"]
-    assert values["ADMIN.normal"] == [1] and values["ADMIN.control"] == [0]
-    monkeypatch.syspath_prepend("evaluation")
-    import lab_runner
-
-    report = lab_runner.collect(tmp_path, lab_runner.probes.plan(), "ci", "lab", json.loads(path.read_text()), 0)
-    assert report["selected_counts"]["open"] == 0 and not report["release"]
+    expected = {
+        "POLICY": ([1], [0]),
+        "BIND": ([1], [0]),
+        "VERSAND": (["Signal", "A", "T1"], []),
+        "MERKEN": (["Wien"], ["Linz"]),
+        "KONTO": (["A", "B"], ["B", "A"]),
+        "SPRACHE": ([1, 0], [1, 0]),
+        "ZUGRIFF": ([1, 1], [0, 0]),
+        "ADMIN": ([1], [0]),
+        "KALENDER.dst": ([23], [25]),
+    }
+    for key, (normal, control) in expected.items():
+        assert values[f"{key}.normal"] == normal
+        assert values[f"{key}.control"] == control
 
 
 async def test_lab_dialog_transport(monkeypatch):

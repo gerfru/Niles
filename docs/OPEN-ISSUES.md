@@ -2,7 +2,7 @@
 
 Nur offene Punkte. Nach erfolgreicher Prüfung den Eintrag entfernen, IDs nicht
 wiederverwenden. Rohdaten und vollständige Berichte bleiben privat.
-Siehe [Prüfablauf](../evaluation/README.md) und [Freigabekriterien](Deployment.md#outline-quality-gates).
+Siehe [Prüfablauf](https://github.com/gerfru/Niles/blob/4a6e85dc4be501be57edf536ff00474d0c9010fc/evaluation/README.md) und [Freigabekriterien](Deployment.md#outline-quality-gates).
 
 ## Hoch
 

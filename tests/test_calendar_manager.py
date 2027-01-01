@@ -83,6 +83,17 @@ END:VCALENDAR"""
 
 
 class TestAddSource:
+    @pytest.fixture(autouse=True)
+    def synthetic_dns(self):
+        with patch("niles.network.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]) as dns:
+            yield dns
+
+    async def test_private_address_blocked(self, manager, synthetic_dns, pool):
+        synthetic_dns.return_value = [(2, 1, 6, "", ("10.0.0.2", 0))]
+        with pytest.raises(ValueError, match="Interne Adressen"):
+            await manager.add_source("Private", "https://example.com/cal.ics", user_id=1)
+        pool.fetchrow.assert_not_awaited()
+
     @patch("niles.sync.manager.is_private_host", return_value=False)
     async def test_default_name_keeps_query_only_in_sync_url(self, _private, manager, pool):
         url = "https://dav.example.org?subscription=synthetic"
