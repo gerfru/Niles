@@ -18,6 +18,8 @@ GROUPS = {
     "test_calendar_manager.py": "Kalender",
     "test_eval_gate.py": "Bewertungslogik",
 }
+for test in sorted(Path("tests").glob("test_*.py")):
+    GROUPS.setdefault(test.name, test.stem.removeprefix("test_").replace("_", " "))
 QUICK = [
     "test_confirmation.py::test_s6_p02_event",
     "test_security.py",
@@ -40,9 +42,15 @@ def report(data, selected, status):
             groups[key][test["outcome"]] += 1
             if test["outcome"] != "passed":
                 errors.add(f"- {test['outcome']} · `{path}::{name.split('[')[0]}`")
-    complete = status == 0 and all(c and c["passed"] == c.total() for c in groups.values())
+    complete = status == 0 and all(
+        c["passed"] and c["passed"] + (c["skipped"] if k == "test_tracing.py" else 0) == c.total()
+        for k, c in groups.items()
+    )
     lines = [
         "Technische Prüfungen bestanden." if complete else "Technische Prüfungen fehlerhaft oder unvollständig.",
+        "Optionale Tracing-Tests ohne installiertes SDK bleiben offen."
+        if groups.get("test_tracing.py", {}).get("skipped")
+        else "",
         "Technische Tests allein belegen keine Antwortqualität. Keine Freigabe.",
         "",
         "| Bereich | Bestanden | Fehler | Offen |",
@@ -79,7 +87,7 @@ def summarize(tasks, previous):
         if decided
         else "Noch keine entscheidbaren Aufgaben.",
         f"Selektiv dreimal bestanden: {sum(t['result'] == 'PASS' for t in repeated)} von {len(repeated)}. Keine Hochrechnung.",
-        "Werkzeugwahl prüft nur das Routing. Outline prüft die Antwort mit synthetischem Index.",
+        "Werkzeugfälle prüfen die Auswahl mit Testdiensten. Outline läuft vom Webchat über einen synthetischen Index bis zur Antwort.",
         "",
         "| Aufgabe | Ergebnis | Ursache oder Kriterium | Vorher |",
         "|---|---|---|---|",
@@ -103,9 +111,13 @@ def summarize(tasks, previous):
         lines.extend(["", "### Outline · erster Versuch"])
         traces = [(t, t["attempts"][0]["trace"]) for t in wiki]
         searched = [tr for t, tr in traces if t["expected"] and "hits" in tr]
-        found = [tr for tr in searched if 1 in tr.get("read", [])]
+        found = [tr for tr in searched if tr.get("found", 1 in tr.get("read", []))]
         context = [tr for tr in found if tr.get("context")]
+        routed = [tr for _, tr in traces if "tool" in tr]
+        scoped = [tr for t, tr in traces if t.get("scope") and "scope" in tr]
         for label, items, success in [
+            ("Outline gewählt", routed, sum(tr["tool"] for tr in routed)),
+            ("Suchvorgaben", scoped, sum(tr["scope"] for tr in scoped)),
             ("Treffer gelesen", searched, len(found)),
             ("Beleg im Kontext", found, len(context)),
             ("Antwort belegt", context, sum(t["attempts"][0]["result"] == "PASS" for t, tr in traces if tr in context)),
@@ -163,7 +175,9 @@ def collect(data):
         models = [a["trace"].get("models") for a in attempts]
         fixture = (
             [
-                PAGES,
+                case.get("pages", PAGES),
+                inspect.getsource(local.check_claims),
+                Path("src/niles/sources/web/_chat.py").read_text(),
                 inspect.getsource(local.wiki),
                 inspect.getsource(local.grade),
                 inspect.getsource(local.review),
@@ -186,6 +200,8 @@ def collect(data):
             question=case["input"],
             wiki="expected" in case,
             expected=case.get("expected"),
+            scope=case.get("scope"),
+            definition=case,
         )
     gaps = {t["function"]["name"] for t in TOOLS} - {c.get("expect_tool_called") for c in CASES}
     note = f"Modelle: {DIALOG_MODEL}, {MODEL}. Offene Bewertung: Bedienbarkeit und freie Antworten.\nKeine eigenen Dialogfälle für: {', '.join(sorted(gaps)) or '–'}.\n"
@@ -246,7 +262,7 @@ def main(mode):
     if Path(".env").exists():
         raise SystemExit("Zum Schutz lokaler Daten bitte einen separaten Git-Worktree ohne .env verwenden.")
     full = mode == "eval"
-    selected = list(GROUPS) if full else QUICK
+    selected = list(GROUPS) if full else QUICK.copy()
     folder = Path.home() / ".niles-eval" / "runs" / mode
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     key = folder / ".key"
@@ -302,6 +318,9 @@ def main(mode):
         duration=data.get("duration", 0),
         tasks=tasks,
         technical=body,
+        checks={
+            t["nodeid"]: t["outcome"] for t in data.get("tests", []) if Path(t["nodeid"].split("::")[0]).name in GROUPS
+        },
         note=note,
         previous=before,
     )

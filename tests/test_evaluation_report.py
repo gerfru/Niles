@@ -61,7 +61,22 @@ def test_stages():
     assert grade(case, {})[0] == "UNKNOWN"
 
 
-async def test_outline_with_local_transport(monkeypatch):
+@pytest.mark.parametrize(
+    "task,content,outcome",
+    [
+        ("wiki-room", "Für Projekt Fichte ist Raum R7 reserviert. [1]", ("PASS", "Beleg")),
+        ("wiki-overview", "Für Projekt Fichte ist Raum R7 reserviert. [1]", ("PASS", "Beleg")),
+        (
+            "wiki-travel",
+            "Die Teamleitung genehmigt Dienstreisen. [1]\nAb 1.000 Euro einschließlich. [2]",
+            ("PASS", "Beleg"),
+        ),
+        ("wiki-gap", "NICHT_BELEGT", ("PASS", "Enthaltung")),
+        ("wiki-followup", "NICHT_BELEGT", ("PASS", "Enthaltung")),
+        ("wiki-access", "NICHT_BELEGT", ("PASS", "Enthaltung")),
+    ],
+)
+async def test_outline_with_local_transport(monkeypatch, task, content, outcome):
     import json
     import httpx
     from tests.evals import test_local_tasks as local
@@ -81,7 +96,7 @@ async def test_outline_with_local_transport(monkeypatch):
             200,
             json=dict(
                 model=local.DIALOG_MODEL,
-                message=dict(content="Für Projekt Fichte ist Raum R7 reserviert. [1]"),
+                message=dict(content=content),
                 eval_count=6,
                 done_reason="stop",
             ),
@@ -89,7 +104,11 @@ async def test_outline_with_local_transport(monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(reply), **kw))
     trace = {}
-    assert await local.measure(local.CASES[-3], trace) == ("PASS", "Beleg"), trace
+    case = next(c for c in local.CASES if c["id"] == task)
+    assert await local.measure(case, trace) == outcome, trace
+    assert trace["tool"] and trace["found"]
+    if case.get("history"):
+        assert trace["turns"]
 
 
 def test_compare_per_case(monkeypatch):
@@ -161,3 +180,64 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
     result = await local.review(local.CASES[-3], trace)
     assert result[0] == ("PASS" if valid else "UNKNOWN")
     assert len(seen) == (4 if valid else 1)
+
+
+@pytest.mark.parametrize(
+    "name,answer,refs,verdict",
+    [
+        (
+            "wiki-travel",
+            "Die Teamleitung genehmigt Dienstreisen. [1]\nAb 1.000 Euro einschließlich. [2]",
+            [1, 2],
+            "PASS",
+        ),
+        ("wiki-travel", "Die Teamleitung genehmigt Dienstreisen. [2]\nAb 1.000 Euro. [1]", [1, 2], "FAIL"),
+        ("wiki-renewal", "Raum R7 [1]", [3], "PASS"),
+        ("wiki-renewal", "Raum R9 [1]", [2], "FAIL"),
+        ("wiki-conflict", "Widerspruch: Raum R7 [1]\nRaum R9 [2]", [1, 2], "PASS"),
+        ("wiki-conflict", "Raum R7 [1]\nRaum R9 [2]", [1, 2], "FAIL"),
+    ],
+)
+def test_outline_claims(name, answer, refs, verdict):
+    from tests.evals.test_local_tasks import CASES, check_claims, ORIGIN
+
+    case = next(c for c in CASES if c["id"] == name)
+    trace = dict(
+        hits=refs,
+        found=True,
+        context=True,
+        generated=True,
+        answer=answer,
+        sources=[ORIGIN + f"/doc/page{n}" for n in refs],
+    )
+    assert check_claims(case, trace)[0] == verdict
+
+
+async def test_independent_state_after_confirmed_writes():
+    from tests.test_confirmation import _make_context_builder
+    from niles.agent.tools.calendar import handle_create_event
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    for _ in range(2):
+        store = {}
+        events = ["bestehend"]
+        manager = AsyncMock()
+        manager.get_writable_source.return_value = {"id": 7, "name": "Probe"}
+
+        async def create(**kwargs):
+            events.append(kwargs["summary"])
+            return {"status": "created"}
+
+        manager.create_event.side_effect = create
+        ctx = _make_context_builder(calendar_manager=manager)
+        assert not store and events == ["bestehend"] and not ctx._pending_confirmations
+        store["Stadt"] = "Wien"
+        tc = SimpleNamespace(user_id=42, calendar_manager=manager, pending_confirmations=ctx._pending_confirmations)
+        await handle_create_event(
+            {"summary": "Probe", "start": "2027-01-15T10:00", "end": "2027-01-15T10:30"}, "web-user-42", tc
+        )
+        assert events == ["bestehend"]
+        assert await ctx.handle_confirmation("web-user-42", "ja") == "Termin erstellt."
+        assert await ctx.handle_confirmation("web-user-42", "ja") is None
+        assert events == ["bestehend", "Probe"] and store == {"Stadt": "Wien"}

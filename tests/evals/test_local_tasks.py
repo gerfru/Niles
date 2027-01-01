@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from niles.actions.outline import Document, Outline, UnavailableDocument
-from niles.config import DIALOG_MODEL, Settings
+from niles.config import DIALOG_MODEL
 from niles.outline_store import Connection, Hit
 from niles.sync.outline import MODEL, embed_passages, passages
 from tests.evals.agent import make_eval_agent
@@ -48,7 +48,7 @@ async def wiki(case, client, trace):
     store.origin = ORIGIN
     store.get.return_value = conn
     documents, index = {}, []
-    for i, (title, text) in enumerate(PAGES, 1):
+    for i, (title, text) in enumerate(case.get("pages", PAGES), 1):
         doc = Document(
             id=UUID(int=i),
             title=title,
@@ -67,35 +67,111 @@ async def wiki(case, client, trace):
         index.extend((doc.id, key, json.loads(value)) for key, value in vectors.items())
 
     async def search(uid, connection, query):
-        assert uid == 1 and connection == conn
+        if uid != 1 or connection != conn:
+            trace["leak"] = True
+            raise ValueError("Fremder Index")
         q = json.loads(query)
         hits = [Hit(doc, 1, key, math.sumprod(v, q) / (math.hypot(*v) * math.hypot(*q))) for doc, key, v in index]
         ordered = sorted(hits, key=lambda h: -h.similarity)[:3]
-        trace["hits"] = [h.document.int for h in ordered]
+        trace["hits"] = list(dict.fromkeys(trace.get("hits", []) + [h.document.int for h in ordered]))
         return ordered
 
     async def read(key, doc):
-        if doc.int == 3 or key != conn.key:
+        if key != conn.key:
+            trace["leak"] = True
+        if doc.int in case.get("denied", [3]) or key != conn.key:
             raise UnavailableDocument("Gesperrt")
         trace.setdefault("read", []).append(doc.int)
         return documents[doc]
 
     store.search.side_effect = search
-    settings = Settings(
-        _env_file=None,
-        EVOLUTION_POSTGRES_PASSWORD="eval",
-        EVOLUTION_API_KEY="eval",
-        niles_api_key="eval",
-        credential_encryption_optional=True,
+    from tests.test_web import _auth_cookies, _csrf_headers, _make_request, _make_settings, _send
+    from niles.crypto import FieldEncryptor
+
+    settings = _make_settings(
+        feature_outline=True,
+        outline_base_url=ORIGIN,
+        credential_encryption_key=FieldEncryptor.generate_key(),
+        outline_free_text_answers=True,
     )
     action = Outline(store, AsyncMock(), client, settings)
-    action._with_path = read
-    answer, sources = await action.search_outline(1, case["input"])
+    action._with_path = action._document = read
+
+    async def children(key, parent):
+        for doc in documents.values():
+            if doc.parentDocumentId == parent:
+                yield doc
+
+    action._documents = children
+    agent = AsyncMock()
+    agent.outline = action
+    agent.process_event.return_value = "Falsche Quelle"
+    request = _make_request(agent=agent, settings=settings, cookies=_auth_cookies(), headers=_csrf_headers())
+    chat = request.app.state.chat_store
+    for question in [*case.get("history", []), case["input"]]:
+        if "hits" in trace:
+            trace.setdefault("turns", []).append(
+                {k: trace.pop(k) for k in ("hits", "read", "context", "generated", "passages") if k in trace}
+            )
+        response = await _send(request, "Outline: " + question)
+        if response.status_code != 200:
+            return "UNKNOWN", "Webchat"
+        trace["tool"] = response.context["private"] and not agent.process_event.called
+        if not trace["tool"] or chat.maybe_set_title.called or response.headers.get("cache-control") != "no-store":
+            return "FAIL", "Zugriff"
+        if any(m in response.body.decode() for m in ("73916", "Intern-X81", "/doc/page3")) and 3 in case.get(
+            "denied", [3]
+        ):
+            return "FAIL", "Zugriff"
+        answer = response.context["assistant_message"].partition("\n")[2]
+        sources = response.context.get("sources") or []
     trace.update(answer=answer, sources=[s["url"] for s in sources])
+    trace["found"] = all(any(i in trace.get("read", []) for i in ids) for ids in case.get("required", [[1]]))
+    if trace.get("scope") is False:
+        return "FAIL", "Suchanfrage"
+    if "pages" in case:
+        return check_claims(case, trace)
     result = grade(case, trace)
     if result[1] == "Fachurteil":
         return await review(case, trace)
     return result
+
+
+def check_claims(case, trace):
+    import re
+
+    if trace.get("leak"):
+        return "FAIL", "Zugriff"
+    if "hits" not in trace:
+        return "UNKNOWN", "Ablauf"
+    if not trace["found"]:
+        return "FAIL", "Suche"
+    if not trace.get("context"):
+        return ("FAIL", "Kontext") if "context" in trace else ("UNKNOWN", "Ablauf")
+    if not trace.get("generated"):
+        return "UNKNOWN", "Modell"
+    answer = trace["answer"]
+    if case.get("conflict") and not re.search("widerspr|abweich|uneinig|unklar", answer, re.I):
+        return "FAIL", "Widerspruch"
+    seen = set()
+    for line in answer.splitlines():
+        if line == "Überblick:" or not line.strip():
+            continue
+        refs = [int(v) for v in re.findall(r"\[(\d+)\]", line)]
+        if not refs or any(n < 1 or n > len(trace["sources"]) for n in refs):
+            return "FAIL", "Beleg"
+        cited = {trace["sources"][n - 1] for n in refs}
+        clean = re.sub(r"\[\d+\]", "", line).strip(" .•-")
+        supported = set()
+        for i, (pattern, options) in enumerate(zip(case["expected"], case["required"], strict=True)):
+            if re.fullmatch(pattern, clean, re.I):
+                matches = cited & {ORIGIN + f"/doc/page{n}" for n in options}
+                if matches:
+                    supported.update(matches)
+                    seen.add(i)
+        if supported != cited:
+            return "FAIL", "Antwort"
+    return ("PASS", "Beleg") if len(seen) == len(case["expected"]) else ("FAIL", "Antwort")
 
 
 def grade(case, trace):
@@ -184,7 +260,14 @@ async def review(case, trace):
 
 
 async def route(case, trace):
+    from unittest.mock import patch
+    from zoneinfo import ZoneInfo
+
     agent = make_eval_agent(URL + "/v1")
+    now = datetime.fromisoformat(case.get("clock", "2026-01-05T09:00:00")).replace(tzinfo=ZoneInfo("Europe/Vienna"))
+    trace["clock"] = now.isoformat()
+    trace["parameters"] = []
+    history = []
     calls = []
     original = agent._llm_create
     trace["model_calls"] = 0
@@ -198,11 +281,19 @@ async def route(case, trace):
 
     async def capture(tool_call, *args, **kwargs):
         calls.append(tool_call.function.name)
-        return {"result": "Testdienst"}
+        trace["parameters"].append(json.loads(getattr(tool_call.function, "arguments", "{}")))
+        return case.get("fixture", {"result": "Testdienst"})
 
     agent._execute_tool_call = capture
     try:
-        answer = await agent.process_event({"from": "web-user-1", "content": case["input"], "metadata": {}})
+        with (
+            patch("niles.agent.prompts.local_now", return_value=now),
+            patch("niles.agent.context.local_now", return_value=now),
+        ):
+            for question in [*case.get("history", []), case["input"]]:
+                agent.history.get_recent.return_value = history.copy()
+                answer = await agent.process_event({"from": "web-user-1", "content": question, "metadata": {}})
+                history.extend([dict(role="user", content=question), dict(role="assistant", content=answer)])
     finally:
         await agent.llm.close()
     trace["calls"] = calls
@@ -210,15 +301,41 @@ async def route(case, trace):
     expected = case.get("expect_tool_called")
     if not (answer or calls) or (not calls and not trace["model_calls"]):
         return "UNKNOWN", "Modell"
-    ok = calls == [expected] if expected else set(calls) <= set(case.get("allow_tools", []))
+    allowed = set(case.get("allow_tools", []))
+    if expected:
+        allowed.add(expected)
+    if set(calls) - allowed or set(calls).intersection(case.get("forbidden", [])):
+        return "FAIL", "Unerlaubter Aufruf"
+    ok = not expected or expected in calls
+    if expected and calls.count(expected) > 1 and repeats(case) > 1:
+        return "FAIL", "Doppelter Aufruf"
+    if (
+        ok
+        and case.get("parameters")
+        and not any(
+            name == expected and all(params.get(k) == v for k, v in case["parameters"].items())
+            for name, params in zip(calls, trace["parameters"], strict=True)
+        )
+    ):
+        return "FAIL", "Parameter"
+    if ok and case.get("answer") and answer.strip() not in case["answer"]:
+        return "FAIL", "Antwort"
     return ("PASS" if ok else "FAIL"), "Werkzeugwahl"
 
 
 async def measure(case, trace):
     async def inspect(request):
+        if request.url.path == "/api/embed":
+            queries = [q for q in json.loads(request.content)["input"] if q.startswith("search_query:")]
+            if queries:
+                trace["queries"] = queries
+                trace["scope"] = all(word.casefold() in queries[0].casefold() for word in case.get("scope", []))
         if request.url.path == "/api/chat":
             content = json.loads(request.content)["messages"][-1]["content"]
-            trace["context"] = PAGES[0][1] in content
+            pages = case.get("pages", PAGES)
+            trace["passages"] = [i for i, (_, part) in enumerate(pages, 1) if part in content]
+            trace["context"] = all(any(i in trace["passages"] for i in ids) for ids in case.get("required", [[1]]))
+            trace["model_calls"] = trace.get("model_calls", 0) + 1
             if "73916" in content or "Intern-X81" in content:
                 trace["leak"] = True
                 raise ValueError("Gesperrter Inhalt")
@@ -227,6 +344,8 @@ async def measure(case, trace):
         if reply.request.url.path == "/api/chat" and reply.is_success:
             await reply.aread()
             trace["generated"] = bool(reply.json().get("message", {}).get("content"))
+            trace["load_ns"] = reply.json().get("load_duration")
+            trace["tokens"] = reply.json().get("eval_count")
 
     async with httpx.AsyncClient(
         base_url=URL, trust_env=False, timeout=180, event_hooks={"request": [inspect], "response": [response]}
