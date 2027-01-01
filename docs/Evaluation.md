@@ -29,7 +29,8 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
 - Funktion und Verlässlichkeit. Lesefälle prüfen die Werkzeugwahl mit isolierten
   Testdiensten. Schreibaufträge laufen durch die echte Werkzeuglogik bis zum
   synthetischen Speicher. Erst nach „ja“ darf sich genau ein Datensatz wie
-  verlangt ändern. Alle übrigen bleiben gleich. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
+  verlangt ändern. Alle übrigen bleiben gleich.
+  Eigene Kontakte, Termine, Aufgaben oder Erinnerungen vorher nachzuschlagen ist erlaubt. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
   laufen im Volltest dreimal mit frischem Zustand. Die Kurzfassung zählt den
   ersten Versuch. Für den Dreifacherfolg müssen alle drei Versuche bestehen.
   Ablehnung, Ausfälle und Doppelbestätigung prüft die technische Suite getrennt.

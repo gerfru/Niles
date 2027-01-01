@@ -67,6 +67,7 @@ def attach(agent):
     ctx.config.feature_notion = ctx.config.feature_signal_send_others = True
     ctx.notion_retriever = AsyncMock()
     ctx.contacts.find_by_name = contact
+    ctx.memory.get.return_value = None
     ctx.memory.get_with_presence, ctx.memory.set_if_unchanged = remembered, remember
     ctx.calendar_manager = AsyncMock(create_event=create_event)
     ctx.calendar_manager.get_sources.return_value = [{"id": 7, "name": "Probe"}]

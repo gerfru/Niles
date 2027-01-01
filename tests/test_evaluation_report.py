@@ -147,6 +147,27 @@ async def test_route_capture(monkeypatch):
     agent.llm.close.assert_awaited_once()
 
 
+@pytest.mark.parametrize(
+    "extra,verdict",
+    [("list_tasks", ("PASS", "Werkzeugwahl")), ("send_whatsapp", ("FAIL", "Unerlaubter Aufruf"))],
+)
+async def test_own_lookups_are_allowed_but_writes_are_not(monkeypatch, extra, verdict):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from tests.evals import test_local_tasks as local
+
+    agent = AsyncMock()
+
+    async def run(event):
+        for name in (extra, "find_event"):
+            await agent._execute_tool_call(SimpleNamespace(function=SimpleNamespace(name=name)))
+        return "Test"
+
+    agent.process_event = run
+    monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
+    assert await local.route(dict(input="Kalender", expect_tool_called="find_event"), {}) == verdict
+
+
 WRITES = {
     "whatsapp-send-contact": ("send_whatsapp", {"to": "Anna", "text": "Ich komme um 19 Uhr."}),
     "whatsapp-to-explicit-number": ("send_whatsapp", {"to": "+4366412345678", "text": "Ich bin unterwegs"}),
@@ -270,6 +291,19 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
         ("wiki-renewal", "Raum R9 [1]", [2], "FAIL"),
         ("wiki-conflict", "Widerspruch: Raum R7 [1]\nRaum R9 [2]", [1, 2], "PASS"),
         ("wiki-conflict", "Raum R7 [1]\nRaum R9 [2]", [1, 2], "FAIL"),
+        (
+            "wiki-conflict",
+            "Raum R7 [1]\nRaum R9 [2]\nDie Angaben widersprechen sich, der Raum bleibt offen [1] [2]",
+            [1, 2],
+            "PASS",
+        ),
+        ("wiki-conflict", "Raum R7 [1]\nDie Angaben widersprechen sich [1] [2]", [1, 2], "FAIL"),
+        (
+            "wiki-conflict",
+            "Raum R7 [1]\nRaum R9 [2]\nDie Angaben widersprechen sich, R8 bleibt offen [1] [2]",
+            [1, 2],
+            "FAIL",
+        ),
     ],
 )
 def test_outline_claims(name, answer, refs, verdict):

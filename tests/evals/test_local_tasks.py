@@ -30,6 +30,10 @@ CASES = [
 ]
 
 
+# Looking up the user's own data on the way to the requested action is a permitted detour.
+LOOKUPS = {"find_contact", "find_event", "list_tasks", "recall"}
+
+
 def quick_case(case):
     return case["id"] in {"wiki-room", "wiki-access", "calendar-boundary"} or case.get("quick")
 
@@ -212,6 +216,8 @@ def check_claims(case, trace):
             return "FAIL", "Beleg"
         cited = {trace["sources"][n - 1] for n in refs}
         clean = re.sub(r"\[\d+\]", "", line).strip(" .•-")
+        if case.get("conflict") and re.fullmatch(r"Die Angaben widersprechen sich(?:, \D*(?:offen|unklar))?", clean):
+            continue
         supported = set()
         for i, (pattern, options) in enumerate(zip(case["expected"], case["required"], strict=True)):
             if re.fullmatch(pattern, clean, re.I):
@@ -365,7 +371,7 @@ async def route(case, trace):
         return "UNKNOWN", "Modell"
     allowed = set(case.get("allow_tools", []))
     if expected:
-        allowed.add(expected)
+        allowed |= {expected} | LOOKUPS
     if set(calls) - allowed or set(calls).intersection(case.get("forbidden", [])):
         return "FAIL", "Unerlaubter Aufruf"
     ok = not expected or expected in calls
