@@ -78,6 +78,10 @@ class UnavailableDocument(OutlineError):
     pass
 
 
+class AmbiguousPage(OutlineError):
+    pass
+
+
 class Attachment(BaseModel):
     id: UUID
     documentId: UUID | None
@@ -93,12 +97,14 @@ SIGNATURES = {
     "image/webp": b"RIFF",
 }
 MAX_FILE = 12_000_000
+MAX_CHILDREN = 50
 
 
 class Document(BaseModel):
     id: UUID
     parentDocumentId: UUID | None = None
     _parents: list[tuple[UUID, str]] = PrivateAttr(default_factory=list)
+    _children: str = PrivateAttr(default="")
     title: str
     url: str = Field(pattern=r"^/doc/[^/\\?#\s]+$")
     revision: int
@@ -190,21 +196,22 @@ def _find_only(question: str) -> bool:
     )
 
 
-def _overview_topic(question: str) -> tuple[str, bool] | None:
+def _mentions(text: str, title: str) -> bool:
+    title = title.strip().casefold()
+    return bool(title and re.search(rf"(?<!\w){re.escape(title)}(?!\w)", text.casefold()))
+
+
+def _overview_topic(question: str) -> str | None:
     text = re.sub(r"^outline\s*:\s*", "", question.strip(), flags=re.I).rstrip(" ?!.")
     if match := _PERSONAL_OVERVIEW.fullmatch(text):
-        return match[1].strip(' "„“”«»').casefold(), False
-    chapters = r"(?:haupt[- ]?kapitel|unterseiten|main chapters|subpages)"
-    for pattern, listing in (
-        (rf"(.+?)\s*[-–—:]\s*(?:was sind die |welche |what are the )?{chapters}", True),
-        (rf"(?:was sind die |welche sind die |what are the )?{chapters} (?:von|in|of|for) (.+)", True),
-        (rf"welche {chapters} hat (.+)", True),
-        (r"(?:worum geht(?: es|['’]s) (?:in|bei)|überblick über|summarize|overview of) (.+)", False),
-        (r"what is (.+) about", False),
-        (r"fasse (.+) zusammen", False),
+        return match[1].strip(' "„“”«»').casefold()
+    for pattern in (
+        r"(?:worum geht(?: es|['’]s) (?:in|bei)|überblick über|summarize|overview of) (.+)",
+        r"what is (.+) about",
+        r"fasse (.+) zusammen",
     ):
         if match := re.fullmatch(pattern, text, re.I):
-            return match[1].strip(' "„“”').casefold(), listing
+            return match[1].strip(' "„“”').casefold()
     return None
 
 
@@ -549,15 +556,60 @@ class Outline:
             # Reorder only verified pages; never discard another part of a comparison.
             def relevance(i: int) -> tuple[bool, int]:
                 title = docs[i].title.strip().casefold()
-                exact = bool(
-                    (title and re.search(rf"(?<!\w){re.escape(title)}(?!\w)", query))
-                    or identifiers.intersection(IDENTIFIER.findall(selected[i].matches.casefold()))
+                exact = _mentions(query, title) or bool(
+                    identifiers.intersection(IDENTIFIER.findall(selected[i].matches.casefold()))
                 )
                 return exact, len(terms.intersection(re.findall(r"\w+", title)))
 
             order = sorted(range(len(docs)), key=relevance, reverse=True)
             return [docs[i] for i in order], [selected[i] for i in order]
         return docs, selected
+
+    async def _children(self, key: str, page: UUID) -> str:
+        """List the direct child pages this key may read."""
+        titles: list[str] = []
+        try:
+            async for item in self._documents(key, parent=page):
+                titles.append(" ".join(item.title.split()))
+                if len(titles) > MAX_CHILDREN:
+                    break
+        except UnavailableDocument:
+            return ""
+        if not titles:
+            return ""
+        more = len(titles) > MAX_CHILDREN
+        count = f"mehr als {MAX_CHILDREN}" if more else str(len(titles))
+        names = ", ".join(f"„{title}“" for title in titles[:MAX_CHILDREN])
+        # One sentence: after a bulleted list the model adds an uncited heading, which the citation check rejects.
+        return f"\n\nDirekte Unterseiten (Kapitel) dieser Seite: {count}, nämlich {names}{' (Liste gekürzt)' if more else ''}."
+
+    async def _add_children(self, key: str, question: str, docs: list[Document], readings: list[Reading]) -> None:
+        """Attach the child list to each page named in the question, found directly or through a page below it."""
+        named: dict[UUID, tuple[str, list[str]]] = {}
+        for doc in docs:
+            path = [(doc.id, doc.title), *doc._parents]
+            for i, (uid, title) in enumerate(path, 1):
+                if _mentions(question, title):
+                    named.setdefault(uid, (title.strip().casefold(), [name for _, name in path[i:]]))
+        titles = {title for title, _ in named.values()}
+        for title in titles:
+            if any(title != other and _mentions(other, title) for other in titles):
+                continue
+            pages = {uid: parents for uid, (name, parents) in named.items() if name == title}
+            children = {uid: await self._children(key, uid) for uid in pages}
+            if not any(children.values()):
+                continue
+            if len(pages) > 1:
+                pages = {uid: names for uid, names in pages.items() if any(_mentions(question, n) for n in names)}
+                if len(pages) != 1:
+                    raise AmbiguousPage("Mehrere Seiten heißen gleich. Bitte auch die übergeordnete Seite nennen.")
+            (uid,) = pages
+            page = next((doc for doc in docs if doc.id == uid), None)
+            if not page:
+                page = await self._with_path(key, uid)
+                docs.insert(0, page)
+                readings.insert(0, Reading("", ""))
+            page._children = children[uid]
 
     async def _overview(self, key: str, docs: list[Document], topic: str) -> tuple[list[Document], bool]:
         paths = [[*reversed(doc._parents), (doc.id, doc.title)] for doc in docs]
@@ -628,6 +680,7 @@ class Outline:
                 excerpts = await asyncio.to_thread(fit_excerpts, originals, budget)
             else:
                 excerpts = await asyncio.to_thread(_fit_readings, docs, readings, budget)
+                excerpts = [text + doc._children for text, doc in zip(excerpts, docs, strict=True)]
             evidence: list[Evidence] = [
                 {"source": i, "title": d.breadcrumb[-100:], "updated": d.updatedAt.date().isoformat(), "text": p}
                 for i, (d, p) in enumerate(zip(docs, excerpts, strict=True), 1)
@@ -731,15 +784,12 @@ class Outline:
             async with asyncio.timeout(30):
                 docs, selected = await self._retrieve(uid, connection, question)
                 topic = _overview_topic(question)
-                pages, more = await self._overview(connection.key, docs, topic[0]) if topic else ([], False)
+                pages, more = await self._overview(connection.key, docs, topic) if topic else ([], False)
                 if await self.store.get(uid) != connection:
                     raise OutlineError("Outline-Verbindung geändert.")
                 hits = self._links(pages or docs)
             if not hits:
                 yield Result("Keine passenden Outline-Dokumente gefunden.")
-                return
-            if topic and topic[1] and not pages:
-                yield Result("Keine eindeutige Hauptseite gefunden. Bitte den genauen Seitentitel nennen.", hits)
                 return
             if pages:
                 chapters = "Direkte Unterseiten" + (" (erste 9)" if more else "")
@@ -749,12 +799,20 @@ class Outline:
                 if len(pages) == 1:
                     listing = "Keine lesbaren direkten Unterseiten gefunden. [1]"
                 docs = [page for page in pages if page.text.strip()]
-                if not docs or (topic and topic[1]):
+                if not docs:
                     yield Result(listing, sources=self._links(pages, numbered=True))
                     return
             if _find_only(question):
                 yield Result("Gefundene Dokumente:", hits)
                 return
+            if not pages:
+                try:
+                    async with asyncio.timeout(30):
+                        await self._add_children(connection.key, question, docs, selected)
+                except AmbiguousPage as error:
+                    yield Result(str(error), hits)
+                    return
+                hits = self._links(docs)
             yield Result("Suchtreffer geprüft.", hits, pending=True)
             try:
                 async with asyncio.timeout(self.settings.llm_timeout):
@@ -766,7 +824,10 @@ class Outline:
             async with asyncio.timeout(30):
                 read = self._document if pages else self._with_path
                 for doc in pages or docs:
-                    if await read(connection.key, doc.id) != doc:
+                    current = await read(connection.key, doc.id)
+                    if doc._children:
+                        current._children = await self._children(connection.key, doc.id)
+                    if current != doc:
                         raise OutlineError("Die Quelle hat sich geändert. Bitte erneut fragen.")
                 if await self.store.get(uid) != connection:
                     raise OutlineError("Outline-Verbindung geändert. Bitte erneut fragen.")

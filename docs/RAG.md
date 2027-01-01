@@ -372,14 +372,21 @@ revalidation the reader gets the document links instead of a retry.
 Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or
 `What notes do I have on Orion?` select private Outline mode when enabled.
 An unqualified question about a title alone does not select a private source.
-In Outline mode, chapter and overview questions can name a page exactly
-(`Projekt Orion - was sind die Haupt-Kapitel?`, `Worum geht es in Projekt Orion?`).
-Niles matches the title against verified hits and their readable ancestors.
+If a question names the title of a verified hit or one of its readable ancestors,
+Niles adds the number and titles of the direct child pages to that page's excerpt.
+The model answers chapter questions from this list, without special phrasing.
+The list uses `documents.list` with the personal key, so it contains only readable
+pages in order of creation. It stops at 50 titles and says so. If several pages
+with child pages share the title, Niles asks for the parent page. The list is
+fetched again before the answer is shown.
+
+Overview questions can name a page exactly (`Worum geht es in Projekt Orion?`).
+Niles matches the title in the same way.
 For a shortened title ending in `Kapitel` or `chapter`, a unique title prefix
 in those paths also works. Exact titles take precedence.
 It lists direct children only, using the personal key. The ten-link budget
 covers the parent and up to nine children; longer lists are marked as partial.
-Chapter lists need no chat model. Overviews use the full text of the nonempty
+Overviews use the full text of the nonempty
 pages when it fits `LLM_NUM_CTX`, with the same checks as factual answers in the selected mode.
 Niles reserves space for the answer and measures the serialized prompt. Short
 pages leave more room for long ones. If needed, Niles uses opening excerpts
