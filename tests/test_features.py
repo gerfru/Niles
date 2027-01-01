@@ -184,6 +184,7 @@ class TestWebhookAuth:
         app = MagicMock()
         app.state.agent = AsyncMock()
         app.state.whatsapp_action = AsyncMock()
+        app.state.wa_store = AsyncMock()
         app.state.settings = Settings(
             _env_file=None,
             postgres_password="test",
@@ -214,7 +215,12 @@ class TestWebhookAuth:
         request.json.return_value = webhook_payload
 
         result = await whatsapp_webhook(
-            request, mock_app.state.settings, mock_app.state.agent, mock_app.state.whatsapp_action, token="wrong-token"
+            request,
+            mock_app.state.settings,
+            mock_app.state.agent,
+            mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
+            token="wrong-token",
         )
 
         assert result.status_code == 401
@@ -228,7 +234,12 @@ class TestWebhookAuth:
         request.json.return_value = webhook_payload
 
         result = await whatsapp_webhook(
-            request, mock_app.state.settings, mock_app.state.agent, mock_app.state.whatsapp_action, token=""
+            request,
+            mock_app.state.settings,
+            mock_app.state.agent,
+            mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
+            token="",
         )
 
         assert result.status_code == 401
@@ -242,7 +253,12 @@ class TestWebhookAuth:
 
         token = mock_app.state.settings.webhook_token
         result = await whatsapp_webhook(
-            request, mock_app.state.settings, mock_app.state.agent, mock_app.state.whatsapp_action, token=token
+            request,
+            mock_app.state.settings,
+            mock_app.state.agent,
+            mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
+            token=token,
         )
 
         assert result == {"status": "received", "sender": "435000000000"}
@@ -260,6 +276,7 @@ class TestWebhookAuth:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=mock_app.state.settings.evolution_api_key,
         )
 

@@ -132,6 +132,7 @@ class NilesAgent:
             http_client=http_client,
             chat_store=chat_store,
         )
+        self._ctx.finish_web_read = self._finish_web_read
 
     def set_notion_retriever(self, retriever: NotionRetriever | None) -> None:
         self.notion_retriever = retriever
@@ -319,7 +320,7 @@ class NilesAgent:
                 result = {"error": "MCP-Tool nicht verfügbar oder nicht freigegeben."}
             else:
                 result = {"error": "Werkzeug in dieser Runde nicht verfügbar."}
-        elif name == "send_whatsapp":
+        elif name == "send_whatsapp" or name.startswith(WEB_TOOL_PREFIXES):
             result = await self._execute_tool_call(tool_call, chat_id, messages=messages)
         else:
             result = await self._execute_tool_call(tool_call, chat_id)
@@ -822,4 +823,37 @@ class NilesAgent:
                 return {"choose_phone": "\n".join(["Mehrere Kontakte passen. Wen meinst du?", *lines, *more])}
 
         # MCP fallback for tools not in the registry
-        return await handle_mcp_tool(name, args, ctx, chat_id)
+        return await handle_mcp_tool(name, args, ctx, chat_id, messages=messages)
+
+    async def _finish_web_read(self, params: dict, chat_id: str) -> str:
+        """Run the confirmed web access and answer the original question without further tools."""
+        name, args = params["name"], params["args"]
+        ctx = self._tool_context(user_id=await self._ctx.resolve_user_id(chat_id))
+        result = await handle_mcp_tool(name, args, ctx, chat_id, approved=True)
+        # Calls that were requested together with this one have no result.
+        answered = {m["tool_call_id"] for m in params["messages"] if m["role"] == "tool"}
+        messages = []
+        for message in params["messages"]:
+            if message.get("tool_calls"):
+                message = {**message, "tool_calls": [c for c in message["tool_calls"] if c["id"] in answered]}
+                if not message["tool_calls"]:
+                    continue
+            messages.append(message)
+        call, assistant = self._synthetic_tool_call({"name": name, "arguments": json.dumps(args, ensure_ascii=False)})
+        content = json.dumps(result, ensure_ascii=False)
+        messages += [assistant, {"role": "tool", "tool_call_id": call["id"], "content": content}]
+        try:
+            prompt, _, limit = self._ctx.prepare_web_round(messages, [])
+        except WebContextFull:
+            return _WEB_CONTEXT_ERROR
+        closing = "Beantworte jetzt die Frage. Weitere Aktionen sind nicht möglich. Nenne, was offen bleibt."
+        response = await self._llm_create(
+            model=self.model,
+            messages=[*prompt, {"role": "system", "content": closing}],
+            max_tokens=limit,
+            temperature=0,
+        )
+        reply = response.choices[0].message
+        if not reply.content or reply.tool_calls or is_rejected_tool_call(reply.content):
+            return _WEB_TOOL_ERROR
+        return reply.content + citation_suffix(reply.content, messages)

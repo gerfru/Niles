@@ -14,7 +14,7 @@ from niles.config import Settings
 class TestChatAuth:
     def test_http_chat_and_webhook_resolve_services_without_state(self, mock_app):
         from niles.main import chat
-        from niles.sources.web._deps import get_agent, get_settings, get_whatsapp_action
+        from niles.sources.web._deps import get_agent, get_settings, get_whatsapp_action, get_whatsapp_sessions
         from niles.sources.whatsapp import router
 
         api = FastAPI()
@@ -26,6 +26,7 @@ class TestChatAuth:
         api.dependency_overrides[get_settings] = lambda: settings
         api.dependency_overrides[get_agent] = lambda: agent
         api.dependency_overrides[get_whatsapp_action] = lambda: AsyncMock()
+        api.dependency_overrides[get_whatsapp_sessions] = lambda: AsyncMock()
         with TestClient(api) as client:
             body = {"message": "Test", "user_id": 7}
             assert client.post("/chat", json=body).status_code == 401

@@ -63,6 +63,7 @@ knowledge base. LLM inference runs locally. Optional integrations send data to e
 - Web search (Brave LLM Context API) + web page extraction (trafilatura, SSRF-protected)
   - When enabled globally, the chat magnifier lets the model search as needed (default) or blocks both search and page fetching. The browser remembers this choice across reloads.
   - Each search returns extracted passages from up to five sources, with a target budget of 2,048 tokens. The local model can request a time filter or read a specific page if needed. No automatic second search or page fetch.
+  - Pages open directly only if you wrote the address or the search returned it. Other addresses, and searches after private data was read for the same question, ask for confirmation first.
 - Persistent key-value memory injected into every conversation
 - For recognised single-field requests, Niles uses labelled values directly. It also recognises short alphanumeric codes next to the subject and some compound or separated labels (`Produktcode`, `product code`). This is not general translation. For other prose, the model's suggestion must match the complete value attributed to that field. Missing or conflicting evidence produces a notice or clarification instead of a guess.
 - For an explicit `HH:MM` extraction request followed by a record, Niles treats the record as data, without tools or history. The model's answer must match a unique labelled time. Free-form instructions are not time fields.

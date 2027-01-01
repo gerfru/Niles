@@ -198,7 +198,8 @@ Webhook endpoint for the Evolution API. Receives WhatsApp events.
 4. **Own messages (self-chat, `fromMe: true`):**
    - Echo guard: recently sent message IDs are skipped
    - Trigger detection ("Hey Niles", "Hi Niles", "Hallo Niles", "Niles")
-   - With trigger: Agent processes, sends response back
+   - With trigger in the own chat: Agent processes, sends response back
+   - With trigger in any other chat or group: Ignored
    - Without trigger: Ignored
 5. **External messages (`fromMe: false`):**
    - Ignored (no LLM call, no auto-reply)
