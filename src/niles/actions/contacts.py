@@ -3,6 +3,7 @@
 
 import logging
 import re
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
 from niles.contact_store import ContactStore
@@ -34,6 +35,15 @@ def normalize_phone(phone: str, country_code: str = "43") -> str:
     if phone.startswith("0"):
         phone = country_code + phone[1:]
     return phone
+
+
+class AmbiguousContact(Exception):
+    """Several contacts match a name. The user must choose."""
+
+    def __init__(self, contacts: list[ContactInfo]) -> None:
+        super().__init__("Several contacts match")
+        self.contacts = contacts[:10]
+        self.more = len(contacts) > 10
 
 
 class ContactsAction:
@@ -102,22 +112,37 @@ class ContactsAction:
         somewhere in the contact's name fields. This handles cases where
         full_name is stored as "Brunner Thomas" or the search order differs.
 
-        Priority:
-        1. Exact match on full_name
-        2. Prefix match on full_name
-        3. Partial match on full_name
-        4. All words match across name fields
-
-        Returns dict with full_name, phone, email or None.
+        A full name match wins over partial matches. Raises AmbiguousContact if
+        several different contacts remain, so no caller can pick one silently.
 
         Fails closed (in the store): without a ``user_id`` no lookup is
         performed, so an unresolved chat context can never read another
         user's contacts.
         """
-        row = await self.store.find_contact_row(name, user_id=user_id)
-        if not row:
-            return None
+        rows = await self.store.find_contact_rows(name, user_id=user_id)
+        wanted = sorted(name.casefold().split())
+        rows = [row for row in rows if sorted(row["full_name"].casefold().split()) == wanted] or rows
+        contacts: dict[tuple, ContactInfo] = {}
+        for row in rows:
+            contact = await self._contact(row)
+            # The same person can come from two address books.
+            numbers = {p["number"] for p in contact["phones"]} or {contact["phone"] or ""}
+            contacts.setdefault((contact["full_name"], frozenset(numbers)), contact)
+        matches = list(contacts.values())
+        if len(matches) > 1:
+            raise AmbiguousContact(matches)
+        return matches[0] if matches else None
 
+    async def names_for_phone(self, number: str, *, user_id: int | None) -> str:
+        """Return the full names stored for a number, or an empty string."""
+        if user_id is None:
+            return ""
+        cc = self.phone_country_code
+        wanted = normalize_phone(number, cc)
+        rows = await self.store.phone_names(user_id)
+        return " / ".join(sorted({r["full_name"] for r in rows if normalize_phone(r["number"], cc) == wanted}))
+
+    async def _contact(self, row: Mapping) -> ContactInfo:
         phone_rows = await self.store.get_phones(row["id"])
 
         cc = self.phone_country_code

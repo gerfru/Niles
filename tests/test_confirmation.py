@@ -344,8 +344,8 @@ async def test_confirmation_does_not_run_if_chat_owner_changes():
 async def test_phone_choice_requires_confirmation_and_rechecks_policy():
     builder = _make_context_builder(config=_make_settings(feature_whatsapp_send_others=True))
     builder._pending_phone_choices["chat-1"] = {
-        "phones": [{"number": "436601234"}],
-        "contact_name": "Max",
+        "action": "send_whatsapp",
+        "phones": [{"number": "436601234", "contact_name": "Max"}],
         "text": "Hallo",
         "expires_at": time.monotonic() + 300,
     }

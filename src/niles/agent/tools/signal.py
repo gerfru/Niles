@@ -3,9 +3,11 @@
 
 import logging
 
+from ...actions.contacts import AmbiguousContact
 from ...actions.message_dispatch import SEND_OTHERS_DISABLED, message_confirmation
 from . import ToolContext, register_tool
 from .formatting import format_message_transcript
+from .recipient import ask_number, recipient_label
 
 logger = logging.getLogger(__name__)
 
@@ -16,13 +18,16 @@ async def handle_send_signal(args: dict, chat_id: str, ctx: ToolContext) -> dict
     text = args["text"]
 
     # 1. Contact resolution (if name instead of number)
-    phone, err = await ctx.resolve_contact_phone(to, user_id=ctx.user_id)
+    try:
+        phone, err = await ctx.resolve_contact_phone(to, user_id=ctx.user_id)
+    except AmbiguousContact as exc:
+        return ask_number(ctx, chat_id, "send_signal", text, exc.contacts, more=exc.more)
     if err:
         return err
     resolved_number = f"+{phone}"
 
     # 2. Policy (self-check + feature gate) lives in MessageDispatch
-    _, allowed = await ctx.dispatch.policy("signal", resolved_number, chat_id)
+    is_self, allowed = await ctx.dispatch.policy("signal", resolved_number, chat_id)
     if not allowed:
         logger.info("send_signal to others disabled via feature flag")
         return {"error": SEND_OTHERS_DISABLED}
@@ -31,7 +36,7 @@ async def handle_send_signal(args: dict, chat_id: str, ctx: ToolContext) -> dict
         return {"error": "Signal ist nicht konfiguriert"}
 
     # Store pending confirmation and ask user.
-    display_to = f"{to} ({resolved_number})" if to != resolved_number else resolved_number
+    display_to = await recipient_label(ctx, resolved_number, is_self)
     ctx.pending_confirmations[chat_id] = message_confirmation(
         chat_id,
         action="send_signal",
