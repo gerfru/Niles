@@ -9,6 +9,25 @@ import httpx
 logger = logging.getLogger(__name__)
 
 
+def parse_priority(value: object) -> int:
+    """Accept 0 to 4, also as text. Anything else is refused instead of being dropped."""
+    if value in (None, ""):
+        return 0
+    text = "" if isinstance(value, bool) else str(value).strip()
+    if text not in ("0", "1", "2", "3", "4"):
+        raise ValueError("Priorität ungültig. Erlaubt: 0 keine, 1 niedrig, 2 mittel, 3 hoch, 4 dringend.")
+    return int(text)
+
+
+def parse_due_date(value: object) -> datetime | None:
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(value)  # type: ignore[arg-type]  # other types raise TypeError
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Fälligkeit ungültig. Erwartet: ISO-Datum, z. B. 2026-02-24T14:00.") from exc
+
+
 class TasksAction:
     """Interface to Vikunja REST API for task management."""
 
@@ -41,7 +60,7 @@ class TasksAction:
             return self._default_project_id
         return None
 
-    async def _find_project_by_name(self, name: str) -> int | None:
+    async def find_project_by_name(self, name: str) -> int | None:
         """Find a project ID by name (case-insensitive)."""
         resp = await self._client.get(
             f"{self.api_url}/projects",
@@ -84,7 +103,7 @@ class TasksAction:
 
         # Filter by project name if specified
         if project:
-            project_id = await self._find_project_by_name(project)
+            project_id = await self.find_project_by_name(project)
             if project_id:
                 tasks = [t for t in tasks if t.get("project_id") == project_id]
             else:
@@ -120,10 +139,15 @@ class TasksAction:
         project: str = "",
     ) -> dict:
         """Create a new task in Vikunja."""
+        try:
+            priority, due = parse_priority(priority), parse_due_date(due_date)
+        except ValueError as exc:
+            return {"error": str(exc)}
+
         # Resolve project
         project_id = None
         if project:
-            project_id = await self._find_project_by_name(project)
+            project_id = await self.find_project_by_name(project)
             if not project_id:
                 return {"error": f"Projekt '{project}' nicht gefunden"}
         if not project_id:
@@ -134,24 +158,11 @@ class TasksAction:
         payload: dict = {"title": title}
         if description:
             payload["description"] = description
-        if due_date:
-            # Normalize to full ISO datetime for Vikunja API.
-            # Uses datetime.fromisoformat() to robustly handle all formats:
-            # "2026-02-24", "2026-02-24T14:00", "2026-02-24T14:00:30",
-            # "2026-02-24T14:00:00Z", "2026-02-24T14:00:00+02:00"
-            try:
-                dt = datetime.fromisoformat(due_date.replace("Z", "+00:00"))
-                payload["due_date"] = dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-            except ValueError:
-                logger.warning("Unparseable due_date '%s', passing as-is", due_date)
-                payload["due_date"] = due_date
-        # LLMs sometimes pass priority as string
-        try:
-            priority = int(priority)
-        except TypeError, ValueError:
-            priority = 0
-        if priority > 0:
-            payload["priority"] = min(priority, 4)
+        if due:
+            # Vikunja expects a full ISO datetime.
+            payload["due_date"] = due.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if priority:
+            payload["priority"] = priority
 
         try:
             resp = await self._client.put(

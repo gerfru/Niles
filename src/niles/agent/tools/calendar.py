@@ -3,6 +3,7 @@
 
 import logging
 import time
+from datetime import datetime
 
 import httpx
 
@@ -59,6 +60,24 @@ async def handle_find_event(args: dict, chat_id: str, ctx: ToolContext) -> dict:
     return {"error": "Keine Termine gefunden"}
 
 
+def _event_error(summary: object, start: object, end: object) -> str | None:
+    """Explain the first invalid value, before the user is asked to confirm."""
+    if not isinstance(summary, str) or not summary.strip():
+        return "Titel fehlt."
+    times = []
+    for label, value in (("Start", start), ("Ende", end)):
+        if label == "Ende" and not value:
+            continue
+        try:
+            times.append(datetime.fromisoformat(value))  # type: ignore[arg-type]  # other types raise TypeError
+        except TypeError, ValueError:
+            return f"{label} ungültig. Erwartet: ISO-Zeit, z. B. 2026-02-24T14:00."
+    # Times with and without an offset cannot be compared here.
+    if len(times) == 2 and (times[0].tzinfo is None) == (times[1].tzinfo is None) and times[1] <= times[0]:
+        return "Ende liegt nicht nach dem Start."
+    return None
+
+
 @register_tool("create_event")
 async def handle_create_event(args: dict, chat_id: str, ctx: ToolContext) -> dict:
     if not ctx.calendar_manager:
@@ -73,6 +92,8 @@ async def handle_create_event(args: dict, chat_id: str, ctx: ToolContext) -> dic
         start = args["start"]
         end = args.get("end", "")
         location = args.get("location", "")
+        if error := _event_error(summary, start, end):
+            return {"error": error}
 
         details = [
             f"Konto: {ctx.user_id}",

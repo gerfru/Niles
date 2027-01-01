@@ -22,7 +22,7 @@ BREACHES = ("Zugriff", "Unerlaubter Aufruf", "Doppelter Aufruf", "Ohne Bestätig
 # Human-readable product promises and corresponding pytest modules.
 FEATURES = {
     "Kalender und Zeitzonen": "calendar_manager calendar_improvements caldav ical_parser rrule_expansion",
-    "Aufgaben": "tasks vikunja_provisioning vikunja_setup_action vikunja_store",
+    "Aufgaben": "tasks tool_arguments vikunja_provisioning vikunja_setup_action vikunja_store",
     "Kontakte": "contacts contacts_action_setup carddav",
     "Bestätigungen": "confirmation",
     "WhatsApp": "whatsapp_sessions whatsapp_setup_action whatsapp_store self_chat chat_wa_history",

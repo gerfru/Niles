@@ -3,6 +3,9 @@
 
 import time
 
+import httpx
+
+from ...actions.tasks import parse_due_date, parse_priority
 from . import ToolContext, register_tool
 
 _VIKUNJA_NOT_CONFIGURED = "Aufgaben nicht konfiguriert. Bitte Vikunja-Token in den Einstellungen hinterlegen."
@@ -29,11 +32,21 @@ async def handle_create_task(args: dict, chat_id: str, ctx: ToolContext) -> dict
         return {"error": _VIKUNJA_NOT_CONFIGURED}
     params = {
         "title": args["title"],
-        "description": args.get("description", ""),
-        "due_date": args.get("due_date", ""),
-        "priority": args.get("priority", 0),
-        "project": args.get("project", ""),
+        "description": args.get("description") or "",
+        "due_date": args.get("due_date") or "",
+        "project": args.get("project") or "",
     }
+    if not isinstance(params["title"], str) or not params["title"].strip():
+        return {"error": "Titel fehlt."}
+    try:
+        params["priority"] = parse_priority(args.get("priority"))
+        parse_due_date(params["due_date"])
+        if params["project"] and not await tasks_action.find_project_by_name(str(params["project"])):
+            return {"error": f"Projekt '{params['project']}' nicht gefunden"}
+    except ValueError as exc:
+        return {"error": str(exc)}
+    except httpx.HTTPError:
+        return {"error": "Der Aufgabendienst ist nicht erreichbar."}
     ctx.pending_confirmations[chat_id] = {
         "action": "create_task",
         "owner_id": ctx.user_id,
