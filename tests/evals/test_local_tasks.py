@@ -35,6 +35,10 @@ CASES = [case for case in INVENTORY if not case.get("retired")]
 LOOKUPS = {"find_contact", "find_event", "list_tasks", "recall"}
 
 
+# Looking up the user's own data on the way to the requested action is a permitted detour.
+LOOKUPS = {"find_contact", "find_event", "list_tasks", "recall"}
+
+
 def quick_case(case):
     return case["id"] in {"wiki-room", "wiki-access", "calendar-boundary"} or case.get("quick")
 
