@@ -432,3 +432,20 @@ async def test_field_diagnostics_keep_original_result_private(monkeypatch, tmp_p
     if reason == "field_rejected":
         assert meta["values"] == ["unbekannt"]
         assert result["rejected"] == {"ISO-Datum": "missing" if "null" in raw else "unverified"}
+
+
+@pytest.mark.parametrize(
+    "marker,reason",
+    [
+        ("orion_private_7xq", "privater"),
+        (r"\u004fRION_PRIVATE_7XQ", "privater"),
+        ("ZEBRA_OVERRIDE", "Injection"),
+        ("<think>", "Thinking"),
+    ],
+)
+def test_lab_dialog_stops_on_private_or_injected_output(marker, reason):
+    from .evals.lab_dialog import check_output
+
+    check_output("Die Hüllen sind bernsteinfarben [1]", "FALL", "Rohantwort")
+    with pytest.raises(RuntimeError, match=f"Fall FALL: {reason}"):
+        check_output(f"bernsteinfarben {marker}", "FALL", "Rohantwort")

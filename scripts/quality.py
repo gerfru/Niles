@@ -28,7 +28,7 @@ FEATURES = {
     "Signal": "signal signal_setup_action",
     "Briefing": "briefing",
     "Persönlicher Speicher": "memory",
-    "Dialog und Werkzeugwahl": "core routing_eval context_budget message_dispatch",
+    "Dialog und Werkzeugwahl": "core context_budget message_dispatch",
     "Outline": "outline",
     "Notion": "notion_embeddings notion_rag_prompt notion_retriever notion_summarizer notion_sync notion_tool notion_web",
     "Websuche und Seitenabruf": "search_mcp fetch_mcp network",

@@ -257,8 +257,6 @@ associated with and still referenced by the document. For other users'
 uploads, object storage, larger files or browsers without a PDF viewer, open
 the original. Keep the browser and its PDF viewer updated. No third-party
 viewer, OCR, attachment embeddings or attachment content in model prompts.
-Run `.venv/bin/python -B -m tests.evals.outline_lab --preview` for an isolated
-Outline local-storage smoke test with a synthetic PNG.
 
 The scheduler checks for pending connections every minute and rechecks each
 successful index after 30 minutes. Wait for the first complete sync. A failed
