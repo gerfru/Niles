@@ -424,4 +424,14 @@ async def test_local_task(case, json_metadata):
             verdict, stage = await measure(case, trace)
         except httpx.HTTPError, KeyError, ValueError, TimeoutError:
             verdict, stage = ("FAIL", "Zugriff") if trace.get("leak") else ("UNKNOWN", "Ollama oder Modell prüfen")
-        attempts.append(dict(result=verdict, stage=stage, seconds=round(time.monotonic() - start, 3), trace=trace))
+        status = "unvollständig" if verdict == "UNKNOWN" and stage != "Fachurteil" else "ausgeführt"
+        attempts.append(
+            dict(
+                result=verdict,
+                stage=stage,
+                status=status,
+                human=stage == "Fachurteil" and verdict == "UNKNOWN",
+                seconds=round(time.monotonic() - start, 3),
+                trace=trace,
+            )
+        )

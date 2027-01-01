@@ -173,7 +173,7 @@ def digest(value):
 def collect(data, quick=False, control=None):
     from tests.evals.test_local_tasks import CASES, PAGES, repeats
     from niles.agent.tool_defs import TOOLS
-    from niles.config import DIALOG_MODEL
+    from niles.config import DIALOG_MODEL, Settings
     from niles.sync.outline import MODEL
 
     rows = {
@@ -247,6 +247,14 @@ def collect(data, quick=False, control=None):
     note = f"Modelle: {DIALOG_MODEL}, {MODEL}. Bedienbarkeit und allgemeine Antwortqualität bleiben offen.\n"
     if gaps:
         note += "Ohne Dialogfall: " + ", ".join(sorted(gaps)) + "\n"
+    missing = [
+        k
+        for k in Settings.model_fields
+        if k.startswith("feature_")
+        and k.split("_")[1] not in {"whatsapp", "signal", "notion", "outline", "search", "briefing"}
+    ]
+    if missing:
+        note += "Ohne Abgleich im Qualitätsmodell: " + ", ".join(missing) + "\n"
     if quick:
         note = "Kurzprüfung mit Modellstichprobe. Keine Aussage über andere Aufgaben.\n"
     if any(a["stage"].startswith("Ollama") for t in tasks.values() for a in t["attempts"]):

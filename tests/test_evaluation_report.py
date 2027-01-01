@@ -341,3 +341,14 @@ def test_quick_selection_never_filters_shared_fixtures(monkeypatch):
     chosen = [c["id"] for c in local.selected_cases()]
     assert "wiki-room" in chosen and "wiki-travel" not in chosen
     assert "wiki-travel" in original and [c["id"] for c in local.CASES] == original
+
+
+def test_findings_show_expected_actual_and_preserve_blind_values():
+    from scripts.quality import findings
+
+    row = dict(result="FAIL", stage="Antwort", trace={"answer": "R9"})
+    item = dict(definition={"expected": "R7"}, wiki=True, attempts=[row])
+    detail = findings({"room": item})[-1]
+    assert all(value in detail for value in ("R7", "R9", "tasks.room.attempts[0]", "Belege vergleichen"))
+    item["holdout"] = True
+    assert "R9" not in findings({"room": item})[-1]

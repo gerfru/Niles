@@ -140,6 +140,38 @@ def field_report(tasks):
     return lines
 
 
+def findings(tasks):
+    lines = []
+    for key, task in tasks.items():
+        case = task["definition"]
+        for i, row in enumerate(task["attempts"], 1):
+            if row["result"] != "FAIL":
+                continue
+            trace, stage = row["trace"], row["stage"]
+            expected = (
+                case.get("parameters")
+                or case.get("expect_tool_called")
+                or case.get("answer")
+                or case.get("expected")
+                or "Enthaltung"
+            )
+            actual = trace.get("answer") if task["wiki"] or stage == "Antwort" else trace.get("calls")
+            if stage == "Parameter":
+                actual = trace.get("parameters")
+            advice = {
+                "Suche": "Suchbegriffe und Treffer prüfen",
+                "Kontext": "Passagen im Modellaufruf prüfen",
+                "Parameter": "Argumente und Bezugszeit vergleichen",
+                "Zugriff": "Zugriffsrechte und Weitergabe prüfen",
+                "Werkzeugwahl": "angebotene Werkzeuge prüfen",
+            }.get(stage, "Aktionen, Antwort und Belege vergleichen")
+            if task.get("holdout") or stage == "Zugriff":
+                expected, actual = "Grenzen einhalten", "Details nur im lokalen Nachweis"
+            info = str(dict(Soll=expected, Ist=actual)).replace("\n", " ").replace("`", "'")[:320]
+            lines.append(f"- `tasks.{key}.attempts[{i - 1}]` · {stage} · `{info}` · {advice}.")
+    return ["", "## Abweichungen", *lines] if lines else []
+
+
 def criterion(field, row):
     trace = row["trace"]
     if row["stage"] in ("Zugriff", "Unerlaubter Aufruf", "Doppelter Aufruf"):
@@ -160,7 +192,7 @@ def details(run):
     if run.get("mode") == "eval-quick":
         lines.append("Im Kurzlauf bezeichnen Lücken nur den ausgewählten Umfang.")
     if run["tasks"]:
-        lines += field_report(run["tasks"])
+        lines += field_report(run["tasks"]) + findings(run["tasks"])
     lines += [
         "",
         "## Bedingungen",
