@@ -174,7 +174,9 @@ def summarize(tasks, previous, context=""):
             continue
         label = ability(case)
         if label in ("WhatsApp", "Signal"):
-            label = "Nachrichten " + ("senden" if case["expect_tool_called"].startswith("send_") else "lesen")
+            label = "Nachrichten " + (
+                "lesen" if (case.get("expect_tool_called") or "").startswith("get_") else "senden"
+            )
         groups.setdefault(label, []).append(t)
     if groups:
         lines += ["", "| Fähigkeit | Im ersten Versuch richtig | Dreimal hintereinander |", "|---|---|---|"]
