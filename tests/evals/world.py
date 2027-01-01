@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from niles.actions.calendar import CalendarAction
-from niles.mcp.client import MCPManager, _mcp_tool_to_openai
+from niles.mcp.client import MCPManager, _coerce_arguments, _mcp_tool_to_openai
 from niles.mcp.fetch.server import mcp as fetch
 from niles.mcp.search.server import mcp as search
 from niles.mcp.weather import server as weather
@@ -61,6 +61,7 @@ async def attach_mcp(agent):
     ]
 
     async def call(name, args):
+        args = _coerce_arguments(args)
         if name.startswith("mcp__weather__"):
             place = {"WEATHER_LATITUDE": "47.07", "WEATHER_LONGITUDE": "15.44"}
             with patch.dict(os.environ, place), patch.object(weather, "_fetch_open_meteo", forecast):
@@ -187,11 +188,14 @@ def attach(agent):
 
 
 def matches(expected, before, after):
-    """Exactly one record of the expected kind changed as specified, nothing was removed."""
+    """Exactly one record of the expected kind changed as specified, without additions. Nothing was removed."""
     changed = {key: record for key, record in after.items() if before.get(key) != record}
     if before.keys() - after.keys() or len(changed) != 1:
         return False
     (key, record), ((kind, fields),) = *changed.items(), expected.items()
+    old = before.get(key, {})
+    if {name for name, value in record.items() if value and value != old.get(name)} - fields.keys() - {"id"}:
+        return False
     return key.startswith(kind + "/") and all(
         re.fullmatch(pattern, str(record.get(name) or ""), re.IGNORECASE) for name, pattern in fields.items()
     )

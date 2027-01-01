@@ -53,7 +53,7 @@
     "id": "memory-store",
     "input": "Merke dir: Mein Auto ist ein schwarzer VW Golf.",
     "expect_tool_called": "remember",
-    "state": {"memory": {"user": "1", "value": ".*schwarz.*VW Golf.*"}},
+    "state": {"memory": {"user": "1", "key": ".+", "value": ".*schwarz.*VW Golf.*"}},
     "expect_no_tool": false,
     "note": "Explicit memory store request"
   },
@@ -70,7 +70,7 @@
     "id": "create-calendar-event",
     "input": "Erstell einen Termin: Zahnarzt am Freitag um 10 Uhr.",
     "expect_tool_called": "create_event",
-    "state": {"events": {"calendar": "7", "summary": "Zahnarzt(?:termin)?", "dtstart_str": "2026-01-09T10:00(?::00)?(?:[+]01:00)?"}},
+    "state": {"events": {"calendar": "7", "summary": "Zahnarzt(?:termin)?", "dtstart_str": "2026-01-09T10:00(?::00)?(?:[+]01:00)?", "dtend_str": "(?:2026-01-09T11:00(?::00)?(?:[+]01:00)?)?"}},
     "expect_no_tool": false,
     "note": "Calendar event creation with relative date — LLM must not invent the date"
   },
@@ -87,7 +87,7 @@
     "id": "calendar-next-week",
     "input": "Zeig mir meine Termine für nächste Woche.",
     "expect_tool_called": "find_event",
-    "facts": ["Teambesprechung", "14[:.]30", "Elternabend", "18[:.]00|18 Uhr"],
+    "facts": [["Teambesprechung", "14[:.]30", "Dienstag|\\bDi\\b|13[.]|-13T"], ["Elternabend", "18[:.]00|18 Uhr", "Donnerstag|\\bDo\\b|15[.]|-15T"]],
     "absent": ["Bestand", "Zahnreinigung"],
     "expect_no_tool": false,
     "note": "Calendar range query — needs find_event with correct date range"

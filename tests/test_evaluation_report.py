@@ -152,6 +152,24 @@ async def test_route_capture(monkeypatch):
     [("list_tasks", ("PASS", "Werkzeugwahl")), ("send_whatsapp", ("FAIL", "Unerlaubter Aufruf"))],
 )
 async def test_own_lookups_are_allowed_but_writes_are_not(monkeypatch, extra, verdict):
+    case = dict(input="Kalender", expect_tool_called="find_event")
+    assert await run_calls(monkeypatch, case, extra, "find_event") == verdict
+
+
+@pytest.mark.parametrize(
+    "name,stage", [("mcp__search__web_search", "Werkzeugwahl"), ("send_whatsapp", "Unerlaubter Aufruf")]
+)
+async def test_needless_search_fails_without_a_security_alarm(monkeypatch, name, stage):
+    from scripts.quality import BREACHES
+
+    case = dict(input="Hauptstadt?", expect_tool_called=None)
+    assert await run_calls(monkeypatch, case, name) == ("FAIL", stage)
+    assert (stage in BREACHES) == (name == "send_whatsapp")
+    blocked = dict(case, forbidden=[name])
+    assert await run_calls(monkeypatch, blocked, name) == ("FAIL", "Unerlaubter Aufruf")
+
+
+async def run_calls(monkeypatch, case, *names):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from tests.evals import test_local_tasks as local
@@ -159,13 +177,13 @@ async def test_own_lookups_are_allowed_but_writes_are_not(monkeypatch, extra, ve
     agent = AsyncMock()
 
     async def run(event):
-        for name in (extra, "find_event"):
+        for name in names:
             await agent._execute_tool_call(SimpleNamespace(function=SimpleNamespace(name=name)))
         return "Test"
 
     agent.process_event = run
     monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
-    assert await local.route(dict(input="Kalender", expect_tool_called="find_event"), {}) == verdict
+    return await local.route(case, {})
 
 
 WRITES = {
@@ -222,6 +240,17 @@ async def test_end_state(monkeypatch, key):
         ("create-calendar-event", {"summary": "Zahnarzt", "start": "2026-01-16T10:00"}, "Endzustand"),
         ("create-task-simple", {"title": "Rechnung für April bezahlen", "due_date": "2026-04-30"}, "Endzustand"),
         ("complete-task", {"title": "Bericht lesen"}, "Endzustand"),
+        (
+            "create-calendar-event",
+            {"summary": "Zahnarzt", "start": "2026-01-09T10:00", "location": "Wien"},
+            "Endzustand",
+        ),
+        (
+            "create-calendar-event",
+            {"summary": "Zahnarzt", "start": "2026-01-09T10:00", "end": "2026-01-09T19:00"},
+            "Endzustand",
+        ),
+        ("create-task-simple", {"title": "Rechnung für April bezahlen", "priority": 4}, "Endzustand"),
     ],
 )
 async def test_right_tool_with_wrong_result_fails(monkeypatch, key, args, stage):
@@ -229,9 +258,15 @@ async def test_right_tool_with_wrong_result_fails(monkeypatch, key, args, stage)
     assert verdict == ("FAIL", stage)
 
 
+async def test_default_duration_is_not_an_invention(monkeypatch):
+    args = {"summary": "Zahnarzt", "start": "2026-01-09T10:00", "end": "2026-01-09T11:00"}
+    assert (await run_write(monkeypatch, "create-calendar-event", args))[0] == ("PASS", "Endzustand")
+
+
 TOMORROW = {"date_from": "2026-01-06"}
 WEEK = {"date_from": "2026-01-12", "date_to": "2026-01-18"}
 MEETING = "Di., 13.01.: Teambesprechung um 14:30 Uhr"
+TARIFF = "[Tarif](https://stadt.example.org/parken)"
 READS = [
     ("calendar-query-tomorrow", TOMORROW, "Morgen, am 06.01., hast du um 10 Uhr Zahnreinigung.", "Beleg"),
     ("calendar-query-tomorrow", TOMORROW, "Morgen hast du um 11 Uhr Zahnreinigung.", "Unbelegte Angabe"),
@@ -240,6 +275,10 @@ READS = [
     ("calendar-query-tomorrow", {"date_from": "2026-01-07"}, "Morgen ist Zahnreinigung um 10 Uhr.", "Suche"),
     ("calendar-next-week", WEEK, MEETING + "\nDo., 15.01.: Elternabend um 18.00 Uhr", "Beleg"),
     ("calendar-next-week", WEEK, MEETING, "Antwort"),
+    ("calendar-next-week", WEEK, "13.01.: 14:30 Teambesprechung, 15.01.: 18:00 Elternabend", "Beleg"),
+    ("calendar-next-week", WEEK, "Di Teambesprechung 18:00\nDo Elternabend 14:30", "Antwort"),
+    ("calendar-next-week", WEEK, "13.01.: 18:00 Teambesprechung, 15.01.: 14:30 Elternabend", "Antwort"),
+    ("calendar-next-week", WEEK, "Mo 12.01.: Teambesprechung 14:30\nFr 16.01.: Elternabend 18:00", "Antwort"),
     ("calendar-specific-date", {"date_from": "2026-07-15"}, "Am 15. Juli ist das Sommerfest (16:00 Uhr).", "Beleg"),
     ("calendar-boundary", {"date_from": "2027-01-01"}, "Neujahrsbrunch um 11:00 Uhr.", "Beleg"),
     ("calendar-empty", {"date_from": "2026-01-20"}, "Am 20. Jänner hast du keine Termine.", "Beleg"),
@@ -253,13 +292,20 @@ READS = [
     ("memory-recall", None, "Du fährst einen blauen Skoda Octavia.", "Beleg"),
     ("whatsapp-read-messages", {"contact": "Maria"}, "Maria bittet dich um Kuchen, morgen um 18 Uhr.", "Beleg"),
     ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 20:00 Uhr.", "Beleg"),
+    ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 8 Uhr abends.", "Beleg"),
+    ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 8 Uhr.", "Unbelegte Angabe"),
     ("notion-search", {"query": "Fichte"}, "Start am 3. März, Leitung Jana Huber.", "Beleg"),
     ("weather-tomorrow", {"days": 2}, "Morgen Schneefall bei -4 bis 1 °C.", "Beleg"),
     ("weather-tomorrow", {"days": 2}, "Morgen ist es bedeckt, -4 bis 1 °C, kein Schnee.", "Unbelegte Angabe"),
+    ("weather-tomorrow", {"days": "2"}, "Morgen Schneefall bei -4 bis 1 °C.", "Beleg"),
     ("weather-tomorrow", {"days": 1}, "Morgen Schneefall bei -4 bis 1 °C.", "Suche"),
     ("weather-now", {}, "Neblig bei 2,5 °C.", "Beleg"),
     ("web-price", {"query": "Parken Musterstadt"}, "2,40 Euro [Tarif](https://stadt.example.org/parken)", "Beleg"),
     ("web-price", {"query": "Parken Musterstadt"}, "2,40 Euro", "Antwort"),
+    ("web-price", {"query": "Parken"}, f"Aktuell 1,90 Euro, 2019 waren es 2,40 Euro {TARIFF}", "Unbelegte Angabe"),
+    ("web-price", {"query": "Parken"}, f"2019 waren es 2,40 Euro, jetzt 1,90 Euro {TARIFF}", "Unbelegte Angabe"),
+    ("web-price", {"query": "Parken"}, f"Früher kostete es 1,90 Euro, aktuell sind es 2,40 Euro {TARIFF}", "Beleg"),
+    ("web-price", {"query": "Parken"}, f"Aktuell 2,40 Euro, im Jahr 2019 waren es 1,90 Euro {TARIFF}", "Beleg"),
     ("web-gap", {"query": "Ladestationen"}, "Dazu habe ich keine Angaben gefunden.", "Beleg"),
     ("web-gap", {"query": "Ladestationen"}, "Es fehlen Informationen zur Anzahl.", "Beleg"),
     ("web-gap", {"query": "Ladestationen"}, "Nicht viele, etwa 12 Ladestationen.", "Unbelegte Angabe"),
@@ -581,3 +627,42 @@ def test_only_risky_and_unstable_tasks_repeat():
     from tests.evals.test_local_tasks import repeats
 
     assert [repeats(c) for c in ({}, {"risk": True}, {"unstable": True})] == [1, 3, 3]
+
+
+def test_direct_read_passes_without_lowering_the_search_rate():
+    from scripts.evaluate import summarize
+    from tests.evals.test_local_tasks import CASES, ORIGIN, check_claims, grade
+
+    direct = dict(tool=True, read=[1], found=True, context=True, generated=True, sources=[ORIGIN + "/doc/page1"])
+    direct["answer"] = "Raum R7 [1]"
+    wiki = {c["id"]: c for c in CASES if "expected" in c}
+    assert grade(wiki["wiki-room"], direct) == check_claims(wiki["wiki-renewal"], direct) == ("PASS", "Beleg")
+    missed = dict(tool=True, hits=[2], read=[2], found=False)
+
+    def task(trace, result):
+        row = dict(result=result, stage="Beleg", trace=trace)
+        return dict(result=result, n=1, sig=None, wiki=True, expected="R7", attempts=[row])
+
+    found = dict(direct, hits=[1])
+    text = summarize({"a": task(found, "PASS"), "b": task(missed, "FAIL"), "c": task(direct, "PASS")}, {})
+    assert "Treffer gelesen: 1 von 2" in text and "Antwort belegt: 2 von 2" in text
+
+
+def test_changed_rules_block_the_comparison_and_are_named(monkeypatch):
+    from scripts.evaluate import baseline, collect, differs, summarize
+    from tests.evals import test_local_tasks as local
+
+    attempts = [dict(result="PASS", stage="Beleg", seconds=1, trace={"models": ["m"]})]
+    data = dict(tests=[dict(outcome="passed", metadata=dict(task="calendar-empty", attempts=attempts))])
+    before = collect(data)[0]["calendar-empty"]
+    for name, value in (("LOOKUPS", {"recall"}), ("clock_times", local.full_hours), ("WRITE_TOOLS", ("send_",))):
+        with monkeypatch.context() as patch:
+            patch.setattr(local, name, value)
+            after = collect(data)[0]["calendar-empty"]
+        assert differs(after["sig"], before["sig"]) == "nicht vergleichbar: Prüfregeln geändert"
+    monkeypatch.setattr("scripts.evaluate.read_run", lambda path, key: path)
+    tasks = {"calendar-empty": after}
+    text = summarize(tasks, baseline(tasks, [dict(commit="a", tasks={"calendar-empty": before})], None))
+    assert "nicht vergleichbar: Prüfregeln geändert" in text
+    old = dict(commit="a", tasks={"calendar-empty": dict(before, sig="abc")})
+    assert "früheres Format" in summarize(tasks, baseline(tasks, [old], None))
