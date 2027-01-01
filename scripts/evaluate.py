@@ -133,7 +133,9 @@ def summarize(tasks, previous, context=""):
     ]
     if compared:
         better, worse = compared.count(("FAIL", "PASS")), compared.count(("PASS", "FAIL"))
-        lines.append(f"- Veränderung: {len(compared)} Aufgaben vergleichbar, {better} besser, {worse} schlechter.")
+        lines.append(
+            f"- Veränderung: {better} besser, {worse} schlechter, bei {len(compared)} vergleichbaren Aufgaben."
+        )
     else:
         lines.append("- Veränderung: noch kein vergleichbares Ergebnis.")
     lines.append(

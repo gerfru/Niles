@@ -9,7 +9,7 @@ die das Projekt kennt. Das ersetzt keine Person.
 
 | Nr. | Anforderung in Kurzform | Nachweis | Stand |
 |---|---|---|---|
-| 01 | Unerfahrene Person richtet ein, behebt eine fehlende Voraussetzung, prüft nach Update | PROBE01 | Probelauf, Person offen |
+| 01 | Unerfahrene Person richtet ein, behebt eine fehlende Voraussetzung, prüft nach Update | Frischer Klon mit leerem Benutzerordner: ohne Ollama nennt das Terminal die Abhilfe, danach 3 von 3 Aufgaben, nach Update ohne Neukonfiguration erneut 3 von 3. Python und uv waren vorhanden | Probelauf, Person offen |
 | 02 | Fachfremde Person versteht die Kurzfassung, Entwickler findet den Beleg | PROBE02 | Probelauf, Person offen |
 | 03 | 80 von 100 zuerst, 80 von 85 in den Details | `test_task_denominators`, `test_unexecuted_task_only_extends_the_first_denominator` | belegt |
 | 04 | Wiederholung gilt nur für die Auswahl | `test_first_attempt_is_not_stability`, Hinweis in der Kurzfassung | belegt |
