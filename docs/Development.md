@@ -222,10 +222,10 @@ tests/
 │   ├── test_tool_pipeline.py
 │   └── test_llm_judge.py
 └── evals/                          # @pytest.mark.llm_eval — behavioral quality
-    ├── eval_gate.py
     ├── golden_dataset.json
-    ├── baseline.json
-    └── test_llm_evals.py
+    ├── local_dialogs.json
+    ├── test_local_tasks.py         # make eval, see Evaluation.md
+    └── world.py                    # synthetic stores for write tasks
 ```
 
 ### Conventions

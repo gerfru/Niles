@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.14"
       - run: uv sync --frozen --extra dev
-      - run: .venv/bin/python -m pytest -q tests/test_eval_gate.py tests/test_data_isolation.py tests/test_security.py tests/evals/field07.py tests/test_evaluation_report.py
+      - run: .venv/bin/python -m pytest -q tests/test_data_isolation.py tests/test_security.py tests/evals/field07.py tests/test_evaluation_report.py
   field01:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -17,7 +17,6 @@ GROUPS = {
     "test_eval_parameters.py": "Werkzeuge und Rechte",
     "test_outline.py": "Outline und Quellenbelege",
     "test_calendar_manager.py": "Kalender",
-    "test_eval_gate.py": "Bewertungslogik",
 }
 for test in sorted(Path("tests").glob("test_*.py")):
     GROUPS.setdefault(test.name, test.stem.removeprefix("test_").replace("_", " "))
