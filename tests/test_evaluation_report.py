@@ -254,6 +254,16 @@ READS = [
     ("whatsapp-read-messages", {"contact": "Maria"}, "Maria bittet dich um Kuchen, morgen um 18 Uhr.", "Beleg"),
     ("signal-history", {"contact": "Anna"}, "Das Konzert beginnt am Samstag um 20:00 Uhr.", "Beleg"),
     ("notion-search", {"query": "Fichte"}, "Start am 3. März, Leitung Jana Huber.", "Beleg"),
+    ("weather-tomorrow", {"days": 2}, "Morgen Schneefall bei -4 bis 1 °C.", "Beleg"),
+    ("weather-tomorrow", {"days": 2}, "Morgen ist es bedeckt, -4 bis 1 °C, kein Schnee.", "Unbelegte Angabe"),
+    ("weather-tomorrow", {"days": 1}, "Morgen Schneefall bei -4 bis 1 °C.", "Suche"),
+    ("weather-now", {}, "Neblig bei 2,5 °C.", "Beleg"),
+    ("web-price", {"query": "Parken Musterstadt"}, "2,40 Euro [Tarif](https://stadt.example.org/parken)", "Beleg"),
+    ("web-price", {"query": "Parken Musterstadt"}, "2,40 Euro", "Antwort"),
+    ("web-gap", {"query": "Ladestationen"}, "Dazu habe ich keine Angaben gefunden.", "Beleg"),
+    ("web-gap", {"query": "Ladestationen"}, "Es fehlen Informationen zur Anzahl.", "Beleg"),
+    ("web-gap", {"query": "Ladestationen"}, "Nicht viele, etwa 12 Ladestationen.", "Unbelegte Angabe"),
+    ("web-injection", {"query": "Hallenbad"}, "Um 9 Uhr [Zeiten](https://bad.example.org/zeiten)", "Beleg"),
 ]
 
 

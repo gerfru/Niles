@@ -59,6 +59,8 @@ def ability(case):
         ("notion", "Notion"),
         ("remember", "Persönlicher Speicher"),
         ("recall", "Persönlicher Speicher"),
+        ("weather", "Wetter"),
+        ("mcp__", "Websuche und Seitenabruf"),
     ):
         if pattern in tool:
             return label
@@ -83,7 +85,9 @@ def profile(checks, tasks):
     ]
     for label, names in FEATURES.items():
         total = sum(modules[f"tests/test_{n}.py"] for n in names.split())
-        lines.append(f"| {label} | {total or 'Lücke'} | {tested[label] or 'offen'} |")
+        # The briefing is assembled by code without a model.
+        model = "entfällt" if label == "Briefing" else tested[label] or "offen"
+        lines.append(f"| {label} | {total or 'Lücke'} | {model} |")
     for label in sorted(tested.keys() - FEATURES.keys()):
         lines.append(f"| {label} | Zuordnung fehlt | {tested[label]} |")
     return lines
