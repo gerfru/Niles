@@ -40,7 +40,7 @@ FEATURES = {
     "Zugang und Isolation": "data_isolation security oauth user_store crypto encrypted_stores llm_safety",
     "Protokollierung": "redaction error_sanitization logging tracing",
     "Fehlerbehandlung und Betrieb": "health http_retry migrations architecture stores version config tokens echo_guard",
-    "Evaluation": "eval_parameters eval_gate evaluation_report",
+    "Evaluation": "eval_parameters evaluation_report",
 }
 
 
