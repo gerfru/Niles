@@ -82,6 +82,8 @@ leeres Feld. Die Ausgangsdaten stehen in `tests/evals/world.py`. Die Bezugszeit 
 Die Beispiele `calendar-boundary` und `wiki-travel` zeigen beide Falltypen.
 Neue technische Module einer Fähigkeit in `scripts/quality.py` zuordnen.
 Bei Bedarf `"risk":true` oder `"unstable":true` ergänzen. Nur synthetische Eingaben.
+Entfällt eine Fähigkeit,
+den Fall mit `"retired":"0.3.0"` (erste Version ohne sie) stilllegen statt löschen.
 Die ursprünglichen Dialoge bleiben in `golden_dataset.json`. Fehlende Fälle zu
 statisch deklarierten Werkzeugen erscheinen automatisch.
 

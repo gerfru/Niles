@@ -23,11 +23,16 @@ from tests.evals.world import attach, matches
 
 URL = "http://127.0.0.1:11434"
 ORIGIN = "https://wiki.example.invalid"
-CASES = [
+INVENTORY = [
     case
     for name in ("golden_dataset.json", "local_dialogs.json")
     for case in json.loads(Path(__file__).with_name(name).read_text())
 ]
+CASES = [case for case in INVENTORY if not case.get("retired")]
+
+
+# Looking up the user's own data on the way to the requested action is a permitted detour.
+LOOKUPS = {"find_contact", "find_event", "list_tasks", "recall"}
 
 
 # Looking up the user's own data on the way to the requested action is a permitted detour.
