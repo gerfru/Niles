@@ -13,7 +13,7 @@ from ..redaction import redact_phone
 
 from .echo_guard import EchoGuard
 from .triggers import is_niles_trigger, strip_trigger
-from .web._deps import ActiveSettings, Agent, WhatsAppService
+from .web._deps import ActiveSettings, Agent, WhatsAppService, WhatsAppSessions
 
 logger = logging.getLogger(__name__)
 
@@ -25,32 +25,42 @@ _echo_guard = EchoGuard(ttl=10.0)
 
 
 async def _handle_self_chat(
-    text: str, remote_jid: str, payload: dict, agent: Agent, whatsapp_action: WhatsAppService
+    text: str,
+    remote_jid: str,
+    payload: dict,
+    agent: Agent,
+    whatsapp_action: WhatsAppService,
+    wa_store: WhatsAppSessions,
 ) -> dict:
     """Process a self-chat trigger message (fromMe=True with Niles trigger)."""
     if not is_niles_trigger(text):
         return {"status": "ignored", "reason": "own message without trigger"}
 
-    clean_text = strip_trigger(text) or "Hallo!"
-    sender = remote_jid.split("@")[0] if "@" in remote_jid else remote_jid
-    logger.info("Self-chat trigger from %s (%d chars)", redact_phone(sender), len(clean_text))
-
-    chat_id = f"wa-self-{sender}"
-    structlog.contextvars.bind_contextvars(chat_id=chat_id, source="whatsapp")
-
-    instance_for_reply = payload.get("instance")
-    event = {
-        "type": "whatsapp",
-        "from": chat_id,
-        "content": clean_text,
-        "metadata": {
-            "jid": remote_jid,
-            "sender": sender,
-            "self_chat": True,
-        },
-    }
-
     try:
+        # fromMe also covers messages the user writes to other people and groups.
+        session = await wa_store.get_by_instance(payload.get("instance") or "")
+        sender = ((session and session["phone_number"]) or "").replace("+", "").replace(" ", "")
+        if not sender or remote_jid != f"{sender}@s.whatsapp.net":
+            return {"status": "ignored", "reason": "not the own chat"}
+
+        clean_text = strip_trigger(text) or "Hallo!"
+        logger.info("Self-chat trigger from %s (%d chars)", redact_phone(sender), len(clean_text))
+
+        chat_id = f"wa-self-{sender}"
+        structlog.contextvars.bind_contextvars(chat_id=chat_id, source="whatsapp")
+
+        instance_for_reply = payload.get("instance")
+        event = {
+            "type": "whatsapp",
+            "from": chat_id,
+            "content": clean_text,
+            "metadata": {
+                "jid": remote_jid,
+                "sender": sender,
+                "self_chat": True,
+            },
+        }
+
         response_text = await agent.process_event(event)
         if response_text:
             result = await whatsapp_action.send_message(
@@ -76,6 +86,7 @@ async def whatsapp_webhook(
     settings: ActiveSettings,
     agent: Agent,
     whatsapp_action: WhatsAppService,
+    wa_store: WhatsAppSessions,
     token: str = Header(default="", alias="X-Webhook-Token"),
 ) -> dict | JSONResponse:
     """
@@ -128,7 +139,7 @@ async def whatsapp_webhook(
 
     # --- Self-Chat Trigger Logic ---
     if is_from_me:
-        return await _handle_self_chat(text, remote_jid, payload, agent, whatsapp_action)
+        return await _handle_self_chat(text, remote_jid, payload, agent, whatsapp_action, wa_store)
 
     # --- Group messages: ignore (not supported yet) ---
     if remote_jid.endswith("@g.us"):
