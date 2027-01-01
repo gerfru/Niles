@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from datetime import date
 from typing import TYPE_CHECKING
@@ -182,10 +183,12 @@ class ContextBuilder:
         # Cached calendar source names per user (refreshed every 5 minutes)
         self._source_names_cache: dict[int | None, list[str]] = {}
         self._source_names_ts: dict[int | None, float] = {}
-        # Pending phone choice: chat_id → {phones, text, contact_name, expires_at}
+        # Pending phone choice: chat_id → {action, phones, text, expires_at}
         self._pending_phone_choices: dict[str, dict] = {}
         # Generic pending confirmations: chat_id → {action, params, display, expires_at}
         self._pending_confirmations: dict[str, dict] = {}
+        # Set by the agent, which owns the model call for the answer.
+        self.finish_web_read: Callable[[dict, str], Awaitable[str]] | None = None
 
         # Single owner of the send-policy + send (used by tools and confirm-replay)
         self.dispatch = MessageDispatch(config, whatsapp, signal, get_own_phone_number=self.get_own_phone_number)
@@ -337,21 +340,26 @@ class ContextBuilder:
         self._pending_phone_choices.pop(chat_id)  # valid choice — remove state
         if not await self._pending_owner_valid(chat_id, pending):
             return "Aktion abgebrochen: Benutzerzuordnung hat sich geändert."
-        phone = pending["phones"][choice_idx]["number"]
-        instance = await self.resolve_wa_instance(chat_id)
-        _, allowed = await self.dispatch.policy("whatsapp", phone, chat_id)
+        option = pending["phones"][choice_idx]
+        phone = option["number"]
+        target: dict = {"action": pending["action"]}
+        if pending["action"] == "send_signal":
+            channel = "signal"
+            phone = f"+{phone}"
+            target |= {"sender": self.config.signal_phone_number, "params": {"to": phone, "text": pending["text"]}}
+        else:
+            channel = "whatsapp"
+            instance = await self.resolve_wa_instance(chat_id)
+            target["params"] = {"to": phone, "text": pending["text"], "instance": instance}
+        _, allowed = await self.dispatch.policy(channel, phone, chat_id)
         if not allowed:
             from ..actions.message_dispatch import SEND_OTHERS_DISABLED
 
             return SEND_OTHERS_DISABLED
-        self._pending_confirmations[chat_id] = message_confirmation(
-            chat_id,
-            action="send_whatsapp",
-            owner_id=pending.get("owner_id"),
-            params={"to": phone, "text": pending["text"], "instance": instance},
-        )
+        self._pending_confirmations[chat_id] = message_confirmation(chat_id, owner_id=pending.get("owner_id"), **target)
         return (
-            f"Soll ich diese Nachricht senden?\nAn: {pending['contact_name']} (00{phone})\n"
+            f"Soll ich diese {'Signal-' if channel == 'signal' else ''}Nachricht senden?\n"
+            f"An: {option['contact_name']} (+{phone.lstrip('+')})\n"
             f"Text: {pending['text']}\n\nAntworte mit ja oder nein."
         )
 
@@ -422,6 +430,9 @@ class ContextBuilder:
                 logger.warning("MCP write failed")
             return "Fehler: Erfolg der MCP-Aktion nicht bestätigt."
         try:
+            if action == "web_read" and self.finish_web_read:
+                return await self.finish_web_read(params, chat_id)
+
             if action == "send_whatsapp":
                 if pending.get("owner_id") is not None and params["instance"] != await self.resolve_wa_instance(
                     chat_id

@@ -265,6 +265,7 @@ class TestWebhookIncoming:
         app.state.whatsapp_action = AsyncMock()
         app.state.settings = _make_settings()
         app.state.wa_store = AsyncMock()
+        app.state.wa_store.get_by_instance.return_value = {"user_id": 1, "phone_number": "435000000000"}
         return app
 
     @pytest.fixture
@@ -297,6 +298,7 @@ class TestWebhookIncoming:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -326,6 +328,7 @@ class TestWebhookIncoming:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -358,6 +361,7 @@ class TestWebhookIncoming:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -393,6 +397,7 @@ class TestWebhookIncoming:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
@@ -415,6 +420,7 @@ class TestWebhookIncoming:
             mock_app.state.settings,
             mock_app.state.agent,
             mock_app.state.whatsapp_action,
+            mock_app.state.wa_store,
             token=VALID_WEBHOOK_TOKEN,
         )
 
