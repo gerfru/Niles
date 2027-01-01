@@ -1,7 +1,7 @@
 """Local evaluation of synthetic tasks."""
 
 import json
-from scripts.quality import BREACHES, details
+from scripts.quality import BREACHES, ability, details
 import subprocess
 import sys
 from collections import Counter
@@ -164,6 +164,22 @@ def summarize(tasks, previous, context=""):
         stage = next((a["stage"] for a in t["attempts"] if a["result"] == "FAIL"), "")
         question = "Verdeckte Kontrollaufgabe" if t.get("holdout") else f"„{t.get('question', key)}“"
         lines.append(f"- {question} · {REASONS.get(stage, stage)} (`{key}`)")
+    groups = {}
+    for t in tasks.values():
+        case = t.get("definition")
+        if case is None or t.get("first", t["result"]) == "N/A":
+            continue
+        label = ability(case)
+        if label in ("WhatsApp", "Signal"):
+            label = "Nachrichten " + ("senden" if case["expect_tool_called"].startswith("send_") else "lesen")
+        groups.setdefault(label, []).append(t)
+    if groups:
+        lines += ["", "| Fähigkeit | Im ersten Versuch richtig | Dreimal hintereinander |", "|---|---|---|"]
+    for label, rows in sorted(groups.items()):
+        right = sum(t.get("first", t["result"]) == "PASS" for t in rows)
+        series = [t["result"] == "PASS" for t in rows if t["n"] > 1]
+        stable = f"{sum(series)} von {len(series)}" if series else "nicht geprüft"
+        lines.append(f"| {label} | {right} von {len(rows)} | {stable} |")
     lines.extend(["", context, "", "## Einzelergebnisse"])
     if passed + failed:
         share = f"{100 * passed / (passed + failed):.1f}".replace(".", ",")
@@ -266,7 +282,7 @@ def collect(data, quick=False, control=None, areas=()):
     common = [*source("measure", "test_local_task", "repeats"), inspect.getsource(verdict), local.WRITE_TOOLS]
     cases = list(CASES)
     if quick:
-        cases = [c for c in cases if local.quick_case(c, areas)]
+        cases = local.quick_cases(areas)
     elif control:
         cases += local.private_cases(control)
     if not cases or len({c["id"] for c in cases}) != len(cases):

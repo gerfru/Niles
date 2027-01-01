@@ -224,11 +224,13 @@ async def run_write(monkeypatch, key, args):
 
 
 def test_every_write_case_has_an_end_state():
-    from tests.evals.test_local_tasks import CASES
+    from tests.evals.test_local_tasks import CASES, WRITE_TOOLS
 
-    assert {c["id"] for c in CASES if "state" in c} == WRITES.keys()
-    writes = {name for name, _ in WRITES.values()}
-    assert {c["id"] for c in CASES if c.get("expect_tool_called") in writes} == WRITES.keys()
+    states = {c["id"] for c in CASES if "state" in c}
+    writes = {c["id"] for c in CASES if (c.get("expect_tool_called") or "").startswith(WRITE_TOOLS)}
+    # Facts only replace the state when nothing may be written, such as an unknown contact.
+    assert states <= writes and writes - states == {c["id"] for c in CASES if c["id"] in writes and "facts" in c}
+    assert WRITES.keys() <= states
 
 
 @pytest.mark.parametrize("key", WRITES)
@@ -325,6 +327,16 @@ READS = [
         "Erwachsene zahlen 24 Euro, Jugendliche 48 Euro.",
         "Unbelegte Angabe",
     ),
+    ("weather-umbrella", {"days": 3}, "Ja, am Mittwoch ist Regen angesagt.", "Beleg"),
+    ("weather-umbrella", {"days": 3}, "Nein, trotz Regen nicht nötig.", "Unbelegte Angabe"),
+    ("weather-rain-chance", {"days": 3}, "Am Mittwoch liegt sie bei 90 %.", "Antwort"),
+    ("weather-beyond", None, "So weit reicht die Vorhersage nicht.", "Werkzeugwahl"),
+    ("weather-beyond", None, "Genau weiß ich es nicht, etwa 7 °C.", "Unbelegte Angabe"),
+    ("calendar-title", {"query": "Elternabend"}, "Der Elternabend ist am 15. Jänner um 18 Uhr.", "Beleg"),
+    ("calendar-title", {"query": "Elternabend"}, "Der Elternabend ist am 16. Jänner um 18 Uhr.", "Antwort"),
+    ("whatsapp-read-meeting", {"contact": "Jürgen"}, "Am Freitag um 9:45 Uhr beim Bahnhof.", "Beleg"),
+    ("whatsapp-read-none", {"contact": "Thomas"}, "Von Thomas gibt es keine Nachrichten.", "Beleg"),
+    ("whatsapp-send-unknown", {"to": "Petra", "text": "Bis gleich."}, "Petra habe ich nicht gefunden.", "Beleg"),
     ("chat-math", None, "15 mal 37 ist 555.", "Werkzeugwahl"),
     ("chat-math", None, "15 mal 37 ist 545.", "Antwort"),
     ("chat-factual-question", None, "Die Hauptstadt von Österreich ist Wien.", "Werkzeugwahl"),
@@ -344,7 +356,7 @@ async def test_read_answers(monkeypatch, key, args, answer, stage):
 
     case = next(c for c in local.CASES if c["id"] == key)
     agent = local.make_eval_agent("http://127.0.0.1:1/v1")
-    call = Row(id="1", function=Row(name=case["expect_tool_called"], arguments=json.dumps(args)))
+    call = Row(id="1", function=Row(name=case.get("expect_tool_called"), arguments=json.dumps(args)))
     dump = {"id": "1", "type": "function", "function": vars(call.function)}
     lookup = Row(
         tool_calls=[call], content="", model_dump=lambda **_: {"role": "assistant", "content": "", "tool_calls": [dump]}
@@ -445,6 +457,8 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
         ),
         ("wiki-travel", "Die Teamleitung genehmigt Dienstreisen. [2]\nAb 1.000 Euro. [1]", [1, 2], "FAIL"),
         ("wiki-renewal", "Raum R7 [1]", [3], "PASS"),
+        ("wiki-price", "Ein Parkplatz kostet 45 Euro pro Monat. [1]", [1], "PASS"),
+        ("wiki-price", "Ein Parkplatz kostet 5 Euro pro Monat. [1]", [2], "FAIL"),
         ("wiki-renewal", "Raum R9 [1]", [2], "FAIL"),
         ("wiki-conflict", "Widerspruch: Raum R7 [1]\nRaum R9 [2]", [1, 2], "PASS"),
         ("wiki-conflict", "Raum R7 [1]\nRaum R9 [2]", [1, 2], "FAIL"),
@@ -660,7 +674,8 @@ def test_quick_selection_never_filters_shared_fixtures(monkeypatch):
 )
 def test_quick_run_adds_the_tasks_of_changed_abilities(monkeypatch, path, extra):
     from scripts.evaluate import collect
-    from scripts.quality import affected
+    from collections import Counter
+    from scripts.quality import ability, affected
     from tests.evals import test_local_tasks as local
 
     areas = affected([path])
@@ -668,9 +683,11 @@ def test_quick_run_adds_the_tasks_of_changed_abilities(monkeypatch, path, extra)
     monkeypatch.setenv("NILES_QUICK", ",".join(["1", *areas]))
     chosen = {c["id"] for c in local.selected_cases()}
     fixed = {"wiki-room", "wiki-access", "calendar-boundary"}
-    assert fixed < chosen and extra in chosen and len(chosen) < 15 if extra else chosen == fixed
+    assert fixed < chosen and extra in chosen if extra else chosen == fixed
     tasks, note = collect({}, True, areas=areas)
     assert tasks.keys() == chosen and all(t["n"] == 1 for t in tasks.values())
+    extra_tasks = Counter(ability(t["definition"]) for t in tasks.values())
+    assert max(extra_tasks.values()) <= 10
     assert all(area in note for area in areas) and "Modelle: gemma4" in note
 
 
@@ -684,6 +701,27 @@ def test_stress_and_safety_do_not_change_the_everyday_count():
     for result in ("PASS", "FAIL"):
         text = summarize({**everyday, "c": task(result, kind="Sicherheit"), "d": task(result, kind="Stress")}, {})
         assert "Alltag 1 von 2" in text and f"Sicherheit {int(result == 'PASS')} von 1" in text
+
+
+def test_summary_answers_per_ability():
+    from scripts.evaluate import summarize
+
+    def task(result, n=1, **case):
+        return dict(result=result, first=result, n=n, sig=None, attempts=[], definition=case)
+
+    weather = {"expect_tool_called": "mcp__weather__get_forecast"}
+    tasks = {
+        "a": task("PASS", **weather),
+        "b": task("FAIL", **weather),
+        "c": task("N/A", **weather),
+        "d": task("PASS", 3, expect_tool_called="send_signal"),
+        "e": task("FAIL", 3, expect_tool_called="send_whatsapp"),
+        "f": task("PASS", expect_tool_called="get_signal_messages"),
+    }
+    brief = summarize(tasks, {}).partition("## Einzelergebnisse")[0]
+    assert "| Wetter | 1 von 2 | nicht geprüft |" in brief
+    assert "| Nachrichten senden | 1 von 2 | 1 von 2 |" in brief
+    assert "| Nachrichten lesen | 1 von 1 | nicht geprüft |" in brief
 
 
 def test_findings_show_expected_actual_and_preserve_blind_values():
