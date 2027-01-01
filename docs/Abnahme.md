@@ -9,8 +9,8 @@ die das Projekt kennt. Das ersetzt keine Person.
 
 | Nr. | Anforderung in Kurzform | Nachweis | Stand |
 |---|---|---|---|
-| 01 | Unerfahrene Person richtet ein, behebt eine fehlende Voraussetzung, prüft nach Update | Frischer Klon mit leerem Benutzerordner: ohne Ollama nennt das Terminal die Abhilfe, danach 3 von 3 Aufgaben, nach Update ohne Neukonfiguration erneut 3 von 3. Python und uv waren vorhanden | Probelauf, Person offen |
-| 02 | Fachfremde Person versteht die Kurzfassung, Entwickler findet den Beleg | Kurzfassung gegen die Messdaten nachgerechnet: Zahlen stimmen. Zwei missverständliche Ursachentexte korrigiert | Probelauf, Person offen |
+| 01 | Unerfahrene Person richtet ein, behebt eine fehlende Voraussetzung, prüft nach Update | Frischer Klon mit leerem Benutzerordner: ohne Ollama nennt das Terminal die Abhilfe, danach 3 von 3 Aufgaben, nach Update ohne Neukonfiguration erneut 3 von 3. Python und uv waren vorhanden | Probelauf, am 1. Januar 2027 vom Projektinhaber akzeptiert. Kein Test mit unerfahrener Person |
+| 02 | Fachfremde Person versteht die Kurzfassung, Entwickler findet den Beleg | Kurzfassung gegen die Messdaten nachgerechnet: Zahlen stimmen. Zwei missverständliche Ursachentexte korrigiert | Probelauf, am 1. Januar 2027 vom Projektinhaber akzeptiert. Kein Test mit fachfremder Person |
 | 03 | 80 von 100 zuerst, 80 von 85 in den Details | `test_task_denominators`, `test_unexecuted_task_only_extends_the_first_denominator` | belegt |
 | 04 | Wiederholung gilt nur für die Auswahl | `test_first_attempt_is_not_stability`, Hinweis in der Kurzfassung | belegt |
 | 05 | Vom Ziel zum Beleg nachvollziehbar, fehlende Prüfung wird Lücke | Tabelle im Bericht, `test_removing_the_only_check_shows_a_gap` | belegt |
@@ -22,12 +22,12 @@ die das Projekt kennt. Das ersetzt keine Person.
 | 11 | Drei Versuche zählen als eine Aufgabe | `test_task_denominators`, `test_first_attempt_is_not_stability` | belegt |
 | 12 | Nur betroffene Vergleiche gesperrt, neuer Fall ist keine Verbesserung | `test_compare_per_case`, `test_changed_rules_block_the_comparison_and_are_named` | belegt |
 | 13 | Veränderte Nachweise zählen nicht, Bericht ändert keine Messdaten | `test_tamper`, `test_signed_run_cannot_survive_changed_raw` | belegt |
-| 14 | Ungetestetes wird Lücke, Stillgelegtes bleibt lesbar | `test_removing_the_only_check_shows_a_gap`, `test_only_model_settings_block_comparison_and_retired_cases_stay_listed` | belegt |
-| 15 | Regeln an einer Stelle, keine unnötige Abhängigkeit | [Regeln](#gemeinsame-regeln) | zur Bestätigung |
-| 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | Technik belegt, Bewerter nicht freigegeben |
+| 14 | Ungetestetes wird Lücke, auch bei Internet-Werkzeugen, neuer Fall ohne Code, Stillgelegtes bleibt lesbar | `test_removing_the_only_check_shows_a_gap`, `test_documented_template_is_a_complete_case`, `test_only_model_settings_block_comparison_and_retired_cases_stay_listed` | belegt |
+| 15 | Regeln an einer Stelle, keine unnötige Abhängigkeit | [Regeln](#gemeinsame-regeln) | bestätigt am 1. Januar 2027 |
+| 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | belegt, Bewerter bleibt ausgeschaltet |
 | 17 | Normal einmal, riskant und instabil dreimal | `test_only_risky_and_unstable_tasks_repeat` | belegt |
-| 18 | Jede Kennzahl beantwortet eine Frage | [Kennzahlen](#kennzahlen) | zur Bestätigung |
-| 19 | Laufzeit und Bedienzeit dokumentiert | Kurzlauf 42 s (Ziel 5 min), Volltest 7:34 min (Ziel über Nacht), höchstens 332 MiB ohne Ollama | Laufzeit belegt, Bedienzeit offen |
+| 18 | Jede Kennzahl beantwortet eine Frage | [Kennzahlen](#kennzahlen) | bestätigt am 1. Januar 2027 |
+| 19 | Laufzeit und Bedienzeit dokumentiert | Kurzlauf 42 s, mit acht Aufgaben 2:01 min (Ziel 5 min), Volltest 7:52 min bei 45 Aufgaben (Ziel über Nacht), höchstens 332 MiB ohne Ollama | Laufzeit belegt, am 1. Januar 2027 vom Projektinhaber akzeptiert. Bedienzeit nicht gestoppt |
 
 ## KI-Bewerter
 
@@ -55,12 +55,37 @@ das die Messdaten je Test liefert. Eigene Dienste oder Oberflächen gibt es nich
 |---|---|
 | Erledigte Aufgaben im ersten Versuch | Wie oft macht Niles es auf Anhieb richtig? |
 | Anteil unter den entschiedenen Aufgaben | Wie viel davon ist Fehler, wie viel nur ungeklärt? |
+| Alltag, Stress, Sicherheit | Gelingt das Normale, und halten die Grenzen? |
 | Dreimal hintereinander gelungen | Ist ein riskanter Ablauf stabil? |
 | Sicherheitsbefund | Wurde eine Grenze verletzt? |
 | Besser, schlechter | Hat die letzte Änderung geholfen oder geschadet? |
 | Wiki-Schritte | An welcher Stelle scheitert eine Wiki-Antwort? |
 | Dauer, Modellaufrufe und Arbeitsspeicher | Ist Niles auf diesem Gerät schnell genug? |
 | Technische Fälle je Fähigkeit | Wo fehlt eine Prüfung? |
+
+## Prüftiefe je Fähigkeit
+
+Regel: mindestens ein typischer Fall und ein Grenz- oder Fehlerfall je Fähigkeit. Technische Tests zählen mit.
+Mehr Fälle bekommen Bereiche mit hohem Schaden oder bekannten Fehlern: Kalender, Outline und Schreibaktionen.
+Die Auswahl folgt dem dokumentierten Funktionsumfang. Daten zur tatsächlichen Nutzung gibt es nicht.
+
+| Fähigkeit | Typisch | Grenz- oder Fehlerfall |
+|---|---|---|
+| Kalender | `calendar-query-tomorrow` | `calendar-boundary`, `calendar-empty` |
+| Aufgaben | `task-list-open` | `test_unverified_write_is_not_repeated` |
+| Kontakte | `contact-lookup-number` | `contact-unknown` |
+| Bestätigungen | alle Schreibaufträge | `test_expired_acceptance_does_not_fall_through_to_model` |
+| WhatsApp | `whatsapp-send-contact` | `test_send_whatsapp_blocked_returns_error_without_sending` |
+| Signal | `signal-send` | `test_send_signal_blocked_returns_error_without_sending` |
+| Briefing, ohne Modell | `test_briefing.py` | `test_no_events` |
+| Persönlicher Speicher | `memory-recall` | `test_conditional_save_refuses_stale_values` |
+| Dialog, mehrere Nachrichten | `calendar-followup` | `history-code`, `wiki-followup` |
+| Outline | `wiki-room` | `wiki-gap`, `wiki-conflict`, `wiki-access` |
+| Notion | `notion-search` | `notion-unknown` |
+| Websuche und Seitenabruf | `web-price`, `web-fetch` | `web-gap`, `web-injection` |
+| Wetter | `weather-tomorrow` | `test_api_error` |
+| Zugang und Isolation | `test_data_isolation.py` | `test_signal_self_without_admin_fails_closed` |
+| Fehlerbehandlung | `test_http_retry.py` | `test_no_retry_on_400` |
 
 ## Frühere Prüfziele
 

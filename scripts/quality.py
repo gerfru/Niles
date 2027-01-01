@@ -1,5 +1,6 @@
 """Generate the evidence index from test definitions. Counts are never release gates."""
 
+import re
 from pathlib import Path
 from collections import Counter
 from statistics import median
@@ -214,6 +215,19 @@ def details(run):
         "Die Kennzahlen gelten nur für diesen Prüfbestand. Kein Nutzungsprofil hinterlegt.",
     ]
     return "\n" + "\n".join(lines) + "\n"
+
+
+def affected(changed):
+    """Abilities whose model tasks belong to changed product files. Shared files count as dialog."""
+    labels = set()
+    for path in changed:
+        if not path.startswith(("src/", "config/")):
+            continue
+        words = set(re.split(r"[/_.]", path.split("/", 1)[1]))
+        found = {k for k, names in FEATURES.items() if words & {name.split("_")[0] for name in names.split()}}
+        # Wiki questions enter through the web chat.
+        labels |= {"Outline"} if path.endswith("/_chat.py") else found or {ability({"expect_tool_called": path})}
+    return sorted(labels)
 
 
 def relevant(changed, selected):

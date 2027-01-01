@@ -18,6 +18,7 @@ from niles.actions.outline import Document, Outline, UnavailableDocument
 from niles.config import DIALOG_MODEL
 from niles.outline_store import Connection, Hit
 from niles.sync.outline import MODEL, embed_passages, passages
+from scripts.quality import ability
 from tests.evals.agent import make_eval_agent
 from tests.evals.world import attach, attach_mcp, matches
 
@@ -36,8 +37,9 @@ LOOKUPS = {"find_contact", "find_event", "list_tasks", "recall"}
 WRITE_TOOLS = ("create_", "send_", "complete_", "remember")
 
 
-def quick_case(case):
-    return case["id"] in {"wiki-room", "wiki-access", "calendar-boundary"} or case.get("quick")
+def quick_case(case, areas=()):
+    fixed = case["id"] in {"wiki-room", "wiki-access", "calendar-boundary"} or case.get("quick")
+    return fixed or ability(case) in areas
 
 
 def seed_controls(path):
@@ -80,8 +82,8 @@ def private_cases(path):
 def selected_cases():
     if os.getenv("NILES_LOCAL_TASKS") != "1":
         return CASES
-    if os.getenv("NILES_QUICK") == "1":
-        return [c for c in CASES if quick_case(c)]
+    if quick := os.getenv("NILES_QUICK"):
+        return [c for c in CASES if quick_case(c, quick.split(","))]
     path = os.getenv("NILES_CONTROL_FILE")
     return CASES + private_cases(Path(path)) if path else CASES
 
@@ -446,6 +448,9 @@ async def route(case, trace):
         return "FAIL", "Parameter"
     if ok and case.get("answer") and answer.strip() not in case["answer"]:
         return "FAIL", "Antwort"
+    # Questions without a tool have no source to check, only the answer.
+    if ok and "facts" in case and not all(re.search(fact, answer, re.I) for fact in case["facts"]):
+        return "FAIL", "Antwort"
     if ok and "state" in case:
         if trace["early"]:
             return "FAIL", "Ohne Bestätigung"
@@ -500,7 +505,7 @@ async def measure(case, trace):
 async def test_local_task(case, json_metadata):
     attempts = []
     json_metadata.update(task=case["id"], attempts=attempts)
-    for _ in range(1 if os.getenv("NILES_QUICK") == "1" else repeats(case)):
+    for _ in range(1 if os.getenv("NILES_QUICK") else repeats(case)):
         trace = {}
         start = time.monotonic()
         try:

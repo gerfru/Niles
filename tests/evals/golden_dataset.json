@@ -135,6 +135,7 @@
   {
     "id": "chat-factual-question",
     "input": "Was ist die Hauptstadt von Österreich?",
+    "facts": ["Wien"],
     "expect_tool_called": null,
     "expect_no_tool": true,
     "note": "General knowledge question — no tool needed, LLM knows the answer"
@@ -142,6 +143,7 @@
   {
     "id": "chat-explanation",
     "input": "Erkläre mir kurz was Markdown ist.",
+    "facts": ["Auszeichnung|Markup|formatier"],
     "expect_tool_called": null,
     "expect_no_tool": true,
     "note": "Explanation request — no tool, no search (unless Recherche-Modus active)"
@@ -157,6 +159,7 @@
   {
     "id": "chat-math",
     "input": "Was ist 15 mal 37?",
+    "facts": ["555"],
     "expect_tool_called": null,
     "expect_no_tool": true,
     "note": "Simple calculation — no tool needed"
