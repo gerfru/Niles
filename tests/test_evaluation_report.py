@@ -433,6 +433,14 @@ async def test_local_review_requires_independent_control(valid, tmp_path, monkey
     ],
 )
 def test_outline_claims(name, answer, refs, verdict):
+    assert claims(name, answer, refs)[0] == verdict
+
+
+def test_declining_despite_evidence_is_a_wrong_answer():
+    assert claims("wiki-overview", "In den gefundenen Auszügen nicht belegt.", []) == ("FAIL", "Antwort")
+
+
+def claims(name, answer, refs):
     from tests.evals.test_local_tasks import CASES, check_claims, ORIGIN
 
     case = next(c for c in CASES if c["id"] == name)
@@ -444,7 +452,7 @@ def test_outline_claims(name, answer, refs, verdict):
         answer=answer,
         sources=[ORIGIN + f"/doc/page{n}" for n in refs],
     )
-    assert check_claims(case, trace)[0] == verdict
+    return check_claims(case, trace)
 
 
 async def test_independent_state_after_confirmed_writes():

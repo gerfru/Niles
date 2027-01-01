@@ -94,11 +94,11 @@
   },
   {
     "id": "whatsapp-to-explicit-number",
-    "input": "Schick die Nachricht 'Ich bin unterwegs' an +4366412345678.",
+    "input": "Schick per WhatsApp die Nachricht 'Ich bin unterwegs' an +4366412345678.",
     "expect_tool_called": "send_whatsapp",
     "state": {"messages": {"channel": "whatsapp", "to": "[+]?4366412345678", "text": "Ich bin unterwegs[.]?"}},
     "expect_no_tool": false,
-    "note": "Send WA to explicit phone number"
+    "note": "Send WA to explicit phone number. Names the channel since 2027-01-01: Niles has no default, so Signal was a valid choice"
   },
   {
     "id": "create-task-with-project",

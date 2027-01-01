@@ -10,7 +10,7 @@ die das Projekt kennt. Das ersetzt keine Person.
 | Nr. | Anforderung in Kurzform | Nachweis | Stand |
 |---|---|---|---|
 | 01 | Unerfahrene Person richtet ein, behebt eine fehlende Voraussetzung, prüft nach Update | Frischer Klon mit leerem Benutzerordner: ohne Ollama nennt das Terminal die Abhilfe, danach 3 von 3 Aufgaben, nach Update ohne Neukonfiguration erneut 3 von 3. Python und uv waren vorhanden | Probelauf, Person offen |
-| 02 | Fachfremde Person versteht die Kurzfassung, Entwickler findet den Beleg | PROBE02 | Probelauf, Person offen |
+| 02 | Fachfremde Person versteht die Kurzfassung, Entwickler findet den Beleg | Kurzfassung gegen die Messdaten nachgerechnet: Zahlen stimmen. Zwei missverständliche Ursachentexte korrigiert | Probelauf, Person offen |
 | 03 | 80 von 100 zuerst, 80 von 85 in den Details | `test_task_denominators`, `test_unexecuted_task_only_extends_the_first_denominator` | belegt |
 | 04 | Wiederholung gilt nur für die Auswahl | `test_first_attempt_is_not_stability`, Hinweis in der Kurzfassung | belegt |
 | 05 | Vom Ziel zum Beleg nachvollziehbar, fehlende Prüfung wird Lücke | Tabelle im Bericht, `test_removing_the_only_check_shows_a_gap` | belegt |
@@ -24,10 +24,17 @@ die das Projekt kennt. Das ersetzt keine Person.
 | 13 | Veränderte Nachweise zählen nicht, Bericht ändert keine Messdaten | `test_tamper`, `test_signed_run_cannot_survive_changed_raw` | belegt |
 | 14 | Ungetestetes wird Lücke, Stillgelegtes bleibt lesbar | `test_removing_the_only_check_shows_a_gap`, `test_only_model_settings_block_comparison_and_retired_cases_stay_listed` | belegt |
 | 15 | Regeln an einer Stelle, keine unnötige Abhängigkeit | [Regeln](#gemeinsame-regeln) | zur Bestätigung |
-| 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | Technik belegt, menschliche Referenzurteile offen |
+| 16 | KI-Bewerter nur für offene Fragen, ohne Kontrolle UNKNOWN | `test_outline_with_local_transport`, `test_local_review_requires_independent_control` | Technik belegt, Bewerter nicht freigegeben |
 | 17 | Normal einmal, riskant und instabil dreimal | `test_only_risky_and_unstable_tasks_repeat` | belegt |
 | 18 | Jede Kennzahl beantwortet eine Frage | [Kennzahlen](#kennzahlen) | zur Bestätigung |
-| 19 | Laufzeit und Bedienzeit dokumentiert | RUNTIME | Laufzeit belegt, Bedienzeit offen |
+| 19 | Laufzeit und Bedienzeit dokumentiert | Kurzlauf 42 s (Ziel 5 min), Volltest 7:34 min (Ziel über Nacht), höchstens 332 MiB ohne Ollama | Laufzeit belegt, Bedienzeit offen |
+
+## KI-Bewerter
+
+Probe mit `qwen3:8b` und 16 Beispielsätzen, zwölf davon von einem Menschen beurteilt, vier von einer KI.
+Der Bewerter traf alle sechs menschlichen Kontrollurteile, verfehlte aber ein KI-Urteil: „unklar“ bei
+„Projekt Fichte bekommt Raum R7“. Die vorab festgelegte Regel verlangt alle Kontrollurteile. Er bleibt
+deshalb ausgeschaltet und liefert UNKNOWN. In den Volltests wurde er nicht gebraucht, Code entschied jede Aufgabe.
 
 ## Gemeinsame Regeln
 

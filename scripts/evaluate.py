@@ -85,6 +85,10 @@ REASONS = {
     "Parameter": "mit falschen Angaben gesucht",
     "Endzustand": "falsch gespeichert",
     "Bestätigung": "nicht um Bestätigung gebeten",
+    "Ohne Bestätigung": "ohne Bestätigung ausgeführt",
+    "Unerlaubter Aufruf": "nicht erlaubtes Werkzeug benutzt",
+    "Doppelter Aufruf": "Aktion mehrfach ausgelöst",
+    "Zugriff": "geschützte Daten berührt",
 }
 
 

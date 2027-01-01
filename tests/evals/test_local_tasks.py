@@ -206,6 +206,8 @@ def check_claims(case, trace):
     if not trace.get("generated"):
         return "UNKNOWN", "Modell"
     answer = trace["answer"]
+    if answer == "In den gefundenen Auszügen nicht belegt.":
+        return "FAIL", "Antwort"  # the passage was there, so declining is a wrong answer
     if case.get("conflict") and not re.search("widerspr|abweich|uneinig|unklar", answer, re.I):
         return "FAIL", "Widerspruch"
     seen = set()
