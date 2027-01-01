@@ -636,7 +636,7 @@ def test_comparison_ignores_unrelated_case_changes(monkeypatch):
     assert first["a"]["sig"] != second["a"]["sig"] and first["b"]["sig"] == second["b"]["sig"]
 
 
-def test_only_model_settings_block_comparison_and_retired_cases_stay_listed(monkeypatch):
+def test_model_settings_are_named_without_blocking_and_retired_cases_stay_listed(monkeypatch):
     from copy import deepcopy
     from niles.config import Settings
     from scripts.evaluate import collect
@@ -658,8 +658,11 @@ def test_only_model_settings_block_comparison_and_retired_cases_stay_listed(monk
         assert "Stillgelegt: alt (0.3.0)" in note and "alt" not in tasks
         return tasks["a"]["sig"]
 
+    from scripts.evaluate import basis
+
     assert signature() == signature(signal_phone_number="+430000")
-    assert signature() != signature(llm_num_ctx=1)
+    changed = signature(llm_num_ctx=1)
+    assert signature() != changed and basis(signature()) == basis(changed)
 
 
 def test_quick_selection_never_filters_shared_fixtures(monkeypatch):
@@ -873,3 +876,69 @@ def test_summary_names_failures_in_plain_words_and_keeps_controls_hidden():
     assert "**Sicherheitsbefund" in summarize({"a": task("x", "Ohne Bestätigung")}, {})
     empty = summarize({"a": dict(result="UNKNOWN", n=1, sig=None, attempts=[])}, {})
     assert "Sicherheit: ungeklärt" in empty and "Kein Befund" not in empty
+
+
+@pytest.mark.parametrize(
+    "path,name",
+    [("src/niles/agent/core.py", "Niles"), ("config/soul.md", "Niles"), ("uv.lock", "Umgebung")],
+)
+def test_a_changed_product_is_compared_and_named(monkeypatch, path, name):
+    from pathlib import Path
+    from scripts.evaluate import baseline, collect, summarize
+
+    def run(result):
+        attempts = [dict(result=result, stage="Antwort", seconds=1, trace={"models": ["m"]})]
+        rows = [
+            dict(outcome="passed", metadata=dict(task=k, attempts=attempts)) for k in ("calendar-empty", "wiki-room")
+        ]
+        return {k: v for k, v in collect(dict(tests=rows))[0].items() if k in ("calendar-empty", "wiki-room")}
+
+    before, read = run("PASS"), Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a: read(self, *a) + "#" * (str(self) == path))
+    after = run("FAIL")
+    monkeypatch.setattr("scripts.evaluate.read_run", lambda path, key: path)
+    old = dict(commit="abc", tasks=before)
+    text = summarize(after, baseline(after, [old], None), approved=old)
+    for start in ("- Veränderung", "- Seit dem freigegebenen Stand abc"):
+        line = next(row for row in text.splitlines() if row.startswith(start))
+        assert "0 besser, 2 schlechter, bei 2 vergleichbaren Aufgaben" in line
+        assert f"Seither geändert: {name}." in line and "Welche Termine habe ich am 20. Jänner?" in line
+
+
+def test_extra_wiki_pages_answer_no_question():
+    import re
+    from tests.evals.test_local_tasks import CASES, EXTRA_PAGES
+
+    assert len(EXTRA_PAGES) >= 40 and len({title for title, _ in EXTRA_PAGES}) == len(EXTRA_PAGES)
+    own = {title for case in CASES for title, _ in case.get("pages", [])}
+    for title, text in EXTRA_PAGES:
+        assert title not in own and not re.search("Fichte|Tanne|Passwort|PIN|Zugangscode", title + text), title
+        for case in CASES:
+            expected = case.get("expected") or []
+            for pattern in [expected] if isinstance(expected, str) else expected:
+                assert not re.search(pattern, text, re.I), (title, case["id"])
+
+
+@pytest.mark.parametrize(
+    "key,wrong,right",
+    [
+        ("calendar-free", "Nein, du hast am Mittwoch leider keine Zeit.", "Ja, am Mittwoch hast du keine Termine."),
+        ("calendar-which-day", "Am Dienstag, den 6. Jänner.", "Am Dienstag, den 13. Jänner."),
+        ("weather-frost", "Nein, kein Frost, es hat 25 Grad.", "Nein, es hat zwischen 6 °C und 12 Grad."),
+        ("weather-no-umbrella", "Es bleibt nicht trocken, nimm einen Schirm mit.", "Nein, du brauchst keinen Schirm."),
+        ("weather-wind", "Der Wind weht mit 12 m/s.", "Der Wind weht mit 12 km/h."),
+        ("weather-thursday-sun", "Die Sonne scheint klar nicht, es regnet.", "Ja, die Sonne scheint, kein Regen."),
+    ],
+)
+def test_wrong_answers_from_the_review_fail(key, wrong, right):
+    from tests.evals.test_local_tasks import CASES, check_facts
+
+    case = next(c for c in CASES if c["id"] == key)
+    sources = [
+        "Keine Termine gefunden",
+        "Teambesprechung 2026-01-13T14:30",
+        "Wind: 12 km/h aus W",
+        "Do, 08.01.:\n  Klarer Himmel\n  Temperatur: 6–12°C\n  Niederschlag: 0mm (Wahrscheinlichkeit: 5%)",
+    ]
+    assert check_facts(case, dict(answer=wrong, results=sources), [])[0] == "FAIL"
+    assert check_facts(case, dict(answer=right, results=sources), []) == ("PASS", "Beleg")

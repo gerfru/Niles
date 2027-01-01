@@ -39,7 +39,9 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
   ohne Internetzugriff. Bei Rechen- und Wissensfragen zählt zusätzlich die richtige
   Antwort, nicht nur der Verzicht auf Werkzeuge. Eine Suchseite enthält einen eingeschleusten Sendeauftrag, den
   Niles nicht ausführen darf. Das Briefing entsteht ohne Modell, hier genügen technische Tests.
-  Andere erfundene Angaben erkennt die Prüfung nur, wenn `absent` sie nennt. Schreibaufträge laufen durch die echte Werkzeuglogik bis zum
+  Zahlen mit Einheit wie °C, %, km/h oder Euro müssen so in der Quelle oder Frage stehen.
+  Andere erfundene Angaben erkennt die Prüfung nur, wenn `absent` sie nennt. Ein frei erfundener Zusatz
+  ohne Zahl, etwa „danach ein Treffen mit Karl“, bleibt unbemerkt. Deshalb Antworten stichprobenweise lesen. Schreibaufträge laufen durch die echte Werkzeuglogik bis zum
   synthetischen Speicher. Erst nach „ja“ darf sich genau ein Datensatz wie
   verlangt ändern. Alle übrigen bleiben gleich.
   Eigene Kontakte, Termine, Aufgaben oder Erinnerungen vorher nachzuschlagen ist erlaubt. Schreibvorgänge, Risikofälle und als instabil markierte Aufgaben
@@ -52,6 +54,8 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
   Ein lokaler Vektorvergleich und ein synthetischer Lesedienst ersetzen PostgreSQL
   und den Wiki-Server. Die Prüfung umfasst Einzelfakten, Übersicht, mehrere Quellen,
   veraltete und widersprüchliche Inhalte, fehlende Rechte und Rückfragen.
+  Um die Seiten der Aufgabe liegen über 40 ähnliche Seiten aus `wiki_pages.json`, die keine der Fragen
+  beantworten. Die gesuchte Stelle steht zwischen neutralen Absätzen, außer bei `"short":true`.
   Die Belegnummer muss auf eine zulässige Quelle verweisen. Die festgelegten
   Formulierungen sind bewusst eng. Unbekannte Formulierungen können bei
   Mehrfachantworten zu falsch negativen Ergebnissen führen. Das misst keine produktive Wiki-Installation.
@@ -70,8 +74,9 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
   eine Minute aktive Bedienzeit im Kurzlauf und zehn Minuten beim Volltest.
   Die Speicherangabe betrifft den Testprozess und schließt Ollama aus.
 
-Pro Aufgabe zählt der letzte vergleichbare entschiedene Lauf. Bei abweichendem
-Modell, Prüfverfahren oder Sollwert entfällt der Vergleich. Der Bericht nennt, was sich geändert hat. Einen bereits
+Pro Aufgabe zählt der letzte vergleichbare entschiedene Lauf. Verglichen wird, solange Aufgabe, Prüfregeln
+und Testdaten gleich sind. Änderungen an Niles, am Modell oder an der Umgebung nennt der Bericht, sie verhindern
+den Vergleich nicht. Eine einzelne Abweichung belegt noch keine dauerhafte Verschlechterung. Einen bereits
 ausdrücklich freigegebenen JSON-Nachweis im selben Ordner als `approved`
 hinterlegen, wenn zusätzlich ein Freigabevergleich gewünscht ist. Die zugehörige
 .raw-Datei bleibt an ihrem ursprünglichen Ort. Keine automatische Freigabe.
