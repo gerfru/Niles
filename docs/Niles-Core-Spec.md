@@ -332,7 +332,7 @@ Niles/
 3. Loads per-user chat history (chat_id = "web-user-{uid}")
 4. Renders chat.html with Jinja2, sets CSRF cookie
 5. User sends message (Enter/Send button)
-6. JavaScript: Display user bubble immediately, clear input, show "Niles is thinking..."
+6. JavaScript: Display user bubble immediately, clear input, show "Niles denkt nach", then the running tool step; after 10 seconds also "Das dauert etwas länger"
 7. fetch() POST to /ui/api/chat/stream (SSE)
 8. sources/web/_chat.py checks session + CSRF (Double-Submit Pattern)
 9. Creates event: {"type": "web", "from": "web-user-1", "content": "..."}

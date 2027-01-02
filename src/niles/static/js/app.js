@@ -235,6 +235,8 @@ async function handleChatSubmit(form) {
 
     const messagesEl = document.getElementById("chat-messages");
     const indicator = document.getElementById("thinking-indicator");
+    const progress = indicator?.querySelector("[data-thinking-label]");
+    const late = indicator?.querySelector("[data-thinking-late]");
     const submitBtn = form.querySelector("button[type='submit']");
 
     const error = document.getElementById("send-error");
@@ -284,6 +286,9 @@ async function handleChatSubmit(form) {
     input.readOnly = true;
     chatStreaming = true;
     chatAbortController = new AbortController();
+    if (progress) progress.textContent = "Niles denkt nach";
+    if (late) late.hidden = true;
+    const lateTimer = setTimeout(() => { if (late) late.hidden = false; }, 10000);
     if (indicator) indicator.classList.remove("hidden");
     if (submitBtn) submitBtn.disabled = true;
     scrollChat();
@@ -374,6 +379,7 @@ async function handleChatSubmit(form) {
                     }
                     if (item.type === "status") {
                         /* Keep thinking indicator visible during tool calls */
+                        if (progress) progress.textContent = item.label;
                         if (!bubble && indicator) {
                             indicator.classList.remove("hidden");
                         }
@@ -430,6 +436,7 @@ async function handleChatSubmit(form) {
             error.append(link);
         }
     } finally {
+        clearTimeout(lateTimer);
         if (indicator) indicator.classList.add("hidden");
         input.readOnly = false;
         chatStreaming = false;

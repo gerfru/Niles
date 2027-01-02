@@ -55,6 +55,19 @@ _ACTIONS = {
     "create_task": ("Aufgabe erstellen", "title"),
     "complete_task": ("Aufgabe erledigen", "title"),
 }
+# What the web chat shows while a tool runs. MCP tools are listed by server.
+_PROGRESS = {
+    "find_event": "Kalender wird durchsucht",
+    "find_contact": "Kontakte werden durchsucht",
+    "get_whatsapp_messages": "Nachrichten werden gelesen",
+    "get_signal_messages": "Nachrichten werden gelesen",
+    "list_tasks": "Aufgaben werden abgerufen",
+    "recall": "Gedächtnis wird durchsucht",
+    "search_notion": "Notion wird durchsucht",
+    "mcp__weather": "Wetter wird abgerufen",
+    "mcp__search": "Websuche läuft",
+    "mcp__fetch": "Webseite wird gelesen",
+}
 
 
 class NilesAgent:
@@ -367,7 +380,7 @@ class NilesAgent:
         """Yield status updates and the answer word by word.
 
         Yields dicts with:
-          {"type": "status", "text": "find_contact..."}
+          {"type": "status", "text": "find_contact...", "label": "Kontakte werden durchsucht"}
           {"type": "chunk",  "text": "partial text"}
           {"type": "done"}
         """
@@ -474,7 +487,10 @@ class NilesAgent:
             failed: list[dict] = []
             for i, call in enumerate(calls):
                 if not request:
-                    yield {"type": "status", "text": f"{call['function']['name']}..."}
+                    name = call["function"]["name"]
+                    key = name.rpartition("__")[0] or name
+                    label = _PROGRESS.get(key, "Niles denkt nach")
+                    yield {"type": "status", "text": f"{name}...", "label": label}
                 tool_call = SimpleNamespace(id=call["id"], function=SimpleNamespace(**call["function"]))
                 bypass = await self._execute_and_check(tool_call, chat_id, messages, offered)
                 if bypass is not None:
