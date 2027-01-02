@@ -15,7 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from ..actions.contacts import normalize_phone
-from ..actions.message_dispatch import MessageDispatch, message_binding, message_confirmation
+from ..actions.message_dispatch import SEND_UNCLEAR, MessageDispatch, message_binding, message_confirmation
 from ..actions.tasks import TasksAction
 from ..config import Settings
 from ..memory.store import MemoryStore
@@ -440,6 +440,8 @@ class ContextBuilder:
                     return "Senden abgebrochen: WhatsApp-Verbindung hat sich geändert."
                 # Re-applies the feature-flag/self gate at execution time.
                 result = await self.dispatch.send_whatsapp(**params, chat_id=chat_id)
+                if result.get("uncertain"):
+                    return SEND_UNCLEAR
                 if "error" not in result:
                     return f"Nachricht an {params['to']} gesendet."
                 return f"Fehler beim Senden: {result['error']}"
@@ -448,6 +450,8 @@ class ContextBuilder:
                 if "sender" in pending and pending["sender"] != self.config.signal_phone_number:
                     return "Senden abgebrochen: Signal-Verbindung hat sich geändert."
                 result = await self.dispatch.send_signal(**params, chat_id=chat_id)
+                if result.get("uncertain"):
+                    return SEND_UNCLEAR
                 if "error" not in result:
                     return f"Signal-Nachricht an {params['to']} gesendet."
                 return f"Fehler beim Senden: {result['error']}"

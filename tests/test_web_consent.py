@@ -29,10 +29,7 @@ def _calls(*calls):
         SimpleNamespace(id=f"{name}{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
         for i, (name, args) in enumerate(calls)
     ]
-    reply = _make_response(tool_calls=calls, finish_reason="tool_calls")
-    dump = [{"id": c.id, "type": "function", "function": vars(c.function)} for c in calls]
-    reply.choices[0].message.model_dump = lambda **_: {"role": "assistant", "content": None, "tool_calls": dump}
-    return reply
+    return _make_response(tool_calls=calls, finish_reason="tool_calls")
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,7 @@
 import pytest
 
 from scripts.evaluate import report
+from tests.test_core import _make_response
 
 
 @pytest.mark.parametrize(
@@ -214,10 +215,7 @@ async def run_write(monkeypatch, key, args):
 
     agent = local.make_eval_agent("http://127.0.0.1:1/v1")
     call = Row(id="1", function=Row(name=WRITES[key][0], arguments=json.dumps(args)))
-    message = Row(tool_calls=[call], content="", model_dump=lambda **_: {"role": "assistant", "content": ""})
-    agent._llm_create = AsyncMock(
-        return_value=Row(usage=None, choices=[Row(finish_reason="tool_calls", message=message)])
-    )
+    agent._llm_create = AsyncMock(return_value=_make_response(tool_calls=[call], finish_reason="tool_calls"))
     monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
     trace = {}
     return await local.route(next(c for c in local.CASES if c["id"] == key), trace), trace
@@ -358,15 +356,8 @@ async def test_read_answers(monkeypatch, key, args, answer, stage):
     case = next(c for c in local.CASES if c["id"] == key)
     agent = local.make_eval_agent("http://127.0.0.1:1/v1")
     call = Row(id="1", function=Row(name=case.get("expect_tool_called"), arguments=json.dumps(args)))
-    dump = {"id": "1", "type": "function", "function": vars(call.function)}
-    lookup = Row(
-        tool_calls=[call], content="", model_dump=lambda **_: {"role": "assistant", "content": "", "tool_calls": [dump]}
-    )
-    final = Row(tool_calls=None, content=answer)
-    turns = [("tool_calls", lookup)] * (args is not None) + [("stop", final)]
-    agent._llm_create = AsyncMock(
-        side_effect=[Row(usage=None, choices=[Row(finish_reason=reason, message=m)]) for reason, m in turns]
-    )
+    lookup = _make_response(tool_calls=[call], finish_reason="tool_calls")
+    agent._llm_create = AsyncMock(side_effect=[lookup] * (args is not None) + [_make_response(answer)])
     monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
     trace = {}
     assert await local.route(case, trace) == (

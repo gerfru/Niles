@@ -4,6 +4,7 @@
 import re
 from typing import Any
 
+import httpx
 from fastapi.responses import JSONResponse
 
 _URL_PATTERN = re.compile(r"https?://[^\s,)]+")
@@ -13,6 +14,12 @@ def sanitize_error(exc: Exception) -> str:
     """Return a safe error string with internal URLs stripped."""
     msg = str(exc)
     return _URL_PATTERN.sub("<internal-service>", msg)
+
+
+def send_error(exc: Exception) -> dict:
+    """Describe a failed send. Unless it clearly never went through, the message may have been delivered."""
+    unsent = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.HTTPStatusError)
+    return {"error": sanitize_error(exc), "uncertain": not isinstance(exc, unsent)}
 
 
 def error_response(
