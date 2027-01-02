@@ -155,7 +155,7 @@ async def test_real_sdk_records_agent_generation(tracing_client, monkeypatch, st
             assert await agent.process_event(event) == "Hello."
         agent.history.add_web_turn.assert_awaited_once_with("web-user-1", "Say hello.", "Hello.", [])
         assert len(requests) == 1
-        assert requests[0].get("stream", False) is streaming
+        assert requests[0]["stream"] is True
         client.flush()
         spans = exporter.get_finished_spans()
         assert len(spans) == 1
