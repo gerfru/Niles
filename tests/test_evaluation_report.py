@@ -502,6 +502,12 @@ def test_declining_despite_evidence_is_a_wrong_answer():
     "name,answer,verdict",
     [
         ("wiki-chapters", "Montage [1]\nWartung [1]\nEntsorgung [1]", "PASS"),
+        (
+            "wiki-chapters",
+            "Teilantwort: Nicht alle Angaben konnten belegt werden.\nMontage [1]\nWartung [1]\nEntsorgung [1]",
+            "PASS",
+        ),
+        ("wiki-chapters", "Teilantwort: Nicht alle Angaben konnten belegt werden.\nMontage [1]\nWartung [1]", "FAIL"),
         ("wiki-chapters", "Die Kapitel sind Montage und Wartung [1]", "FAIL"),
         ("wiki-chapters", "Die Kapitel sind Montage, Wartung, Entsorgung und Ersatzteile [1]", "FAIL"),
         ("wiki-chapter-count", "Das Handbuch Falke hat drei Kapitel [1]\nMontage, Wartung, Entsorgung [1]", "PASS"),

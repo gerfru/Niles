@@ -365,8 +365,10 @@ leading labels like `Source 2 states` with unnumbered wording only when
 the sole citation agrees. Derived numbers still need explicit evidence.
 For a multipart question, a standalone `NICHT_BELEGT` line alongside
 verified claims produces a labelled partial answer. Only cited pages are
-numbered. An uncited introduction or any invalid claim still rejects the
-whole answer. After
+numbered. A line without valid evidence, such as an uncited introduction, is
+removed and the rest is labelled as a partial answer. Links, tool calls, a
+`NICHT_BELEGT` mixed into other claims, or no valid line at all reject the
+whole answer. The log records the reason, never the content. After
 revalidation the reader gets the document links instead of a retry.
 
 Personal requests like `Welche Inhalte habe ich über „Projekt Orion“?` or
