@@ -220,6 +220,34 @@ class TestGenerateWeekly:
         assert "frei" in result  # Some days should be free
         assert "Gute Woche!" in result
 
+    async def test_multi_day_events_appear_on_every_day(self, generator):
+        def event(summary, start, end, all_day):
+            times = {"dtstart": datetime.fromisoformat(start), "dtend": datetime.fromisoformat(end)}
+            return {"summary": summary, "all_day": all_day, "location": None, **times}
+
+        generator._get_events_for_range = AsyncMock(
+            return_value=[
+                event("Urlaub", "2026-02-21T00:00+00:00", "2026-02-25T00:00+00:00", True),
+                event("Messe", "2026-02-24T08:00+00:00", "2026-02-26T16:00+00:00", False),
+                event("Nachtdienst", "2026-02-26T19:00+00:00", "2026-02-26T23:00+00:00", False),
+            ]
+        )
+        generator._get_open_tasks = AsyncMock(return_value=[])
+        with patch("niles.actions.briefing.datetime", wraps=datetime) as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 2, 23, 7, 15, tzinfo=TZ)
+            weekly = await generator.generate_weekly()
+            mock_dt.now.return_value = datetime(2026, 2, 25, 7, 15, tzinfo=TZ)
+            daily = await generator.generate_daily()
+        days = [[line for line in day.splitlines() if line.startswith("•")] for day in weekly.split("\n\n")[1:6]]
+        assert days == [
+            ["• ganztägig — Urlaub"],
+            ["• ganztägig — Urlaub", "• 09:00 — Messe"],
+            ["• seit 24.02. — Messe"],
+            ["• seit 24.02. — Messe", "• 20:00 — Nachtdienst"],
+            [],
+        ]
+        assert "• seit 24.02. — Messe" in daily
+
 
 class TestParseTime:
     """Test _parse_briefing_time helper."""

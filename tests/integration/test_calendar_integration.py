@@ -139,6 +139,9 @@ class TestFindEvent:
         for date_to in ("2026-07-08", ""):
             results = await action.find_by_query(date_from="2026-07-08", date_to=date_to, user_id=seed_user)
             assert {e["summary"] for e in results} == {"Urlaub", "Messe", "Ganzer Tag", "Ohne Ende"}
+        day = datetime(2026, 7, 8, tzinfo=action.tz)
+        briefing = await action.store.in_range(day, day.replace(hour=23, minute=59, second=59), seed_user)
+        assert {e["summary"] for e in briefing} == {"Urlaub", "Messe", "Ganzer Tag", "Ohne Ende"}
 
 
 class TestCrossUserIsolation:
