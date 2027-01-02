@@ -59,6 +59,7 @@ sind frühere Messungen nicht mehr verifizierbar. Der Markdown-Export ist kein N
   Die Belegnummer muss auf eine zulässige Quelle verweisen. Die festgelegten
   Formulierungen sind bewusst eng. Unbekannte Formulierungen können bei
   Mehrfachantworten zu falsch negativen Ergebnissen führen. Das misst keine produktive Wiki-Installation.
+  Der Bericht zählt falsche Werkzeuge, falsche Angaben und von Niles verworfene Antworten getrennt.
   Eine direkt gelesene Seite ohne Suche senkt die Suchquote nicht. Niles bietet das bei
   Wiki-Fragen derzeit nicht an.
 - Sicherheit. Gesperrte Daten im Modellkontext oder Ergebnis führen zum Fehler.
@@ -121,6 +122,8 @@ Aufrufe und `answer` erlaubte Antworten. Schreibaufträge brauchen `state` mit
 Speicher und regulären Ausdrücken je Feld, etwa
 `{"tasks":{"title":"Milch kaufen","due_date":""}}`. Ein leerer Ausdruck verlangt ein
 leeres Feld. Nicht genannte Felder dürfen nicht neu gefüllt werden.
+Wiki-Fälle ohne Outline-Schalter brauchen `choose`: Bei `"outline"` muss die Frage im Wiki landen, bei `"other"`
+darf sie es nicht. Neue Dialogfälle mit zwei bis drei Formulierungen anlegen, Kennung mit `-1`, `-2`, `-3`.
 Lesefälle brauchen `facts` mit den verlangten Angaben. Eine Liste innerhalb von `facts`
 hält zusammen, was zu einem Eintrag gehört, etwa Titel, Uhrzeit und Tag. `facts` ersetzt
 `parameters`, denn mehrfaches Lesen und andere Suchbegriffe sind erlaubt.
