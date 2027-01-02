@@ -212,7 +212,7 @@ class TestRowToDictAllDay:
 
         result = action._row_to_dict(row)
         assert result["start"] == "2026-03-15"
-        assert result["end"] == "2026-03-16"
+        assert result["end"] == "2026-03-15"  # iCal ends on the day after the last one
         assert result["all_day"] is True
 
     def test_timed_event_has_timezone(self, action):

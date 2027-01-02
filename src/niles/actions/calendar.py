@@ -189,7 +189,9 @@ class CalendarAction:
 
         if dtend:
             if is_all_day:
-                result["end"] = dtend.strftime("%Y-%m-%d")
+                # iCal ends on the day after the last one.
+                last_day = max(dtstart, dtend - timedelta(days=1))
+                result["end"] = last_day.strftime("%Y-%m-%d")
             else:
                 result["end"] = dtend.astimezone(self.tz).isoformat()
         if row["description"]:
