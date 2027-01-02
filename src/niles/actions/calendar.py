@@ -91,6 +91,9 @@ class CalendarAction:
             source_id = await self.store.resolve_source_id(calendar, user_id=user_id)
 
         rows = await self.store.search(query, ts_from, ts_to, source_id, user_id)
+        if not rows and query and explicit_from and not date_to:
+            # "When is X?" often arrives with today's date only.
+            rows = await self.store.search(query, ts_from, None, source_id, user_id)
 
         return [self._row_to_dict(row) for row in rows]
 
