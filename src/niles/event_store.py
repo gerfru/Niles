@@ -223,20 +223,25 @@ class EventStore:
         date_to: datetime,
         user_id: int | None = None,
     ) -> Sequence[Mapping]:
-        """Fetch events in a date range with their calendar name (for briefings)."""
+        """Fetch events overlapping a local date range with their calendar name (for briefings)."""
         return await self.pool.fetch(
             """
             SELECT e.summary, e.dtstart, e.dtend, e.all_day, e.location,
                    cs.name AS calendar_name
             FROM events e
             LEFT JOIN calendar_sources cs ON e.source_id = cs.id
-            WHERE e.dtstart >= $1 AND e.dtstart <= $2
+            WHERE (CASE WHEN e.dtend > e.dtstart THEN e.dtend
+                        ELSE e.dtstart + interval '1 microsecond' END)
+                    > CASE WHEN e.all_day THEN $4::timestamptz ELSE $1 END
+              AND e.dtstart <= CASE WHEN e.all_day THEN $5::timestamptz ELSE $2 END
               AND ($3::integer IS NULL OR cs.user_id = $3)
             ORDER BY e.dtstart ASC
             """,
             date_from,
             date_to,
             user_id,
+            date_from.replace(tzinfo=UTC),
+            date_to.replace(tzinfo=UTC),
         )
 
     async def sync_status_for_user(self, user_id: int) -> Mapping | None:

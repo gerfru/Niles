@@ -255,14 +255,23 @@ class BriefingGenerator:
     # Formatting
     # -----------------------------------------------------------------
 
-    def _format_event(self, event: dict) -> str:
-        """Format a single calendar event as a WhatsApp-friendly line."""
-        dt = event["dtstart"]
+    def _event_days(self, event: dict) -> tuple[date, date]:
+        """First and last local day of an event; an end at midnight belongs to the day before."""
+        start, end = event["dtstart"], event.get("dtend")
+        last = end - timedelta(microseconds=1) if end and end > start else start
+        if not event.get("all_day"):
+            start, last = start.astimezone(self.tz), last.astimezone(self.tz)
+        return start.date(), last.date()
+
+    def _format_event(self, event: dict, day: date | None = None) -> str:
+        """Format a single calendar event as a WhatsApp-friendly line, as seen on *day*."""
+        first, _ = self._event_days(event)
         if event.get("all_day"):
             time_str = "ganztägig"
+        elif day and first < day:
+            time_str = f"seit {first.strftime('%d.%m.')}"
         else:
-            local_dt = dt.astimezone(self.tz) if dt.tzinfo else dt
-            time_str = local_dt.strftime("%H:%M")
+            time_str = event["dtstart"].astimezone(self.tz).strftime("%H:%M")
 
         line = f"• {time_str} — {event['summary']}"
         if event.get("location"):
@@ -348,7 +357,7 @@ class BriefingGenerator:
         if events:
             lines.append(f"📅 *Termine heute* ({len(events)})")
             for e in events:
-                lines.append(self._format_event(e))
+                lines.append(self._format_event(e, now.date()))
             lines.append("")
         else:
             lines.append("📅 Keine Termine heute.")
@@ -400,14 +409,6 @@ class BriefingGenerator:
         events = await self._get_events_for_range(week_start, week_end, user_id=user_id)
         tasks = await self._get_open_tasks(user_id)
 
-        # Group events by day
-        events_by_day: dict[str, list[dict]] = {}
-        for e in events:
-            dt = e["dtstart"]
-            local_dt = dt.astimezone(self.tz) if dt.tzinfo else dt
-            day_key = local_dt.strftime("%Y-%m-%d")
-            events_by_day.setdefault(day_key, []).append(e)
-
         # --- Build message ---
         lines = [
             f"📋 *Wochenübersicht* — {date_range}",
@@ -417,15 +418,18 @@ class BriefingGenerator:
         # Mo-Fr (5 days)
         for i in range(5):
             day = week_start + timedelta(days=i)
-            day_key = day.strftime("%Y-%m-%d")
             day_name = self._weekday_de(day)
             day_date = day.strftime("%d.%m.")
-            day_events = events_by_day.get(day_key, [])
+            day_events = []
+            for e in events:
+                first, last = self._event_days(e)
+                if first <= day.date() <= last:
+                    day_events.append(e)
 
             if day_events:
                 lines.append(f"*{day_name} {day_date}*")
                 for e in day_events:
-                    lines.append(self._format_event(e))
+                    lines.append(self._format_event(e, day.date()))
                 lines.append("")
             else:
                 lines.append(f"*{day_name} {day_date}* — frei")

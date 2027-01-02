@@ -91,6 +91,9 @@ class CalendarAction:
             source_id = await self.store.resolve_source_id(calendar, user_id=user_id)
 
         rows = await self.store.search(query, ts_from, ts_to, source_id, user_id)
+        if not rows and query and explicit_from and not date_to:
+            # "When is X?" often arrives with today's date only.
+            rows = await self.store.search(query, ts_from, None, source_id, user_id)
 
         return [self._row_to_dict(row) for row in rows]
 
@@ -189,7 +192,9 @@ class CalendarAction:
 
         if dtend:
             if is_all_day:
-                result["end"] = dtend.strftime("%Y-%m-%d")
+                # iCal ends on the day after the last one.
+                last_day = max(dtstart, dtend - timedelta(days=1))
+                result["end"] = last_day.strftime("%Y-%m-%d")
             else:
                 result["end"] = dtend.astimezone(self.tz).isoformat()
         if row["description"]:

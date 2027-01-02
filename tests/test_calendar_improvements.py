@@ -212,7 +212,7 @@ class TestRowToDictAllDay:
 
         result = action._row_to_dict(row)
         assert result["start"] == "2026-03-15"
-        assert result["end"] == "2026-03-16"
+        assert result["end"] == "2026-03-15"  # iCal ends on the day after the last one
         assert result["all_day"] is True
 
     def test_timed_event_has_timezone(self, action):
@@ -300,6 +300,36 @@ class TestRowToDictAllDay:
         result = action._row_to_dict(row)
         assert "01:00" not in result["start"]
         assert result["start"] == "2026-06-01"
+
+
+class TestOpenEndedKeywordSearch:
+    """Small models send today's date without an end for "When is X?"."""
+
+    @pytest.mark.parametrize(
+        ("query", "date_to", "on_day", "searches"),
+        [
+            ("Elternabend", "", [], 2),
+            ("Elternabend", "", ["hit"], 1),
+            ("Elternabend", "2026-01-05", [], 1),
+            ("", "", [], 1),
+        ],
+    )
+    async def test_continues_after_the_day_only_without_a_hit(self, query, date_to, on_day, searches):
+        row = dict.fromkeys(("dtend", "description", "location", "transp"))
+        row |= {
+            "summary": "Elternabend",
+            "dtstart": datetime(2026, 1, 15, 17, tzinfo=ZoneInfo("UTC")),
+            "all_day": False,
+        }
+        store = AsyncMock()
+        store.search.side_effect = [[row] if on_day else [], [row]]
+        result = await CalendarAction(store).find_by_query(query, "2026-01-05", date_to, user_id=1)
+        calls = [call.args for call in store.search.call_args_list]
+        assert len(calls) == searches
+        assert calls[0][2].isoformat() == "2026-01-05T23:59:59+01:00"
+        assert len(result) == (1 if on_day or searches == 2 else 0)
+        if searches == 2:
+            assert calls[1] == (query, calls[0][1], None, None, 1)
 
 
 # ---------------------------------------------------------------------------
