@@ -184,7 +184,10 @@ class EventStore:
         source_id: int | None,
         user_id: int | None,
     ) -> Sequence[Mapping]:
-        """Search events by keyword and/or date range (max 10, dtstart ASC)."""
+        """Search events by keyword and/or overlap with a local date range (max 10, dtstart ASC).
+
+        iCal DATE values are encoded as midnight UTC, so they are compared with the local date in UTC.
+        """
         return await self.pool.fetch(
             """
             SELECT e.summary, e.dtstart, e.dtend, e.all_day,
@@ -194,8 +197,12 @@ class EventStore:
             WHERE ($1 = '' OR e.summary ILIKE '%' || $1 || '%'
                    OR e.description ILIKE '%' || $1 || '%'
                    OR e.location ILIKE '%' || $1 || '%')
-              AND ($2::timestamptz IS NULL OR e.dtstart >= $2)
-              AND ($3::timestamptz IS NULL OR e.dtstart <= $3)
+              AND ($2::timestamptz IS NULL
+                   OR (CASE WHEN e.dtend > e.dtstart THEN e.dtend
+                            ELSE e.dtstart + interval '1 microsecond' END)
+                       > CASE WHEN e.all_day THEN $6::timestamptz ELSE $2 END)
+              AND ($3::timestamptz IS NULL
+                   OR e.dtstart <= CASE WHEN e.all_day THEN $7::timestamptz ELSE $3 END)
               AND ($4::integer IS NULL OR e.source_id = $4)
               AND ($5::integer IS NULL OR cs.user_id = $5)
             ORDER BY e.dtstart ASC
@@ -206,6 +213,8 @@ class EventStore:
             ts_to,
             source_id,
             user_id,
+            ts_from and ts_from.replace(tzinfo=UTC),
+            ts_to and ts_to.replace(tzinfo=UTC),
         )
 
     async def in_range(

@@ -115,6 +115,31 @@ class TestFindEvent:
         assert len(results) >= 1
         assert any("Dentist" in e["summary"] for e in results)
 
+    async def test_day_includes_events_that_are_still_running(
+        self, db_conn, pool_in_tx, seed_calendar_source, seed_user
+    ):
+        """All-day values are midnight UTC and end on the day after the last one."""
+        await db_conn.executemany(
+            """INSERT INTO events (summary, dtstart, dtend, all_day, source_id)
+               VALUES ($1, $2::text::timestamptz, $3::text::timestamptz, $4, $5)""",
+            [
+                (*event, seed_calendar_source)
+                for event in (
+                    ("Urlaub", "2026-07-06 00:00Z", "2026-07-11 00:00Z", True),
+                    ("Messe", "2026-07-07 09:00+02", "2026-07-09 17:00+02", False),
+                    ("Letzter Tag gestern", "2026-07-05 00:00Z", "2026-07-08 00:00Z", True),
+                    ("Endet um Mitternacht", "2026-07-07 20:00+02", "2026-07-08 00:00+02", False),
+                    ("Ganzer Tag", "2026-07-08 00:00Z", "2026-07-09 00:00Z", True),
+                    ("Ohne Ende", "2026-07-08 00:00+02", None, False),
+                    ("Erst morgen", "2026-07-09 00:00Z", "2026-07-10 00:00Z", True),
+                )
+            ],
+        )
+        action = CalendarAction(EventStore(pool_in_tx), timezone="Europe/Vienna")
+        for date_to in ("2026-07-08", ""):
+            results = await action.find_by_query(date_from="2026-07-08", date_to=date_to, user_id=seed_user)
+            assert {e["summary"] for e in results} == {"Urlaub", "Messe", "Ganzer Tag", "Ohne Ende"}
+
 
 class TestCrossUserIsolation:
     """Verify that user B cannot see user A's calendar events."""
