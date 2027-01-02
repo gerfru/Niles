@@ -279,6 +279,23 @@ class TestProcessEventStream:
         # Both user and assistant messages saved after tool resolution
         agent.history.add_web_turn.assert_awaited_once_with("test-chat", "What is foo?", "The value is bar", [])
 
+    @pytest.mark.parametrize(
+        ("name", "label"),
+        [
+            ("find_event", "Kalender wird durchsucht"),
+            ("mcp__weather__get_forecast", "Wetter wird abgerufen"),
+            ("mcp__other__secret_tool", "Niles denkt nach"),
+        ],
+    )
+    async def test_progress_uses_plain_words_instead_of_tool_names(self, name, label):
+        agent = _make_agent()
+        call = _make_tool_call_delta(0, tc_id="c", name=name, arguments="{}")
+        rounds = [[_make_delta(tool_calls=[call], finish_reason="tool_calls")], [_make_delta("Ok.", None, "stop")]]
+        agent.llm = AsyncMock()
+        agent.llm.chat.completions.create = AsyncMock(side_effect=[_aiter(r) for r in rounds])
+        events = await _collect(agent.process_event_stream({"type": "web", "from": "test-chat", "content": "Frage"}))
+        assert [e["label"] for e in events if e["type"] == "status"] == [label]
+
     async def test_max_tool_rounds_reached(self):
         """Yields error when MAX_TOOL_ROUNDS is exhausted."""
         agent = _make_agent()

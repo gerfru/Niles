@@ -48,7 +48,7 @@
 
     {# --- Thinking Indicator (only Web-Chat) --- #}
     {% if not readonly %}
-    <div id="thinking-indicator" class="hidden mb-4" aria-live="polite">
+    <div id="thinking-indicator" class="hidden mb-4" role="status" aria-atomic="true">
         <div class="flex items-start gap-3">
             <img src="/static/img/niles-avatar.webp" alt="Niles" class="w-9 h-9 rounded-full shrink-0 mt-0.5">
             <div>
@@ -57,6 +57,7 @@
                 </div>
                 <div class="px-4 py-2.5 rounded-2xl rounded-tl-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400" data-thinking-text>
                     <span data-thinking-label>Niles denkt nach</span><span class="animate-blink">.</span><span class="animate-blink animation-delay-200">.</span><span class="animate-blink animation-delay-400">.</span>
+                    <div data-thinking-late class="text-xs" hidden>Das dauert etwas länger</div>
                 </div>
             </div>
         </div>
