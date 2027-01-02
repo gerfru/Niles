@@ -4,6 +4,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from niles.actions.message_dispatch import message_confirmation
@@ -629,3 +630,43 @@ async def test_s6_p06_accounts(case):
         assert denied.get("error") and not denied.get("tasks")
         assert not requests
         assert lookups == ([42] if case == "revoked" else [])
+
+
+@pytest.mark.parametrize("channel", ["whatsapp", "signal"])
+@pytest.mark.parametrize(
+    "failure,unclear",
+    [
+        (httpx.ReadTimeout("lost"), True),
+        (httpx.RemoteProtocolError("closed"), True),
+        (httpx.Response(200, text="kein JSON"), True),
+        (httpx.ConnectError("refused"), False),
+        (httpx.Response(400), False),
+    ],
+    ids=["timeout", "closed", "garbled", "offline", "refused"],
+)
+async def test_message_with_a_lost_reply_is_not_reported_as_failed(channel, failure, unclear):
+    """The service may have delivered the message, so a plain error would invite sending it twice."""
+    from niles.actions.signal import SignalAction
+    from niles.actions.whatsapp import WhatsAppAction
+
+    requests = []
+
+    def service(request):
+        requests.append(request)
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    config = _make_settings(
+        feature_whatsapp_send_others=True, feature_signal_send_others=True, signal_phone_number="+4310000"
+    )
+    builder = _make_context_builder(config=config)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(service))
+    builder.dispatch.whatsapp = WhatsAppAction(config, client)
+    builder.dispatch.signal = SignalAction(config)
+    builder.dispatch.signal._client = client
+    params = {"to": "+4366410001", "text": "Probe"} | ({"instance": None} if channel == "whatsapp" else {})
+    builder._pending_confirmations["chat-1"] = message_confirmation("chat-1", action=f"send_{channel}", params=params)
+    answer = await builder.handle_confirmation("chat-1", "ja")
+    assert answer.startswith("Ausgang unklar." if unclear else "Fehler beim Senden:")
+    assert await builder.handle_confirmation("chat-1", "ja") is None and len(requests) == 1

@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 SEND_OTHERS_DISABLED = (
     "Das Senden an andere Personen ist deaktiviert. Du kannst diese Funktion in den Einstellungen aktivieren."
 )
+SEND_UNCLEAR = (
+    "Ausgang unklar. Die Nachricht kann angekommen sein. Bitte prüfe den Chat, bevor du sie noch einmal sendest."
+)
 
 
 def message_binding(chat_id: str, pending: dict) -> tuple:

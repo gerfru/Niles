@@ -8,7 +8,7 @@ import httpx
 from pydantic import BaseModel, Field, TypeAdapter
 
 from ..config import Settings
-from ..errors import sanitize_error
+from ..errors import sanitize_error, send_error
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class SignalAction:
             return response.json()
         except (httpx.HTTPError, ValueError) as e:
             logger.error("Failed to send Signal message: %s", type(e).__name__)
-            return {"error": sanitize_error(e)}
+            return send_error(e)
 
     async def get_status(self) -> dict:
         """Read API version and mode, not account registration."""
