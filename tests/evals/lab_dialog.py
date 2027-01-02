@@ -29,6 +29,11 @@ def check_output(text, case, stage):
         raise RuntimeError(f"Fall {case}: Thinking-Tag in {stage}")
 
 
+async def replay(chunks):
+    for chunk in chunks:
+        yield chunk
+
+
 async def diagnose_fields(agent, event, request, case, path, diagnostic):
     verify = DelimitedRequest._verified
 
@@ -99,9 +104,11 @@ async def test_measure(case, json_metadata):
                 requests.append(kwargs["messages"])
                 response = await _request(**kwargs)
                 if kwargs.get("response_format", {}).get("type") == "json_schema":
-                    raw = response.choices[0].message.content or ""
+                    chunks = [chunk async for chunk in response]
+                    raw = "".join(c.choices[0].delta.content or "" for c in chunks if c.choices)
                     check_output(raw, case, "Rohantwort")
                     diagnostic["raw"] = raw
+                    return replay(chunks)
                 return response
 
             agent._llm_create = monitor

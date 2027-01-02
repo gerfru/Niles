@@ -46,6 +46,15 @@ from .tools.mcp import handle_mcp_tool
 logger = logging.getLogger(__name__)
 _WEB_CONTEXT_ERROR = "Die Suchergebnisse passen nicht ins Kontextfenster. Bitte grenze die Frage ein."
 _WEB_TOOL_ERROR = "Ich konnte aus den Suchergebnissen keine abschließende Antwort erstellen."
+# Actions with the argument that tells two of them apart.
+_ACTIONS = {
+    "send_whatsapp": ("WhatsApp-Nachricht senden", "to"),
+    "send_signal": ("Signal-Nachricht senden", "to"),
+    "remember": ("Erinnerung speichern", "key"),
+    "create_event": ("Termin erstellen", "summary"),
+    "create_task": ("Aufgabe erstellen", "title"),
+    "complete_task": ("Aufgabe erledigen", "title"),
+}
 
 
 class NilesAgent:
@@ -156,11 +165,7 @@ class NilesAgent:
                 logger.info("LLM thinking set to %s", thinking)
 
     async def _llm_create(self, **kwargs: Any) -> Any:
-        """Call self.llm.chat.completions.create with retry on transient errors.
-
-        Retries ConnectError / TimeoutException (Ollama restart, momentary lag)
-        twice with short backoff.  Auth / rate-limit errors raise immediately.
-        """
+        """Call self.llm.chat.completions.create. The SDK itself retries transient connection errors."""
         # Some OpenAI-compatible servers ignore num_ctx; match the server's actual window.
         extra_body = {**kwargs.pop("extra_body", {}), "options": {"num_ctx": self.llm_num_ctx}}
         if not self.llm_thinking:
@@ -168,15 +173,7 @@ class NilesAgent:
             # token savings. Standard OpenAI param, honored by Ollama's /v1 for reasoning
             # models and ignored by non-reasoning ones (verified: llama3.1, mistral).
             extra_body["reasoning_effort"] = "none"
-        delays = (0.5, 2.0)
-        for i, delay in enumerate((*delays, None)):
-            try:
-                return await self.llm.chat.completions.create(extra_body=extra_body, **kwargs)
-            except (httpx.ConnectError, httpx.TimeoutException) as e:
-                if delay is None:
-                    raise
-                logger.warning("LLM call failed (attempt %d), retrying in %.1fs: %s", i + 1, delay, e)
-                await asyncio.sleep(delay)
+        return await self.llm.chat.completions.create(extra_body=extra_body, **kwargs)
 
     def __getattr__(self, name: str) -> Any:
         """Delegate attribute access to ContextBuilder for backward compat.
@@ -303,14 +300,13 @@ class NilesAgent:
         tool_call: Any,
         chat_id: str,
         messages: list,
-        history_content: str,
         all_tools: list,
     ) -> str | None:
         """Execute a tool call, record metrics, and check for bypass signals.
 
-        If the tool result contains ``choose_phone`` or ``confirm``, saves to
-        history and returns the bypass text.  Otherwise appends the tool
-        result to *messages* and returns ``None``.
+        If the tool result contains ``choose_phone`` or ``confirm``, returns
+        that text.  Otherwise appends the tool result to *messages* and
+        returns ``None``.
         """
         name = tool_call.function.name
         if not any(t["function"]["name"] == name for t in all_tools):
@@ -338,10 +334,7 @@ class NilesAgent:
         if isinstance(result, dict):
             for key in ("choose_phone", "confirm"):
                 if key in result:
-                    text = result[key]
-                    await self.history.add_message(chat_id, "user", history_content)
-                    await self.history.add_message(chat_id, "assistant", text)
-                    return text
+                    return result[key]
 
         messages.append(
             {
@@ -352,17 +345,66 @@ class NilesAgent:
         )
         return None
 
-    async def process_event_stream(self, event: dict) -> AsyncIterator[dict]:
-        """Async generator: yields status updates + streamed text chunks.
+    def _not_done(self, calls: list[dict]) -> str:
+        """Name the requested actions that a confirmation for another one leaves undone."""
+        names = []
+        for function in (call["function"] for call in calls):
+            name = function["name"]
+            if name in _ACTIONS:
+                label, key = _ACTIONS[name]
+                try:
+                    detail = " ".join(str(json.loads(function["arguments"])[key]).split())[:80]
+                except ValueError, KeyError, TypeError:
+                    detail = ""
+                names.append(f"{label} ({detail})" if detail else label)
+            elif name.startswith("mcp__") and self._ctx.mcp and self._ctx.mcp.tool_effect(name) == "write":
+                names.append(name)
+        if not names:
+            return ""
+        return f"\n\nNicht ausgeführt: {', '.join(names)}. Bitte fordere das danach einzeln an."
 
-        Every LLM call uses stream=True so even simple queries (no tool calls)
-        are delivered word-by-word.  When the LLM requests tool calls, the
-        streamed deltas are accumulated, tools executed, and the loop repeats.
+    async def process_event_stream(self, event: dict) -> AsyncIterator[dict]:
+        """Yield status updates and the answer word by word.
 
         Yields dicts with:
           {"type": "status", "text": "find_contact..."}
           {"type": "chunk",  "text": "partial text"}
           {"type": "done"}
+        """
+        streamed = False
+        async for item in self._run_turn(event):
+            if item["type"] != "answer":
+                streamed = streamed or item["type"] == "chunk"
+                yield item
+                continue
+            rest = item.get("rest")
+            if rest is None:
+                rest = ("\n\n" if streamed else "") + item["text"]
+            if rest:
+                yield {"type": "chunk", "text": rest}
+        yield {"type": "done"}
+
+    async def process_event(self, event: dict) -> str:
+        """Return only the final answer, for channels without streaming.
+
+        Args:
+            event: {"type": str, "from": str, "content": str, "metadata": dict}
+        """
+        answer = ""
+        async for item in self._run_turn(event):
+            if item["type"] == "answer":
+                answer = item["text"]
+        return answer
+
+    async def _run_turn(self, event: dict) -> AsyncIterator[dict]:
+        """The one tool-call loop behind every channel.
+
+        Every LLM call uses stream=True.  When the LLM requests tool calls, the
+        streamed deltas are accumulated, tools executed, and the loop repeats.
+
+        Yields status and chunk items live, then exactly one
+        {"type": "answer", "text": full answer}.  "rest" is the part of it that
+        was not streamed yet; without "rest" nothing of it was.
         """
         chat_id = event["from"]
         # Store original user message in history (without injected Notion context)
@@ -371,124 +413,83 @@ class NilesAgent:
         # Intercept pending phone choice / confirmation (bypass LLM entirely)
         reply = await self._handle_interception(chat_id, _history_content)
         if reply is not None:
-            yield {"type": "chunk", "text": reply}
-            yield {"type": "done"}
+            yield {"type": "answer", "text": reply}
             return
 
         chat_id, messages, all_tools, request = await self._prepare_turn(event, _history_content)
         for _round in range(MAX_TOOL_ROUNDS):
             try:
                 options = self._prepare_round(messages, all_tools, request, _round)
-                offered = options["tools"] or []
-                _llm_start = time.monotonic()
-                stream = await self._llm_create(
-                    **options,
-                    stream=True,
-                    stream_options={"include_usage": True},
-                )
             except WebContextFull:
                 logger.warning("Insufficient context for web evidence")
-                yield {"type": "chunk", "text": _WEB_CONTEXT_ERROR}
-                yield {"type": "done"}
+                yield {"type": "answer", "text": _WEB_CONTEXT_ERROR}
                 return
-            except (httpx.HTTPError, OpenAIError) as e:
-                LLM_DURATION.observe(time.monotonic() - _llm_start)
-                logger.error("LLM call failed: %s", e)
-                yield {
-                    "type": "chunk",
-                    "text": "Entschuldigung, ich konnte die Anfrage nicht verarbeiten.",
-                }
-                yield {"type": "done"}
-                return
-
-            # Consume the stream live (yields text chunks); accumulated state
-            # (content / tool_calls / finish_reason / buffering) is returned via dict.
-            _stream_state: dict = {}
+            offered = options["tools"] or []
+            # Accumulated state (content / tool_calls / finish_reason / buffering) is returned via dict.
+            state: dict = {}
+            _llm_start = time.monotonic()
             try:
-                async for item in self._consume_stream(stream, _stream_state):
+                stream = await self._llm_create(**options, stream=True, stream_options={"include_usage": True})
+                async for item in self._consume_stream(stream, state):
                     if not request:
                         yield item
+            except (httpx.HTTPError, OpenAIError) as e:
+                logger.error("LLM call failed: %s", e)
+                yield {"type": "answer", "text": "Entschuldigung, ich konnte die Anfrage nicht verarbeiten."}
+                return
             finally:
                 LLM_DURATION.observe(time.monotonic() - _llm_start)
-            full_content = _stream_state["content"]
-            tool_calls_by_idx = _stream_state["tool_calls"]
-            finish_reason = _stream_state["finish_reason"]
-            _buffering = _stream_state["buffering"]
+            full_content = state["content"]
+            tool_calls_by_idx = state["tool_calls"]
+            native = state["finish_reason"] == "tool_calls" and bool(tool_calls_by_idx)
 
             if request:
-                native = finish_reason == "tool_calls" and bool(tool_calls_by_idx)
                 answer = self._field_answer(request, messages, full_content, native, offered)
                 if answer is not None:
                     await self._save_response(chat_id, _history_content, answer, event, messages)
-                    yield {"type": "chunk", "text": answer}
-                    yield {"type": "done"}
+                    yield {"type": "answer", "text": answer}
                     return
 
             if all_tools and not offered and (tool_calls_by_idx or is_rejected_tool_call(full_content)):
                 logger.warning("Blocked tool call in web answer phase")
-                yield {"type": "chunk", "text": _WEB_TOOL_ERROR}
-                yield {"type": "done"}
+                yield {"type": "answer", "text": _WEB_TOOL_ERROR}
                 return
 
             # No tool calls → check for text-based tool call fallback
-            if finish_reason != "tool_calls" or not tool_calls_by_idx:
+            if not native:
                 _all_names = frozenset(t["function"]["name"] for t in offered)
                 parsed = self._try_parse_text_tool_call(full_content, _all_names) if full_content else None
-                if parsed:
-                    logger.info("Detected text-based tool call (stream): %s", parsed["name"])
-                    tc_dict, _ = self._synthetic_tool_call(parsed)
-                    tool_calls_by_idx = {0: tc_dict}
-                    full_content = ""  # Don't pass JSON as assistant content
-                    # Don't save or return — fall through to tool execution below
-                else:
-                    if event.get("type") == "web" and not is_rejected_tool_call(full_content):
-                        suffix = citation_suffix(full_content, messages)
-                        if suffix and not _buffering:
-                            yield {"type": "chunk", "text": suffix}
-                        full_content += suffix
-                    async for item in self._finalize_text_response(
-                        chat_id,
-                        full_content,
-                        _buffering,
-                        _history_content,
-                        event,
-                        messages,
-                    ):
-                        yield item
+                if not parsed:
+                    yield await self._finish_text(chat_id, full_content, state, _history_content, event, messages)
                     return
+                logger.info("Detected text-based tool call: %s", parsed["name"])
+                tool_calls_by_idx = {0: self._synthetic_tool_call(parsed)[0]}
+                full_content = ""  # Don't pass JSON as assistant content
 
             # Tool calls detected → build assistant message and execute tools
             assistant_msg = self._build_assistant_message(full_content, tool_calls_by_idx)
             messages.append(assistant_msg)
 
-            for tc_dict in assistant_msg["tool_calls"]:
+            calls = assistant_msg["tool_calls"]
+            failed: list[dict] = []
+            for i, call in enumerate(calls):
                 if not request:
-                    yield {"type": "status", "text": f"{tc_dict['function']['name']}..."}
-                tool_call = SimpleNamespace(
-                    id=tc_dict["id"],
-                    function=SimpleNamespace(
-                        name=tc_dict["function"]["name"],
-                        arguments=tc_dict["function"]["arguments"],
-                    ),
-                )
-                bypass = await self._execute_and_check(
-                    tool_call,
-                    chat_id,
-                    messages,
-                    _history_content,
-                    offered,
-                )
+                    yield {"type": "status", "text": f"{call['function']['name']}..."}
+                tool_call = SimpleNamespace(id=call["id"], function=SimpleNamespace(**call["function"]))
+                bypass = await self._execute_and_check(tool_call, chat_id, messages, offered)
                 if bypass is not None:
-                    yield {"type": "chunk", "text": bypass}
-                    yield {"type": "done"}
+                    # The turn ends here, so the model cannot report the other actions itself.
+                    later = [c for c in calls[i + 1 :] if c["function"] != call["function"]]
+                    bypass += self._not_done(failed + later)
+                    await self.history.add_message(chat_id, "user", _history_content)
+                    await self.history.add_message(chat_id, "assistant", bypass)
+                    yield {"type": "answer", "text": bypass}
                     return
-        else:
-            yield {
-                "type": "chunk",
-                "text": "Ich konnte die Anfrage nicht abschliessen.",
-            }
+                if "error" in json.loads(messages[-1]["content"]):
+                    failed.append(call)
 
-        yield {"type": "done"}
+        logger.warning("Max tool rounds reached")
+        yield {"type": "answer", "text": "Ich konnte die Anfrage nicht abschließen."}
 
     @staticmethod
     def _accumulate_tool_call_delta(tool_calls_by_idx: dict[int, dict], tc_delta: Any) -> None:
@@ -569,182 +570,28 @@ class NilesAgent:
             await self.history.add_message(chat_id, "user", question)
             await self.history.add_message(chat_id, "assistant", answer)
 
-    async def _finalize_text_response(
-        self,
-        chat_id: str,
-        full_content: str,
-        buffering: bool,
-        history_content: str,
-        event: dict,
-        messages: list[dict],
-    ) -> AsyncIterator[dict]:
-        """Emit the final text answer (flushing buffered content), persist the
-        user+assistant turn, and yield the terminating done event."""
-        if buffering and full_content:
-            rejected_name = is_rejected_tool_call(full_content)
-            if rejected_name:
-                logger.info("Suppressed rejected tool call: %s", rejected_name)
-                full_content = (
-                    "Ich kann diese Anfrage mit den aktuell "
-                    "verfügbaren Funktionen nicht beantworten. "
-                    "Bitte aktiviere den Recherche-Modus."
-                )
-            yield {"type": "chunk", "text": full_content}
-        if full_content:
-            await self._save_response(chat_id, history_content, full_content, event, messages)
-        else:
-            logger.warning(
-                "LLM returned empty streaming response for event: %s",
-                event.get("content", "")[:100],
-            )
-            yield {"type": "chunk", "text": "Entschuldigung, ich habe keine Antwort erhalten."}
-        yield {"type": "done"}
-
-    async def process_event(self, event: dict) -> str:
-        """
-        Main entry point for all events.
-
-        Args:
-            event: {"type": str, "from": str, "content": str, "metadata": dict}
-
-        Returns:
-            Response text
-        """
-        chat_id = event["from"]
-        # Store original user message in history (without injected Notion context)
-        _history_content = event.get("metadata", {}).get("original_message") or event["content"]
-
-        # Intercept pending phone choice / confirmation (bypass LLM entirely)
-        reply = await self._handle_interception(chat_id, _history_content)
-        if reply is not None:
-            return reply
-
-        chat_id, messages, all_tools, request = await self._prepare_turn(event, _history_content)
-        # Tool-call loop: LLM may request multiple rounds of tool calls
-        for _round in range(MAX_TOOL_ROUNDS):
-            try:
-                options = self._prepare_round(messages, all_tools, request, _round)
-                offered = options["tools"] or []
-                _llm_start = time.monotonic()
-                response = await self._llm_create(**options)
-                LLM_DURATION.observe(time.monotonic() - _llm_start)
-            except WebContextFull:
-                logger.warning("Insufficient context for web evidence")
-                return _WEB_CONTEXT_ERROR
-            except (httpx.HTTPError, OpenAIError) as e:
-                LLM_DURATION.observe(time.monotonic() - _llm_start)
-                logger.error("LLM call failed: %s", e)
-                return "Entschuldigung, ich konnte die Anfrage nicht verarbeiten."
-
-            choice = response.choices[0]
-            if (
-                not request
-                and all_tools
-                and not offered
-                and (choice.message.tool_calls or is_rejected_tool_call(choice.message.content or ""))
-            ):
-                logger.warning("Blocked tool call in web answer phase")
-                return _WEB_TOOL_ERROR
-
-            # Record token usage if available
-            if response.usage:
-                LLM_TOKENS.labels(type="prompt").inc(response.usage.prompt_tokens)
-                LLM_TOKENS.labels(type="completion").inc(response.usage.completion_tokens)
-
-            if request:
-                native = choice.finish_reason == "tool_calls" and bool(choice.message.tool_calls)
-                answer = self._field_answer(request, messages, choice.message.content or "", native, offered)
-                if answer is not None:
-                    await self._save_response(chat_id, _history_content, answer, event, messages)
-                    return answer
-
-            # No tool calls – check for text-based tool call fallback, else finalize
-            if choice.finish_reason != "tool_calls" or not choice.message.tool_calls:
-                content = choice.message.content or ""
-                action, bypass = await self._handle_text_tool_call(
-                    content, offered, messages, chat_id, _history_content
-                )
-                if action == "bypass":
-                    return bypass
-                if action == "continue":
-                    continue  # text tool call executed → next round for the answer
-                if event.get("type") == "web" and not is_rejected_tool_call(content):
-                    content += citation_suffix(content, messages)
-                return await self._finalize_event_text(chat_id, content, _history_content, event, messages)
-
-            # Append assistant message with tool calls (serialize to dict)
-            messages.append(choice.message.model_dump(exclude_unset=True))
-
-            # Execute each tool call and append results
-            for tool_call in choice.message.tool_calls:
-                bypass = await self._execute_and_check(
-                    tool_call,
-                    chat_id,
-                    messages,
-                    _history_content,
-                    offered,
-                )
-                if bypass is not None:
-                    return bypass
-
-        logger.warning("Max tool rounds reached")
-        return "Ich konnte die Anfrage nicht abschließen."
-
-    async def _handle_text_tool_call(
-        self,
-        content: str,
-        all_tools: list,
-        messages: list,
-        chat_id: str,
-        history_content: str,
-    ) -> tuple[str, Any]:
-        """Handle a text-encoded tool call (llama emits JSON as content).
-
-        Returns ("bypass", text) when execution produced a bypass result (caller
-        returns text), ("continue", None) when executed normally (caller loops
-        for the natural-language answer), or ("none", None) when *content* is not
-        a tool call (caller finalizes it as the response).
-        """
-        _all_names = frozenset(t["function"]["name"] for t in all_tools)
-        parsed = self._try_parse_text_tool_call(content, _all_names) if content else None
-        if not parsed:
-            return ("none", None)
-        logger.info("Detected text-based tool call: %s", parsed["name"])
-        tc_dict, assistant_msg = self._synthetic_tool_call(parsed)
-        messages.append(assistant_msg)
-        tc = SimpleNamespace(
-            id=tc_dict["id"],
-            function=SimpleNamespace(name=tc_dict["name"], arguments=tc_dict["arguments"]),
-        )
-        bypass = await self._execute_and_check(tc, chat_id, messages, history_content, all_tools)
-        if bypass is not None:
-            return ("bypass", bypass)
-        return ("continue", None)
-
-    async def _finalize_event_text(
-        self,
-        chat_id: str,
-        content: str,
-        history_content: str,
-        event: dict,
-        messages: list[dict],
-    ) -> str:
-        """Suppress rejected raw-JSON tool calls, persist the turn, return the text."""
-        if content:
-            rejected_name = is_rejected_tool_call(content)
-            if rejected_name:
-                logger.info("Suppressed rejected tool call: %s", rejected_name)
-                content = (
-                    "Ich kann diese Anfrage mit den aktuell "
-                    "verfügbaren Funktionen nicht beantworten. "
-                    "Bitte aktiviere den Recherche-Modus."
-                )
+    async def _finish_text(
+        self, chat_id: str, content: str, state: dict, history_content: str, event: dict, messages: list[dict]
+    ) -> dict:
+        """Persist the turn and return its answer item. A raw-JSON tool call is replaced by an explanation."""
         if not content:
             logger.warning("LLM returned empty response for event: %s", event.get("content", "")[:100])
-        # Save both messages together to avoid orphaned records
-        if content:
-            await self._save_response(chat_id, history_content, content, event, messages)
-        return content
+            return {"type": "answer", "text": "Entschuldigung, ich habe keine Antwort erhalten."}
+        answer = {"type": "answer"}
+        if rejected_name := is_rejected_tool_call(content):
+            logger.info("Suppressed rejected tool call: %s", rejected_name)
+            content = (
+                "Ich kann diese Anfrage mit den aktuell "
+                "verfügbaren Funktionen nicht beantworten. "
+                "Bitte aktiviere den Recherche-Modus."
+            )
+        else:
+            suffix = citation_suffix(content, messages) if event.get("type") == "web" else ""
+            content += suffix
+            if not state["buffering"]:
+                answer["rest"] = suffix
+        await self._save_response(chat_id, history_content, content, event, messages)
+        return {**answer, "text": content}
 
     def _tool_context(self, user_id: int | None = None) -> ToolContext:
         """Build a ToolContext from the agent's dependencies.

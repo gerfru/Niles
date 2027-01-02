@@ -305,7 +305,7 @@ class TestProcessEventStream:
         events = await _collect(agent.process_event_stream(event))
 
         # Should end with error message + done
-        assert any("nicht abschliessen" in e.get("text", "") for e in events)
+        assert any("nicht abschließen" in e.get("text", "") for e in events)
         assert events[-1] == {"type": "done"}
 
 
@@ -886,22 +886,26 @@ class TestFindEventGuard:
         assert "hinweis" not in result
 
 
-# --- process_event (non-streaming loop, App H6) ---
+# --- process_event (final answer only) ---
 
 
-def _make_response(content=None, tool_calls=None, finish_reason="stop"):
-    """Build a mock non-streaming ChatCompletion response."""
-    msg = SimpleNamespace(
-        content=content,
-        tool_calls=tool_calls or None,
-        model_dump=lambda exclude_unset=False: {
-            "role": "assistant",
-            "content": content,
-            "tool_calls": tool_calls or [],
-        },
-    )
-    choice = SimpleNamespace(finish_reason=finish_reason, message=msg)
-    return SimpleNamespace(choices=[choice], usage=None)
+class _make_response:
+    """A model reply that works both as a stream and as a complete response."""
+
+    usage = None
+
+    def __init__(self, content=None, tool_calls=None, finish_reason="stop"):
+        message = SimpleNamespace(content=content, tool_calls=tool_calls or None)
+        self.choices = [SimpleNamespace(finish_reason=finish_reason, message=message)]
+
+    def __aiter__(self):
+        choice = self.choices[0]
+        calls = [
+            _make_tool_call_delta(i, tc_id=c.id, name=c.function.name, arguments=c.function.arguments)
+            for i, c in enumerate(choice.message.tool_calls or [])
+        ]
+        deltas = [_make_delta(choice.message.content, calls), _make_delta(finish_reason=choice.finish_reason)]
+        return _aiter(deltas)
 
 
 def _event(content="hallo", **md):
@@ -976,7 +980,7 @@ async def test_native_builtin_requires_round_offer():
     call = SimpleNamespace(id="t", function=SimpleNamespace(name="remember", arguments="{}"))
     agent._execute_tool_call = AsyncMock()
     messages = []
-    await agent._execute_and_check(call, "web-user-1", messages, "Lesen", [])
+    await agent._execute_and_check(call, "web-user-1", messages, [])
     agent._execute_tool_call.assert_not_awaited()
     assert "error" in json.loads(messages[-1]["content"])
 
@@ -1094,7 +1098,7 @@ async def test_grounded_field_answer(question, answer):
 
 
 class TestProcessEvent:
-    """Unit tests for NilesAgent.process_event (non-streaming source path)."""
+    """Unit tests for NilesAgent.process_event (channels without streaming)."""
 
     async def test_web_follow_up_keeps_tools_without_executing_the_hint(self):
         agent = _make_agent()
@@ -1155,7 +1159,7 @@ class TestProcessEvent:
         agent._prepare_messages = AsyncMock(return_value=("web-user-1", [], []))
         agent.llm.chat.completions.create = AsyncMock(return_value=_make_response(content=""))
         result = await agent.process_event(_event())
-        assert result == ""
+        assert "keine Antwort erhalten" in result
         agent.history.add_message.assert_not_called()
         agent.history.add_web_turn.assert_not_called()
 
@@ -1172,7 +1176,7 @@ class TestProcessEvent:
         agent = _make_agent()
         agent._prepare_messages = AsyncMock(return_value=("web-user-1", [], [{"function": {"name": "recall"}}]))
         tc = SimpleNamespace(id="t1", function=SimpleNamespace(name="recall", arguments="{}"))
-        agent._execute_and_check = AsyncMock(return_value=None)  # no bypass → loop continues
+        agent._execute_tool_call = AsyncMock(return_value={})  # no bypass → loop continues
         agent.llm.chat.completions.create = AsyncMock(
             side_effect=[
                 _make_response(tool_calls=[tc], finish_reason="tool_calls"),
@@ -1181,7 +1185,7 @@ class TestProcessEvent:
         )
         result = await agent.process_event(_event("merk dir X"))
         assert result == "Erledigt."
-        agent._execute_and_check.assert_awaited_once()
+        agent._execute_tool_call.assert_awaited_once()
 
     async def test_tool_bypass_returns_early(self):
         agent = _make_agent()
@@ -1198,7 +1202,7 @@ class TestProcessEvent:
         agent = _make_agent()
         agent._prepare_messages = AsyncMock(return_value=("web-user-1", [], [{"function": {"name": "recall"}}]))
         tc = SimpleNamespace(id="t1", function=SimpleNamespace(name="recall", arguments="{}"))
-        agent._execute_and_check = AsyncMock(return_value=None)
+        agent._execute_tool_call = AsyncMock(return_value={})
         agent.llm.chat.completions.create = AsyncMock(
             return_value=_make_response(tool_calls=[tc], finish_reason="tool_calls")
         )
@@ -1435,3 +1439,95 @@ def test_explicit_iso_date_field_is_normalized_even_without_model_value():
 
     request = DelimitedRequest.parse("ISO-Date: 2028-02-29T09:00. Depot: D. Return only ISO-Date|Depot.")
     assert request.answer('{"ISO-Date":null,"Depot":null}') == "2028-02-29|D"
+
+
+def _request(*calls):
+    """One model turn that asks for several tools at once."""
+    tool_calls = [
+        SimpleNamespace(id=f"t{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
+        for i, (name, args) in enumerate(calls)
+    ]
+    return _make_response(tool_calls=tool_calls, finish_reason="tool_calls")
+
+
+def _task_agent(*replies):
+    agent = _make_agent()
+    agent.config.vikunja_api_url = "http://tasks.invalid"
+    agent._ctx._resolve_vikunja_tasks = AsyncMock(return_value=AsyncMock())
+    agent.llm.chat.completions.create = AsyncMock(side_effect=replies)
+    return agent
+
+
+MILK, BREAD = ("create_task", {"title": "Milch kaufen"}), ("create_task", {"title": "Brot kaufen"})
+NOT_DONE = "Nicht ausgeführt: Aufgabe erstellen (Brot kaufen). Bitte fordere das danach einzeln an."
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize(
+    "calls",
+    [
+        (MILK, BREAD),
+        (("create_task", {"title": "Brot kaufen", "priority": "sofort!"}), MILK),
+        (MILK, ("list_tasks", {}), BREAD),
+    ],
+    ids=["later", "failed", "lookup"],
+)
+async def test_confirmation_names_every_action_left_undone(calls, stream):
+    agent = _task_agent(_request(*calls))
+    event = _event("Erstelle zwei Aufgaben: Milch kaufen und Brot kaufen.")
+    if stream:
+        events = await _collect(agent.process_event_stream(event))
+        answer = "".join(e["text"] for e in events if e["type"] == "chunk")
+    else:
+        answer = await agent.process_event(event)
+    assert "Aufgabe: Milch kaufen" in answer and answer.endswith(NOT_DONE)
+    assert agent._pending_confirmations["web-user-1"]["params"]["title"] == "Milch kaufen"
+    assert agent.history.add_message.await_args.args == ("web-user-1", "assistant", answer)
+
+
+@pytest.mark.parametrize("calls", [(MILK,), (MILK, MILK), (MILK, ("list_tasks", {}))])
+async def test_confirmation_reports_nothing_without_another_action(calls):
+    answer = await _task_agent(_request(*calls)).process_event(_event("Erstelle die Aufgabe Milch kaufen."))
+    assert "Milch kaufen" in answer and "Nicht ausgeführt" not in answer
+
+
+async def test_undone_external_write_is_named():
+    agent = _task_agent(_request(MILK, ("mcp__srv__save", {}), ("mcp__srv__read", {})))
+    agent._ctx.mcp = Mock()
+    agent._ctx.mcp.get_openai_tools.return_value = []
+    agent._ctx.mcp.tool_effect.side_effect = lambda name: "write" if name.endswith("save") else "read"
+    answer = await agent.process_event(_event("Erstelle die Aufgabe Milch kaufen und speichere."))
+    assert "Nicht ausgeführt: mcp__srv__save." in answer and "read" not in answer
+
+
+def test_every_writing_tool_can_be_named():
+    from niles.agent.core import _ACTIONS
+    from niles.agent.tool_defs import TOOLS
+
+    tools = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in TOOLS}
+    assert {n for n in tools if n.startswith(("create_", "send_", "complete_", "remember"))} == _ACTIONS.keys()
+    assert all(key in tools[name] for name, (_, key) in _ACTIONS.items())
+
+
+async def test_text_before_a_tool_call_is_not_part_of_the_final_answer():
+    first = _request(("recall", {"key": "auto"}))
+    first.choices[0].message.content = "Ich schaue nach."
+    agent = _task_agent(first, _make_response("Ein Golf."))
+    agent.memory.get = AsyncMock(return_value="Golf")
+    assert await agent.process_event(_event("Welches Auto habe ich?")) == "Ein Golf."
+
+
+@pytest.mark.parametrize("stream", [True, False])
+async def test_connection_lost_during_the_answer_is_reported_and_not_saved(stream):
+    async def broken():
+        yield _make_delta(content="Halber Satz")
+        raise httpx.ReadError("lost")
+
+    agent = _task_agent(broken())
+    if stream:
+        events = await _collect(agent.process_event_stream(_event()))
+        assert events[-1] == {"type": "done"} and "nicht verarbeiten" in events[-2]["text"]
+    else:
+        answer = await agent.process_event(_event())
+        assert "nicht verarbeiten" in answer and "Halber" not in answer
+    agent.history.add_web_turn.assert_not_called()
