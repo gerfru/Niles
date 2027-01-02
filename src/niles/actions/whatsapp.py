@@ -9,7 +9,7 @@ import httpx
 
 from ..actions.contacts import normalize_phone
 from ..config import Settings
-from ..errors import sanitize_error
+from ..errors import sanitize_error, send_error
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ class WhatsAppAction:
             return result
         except (httpx.HTTPError, ValueError) as e:
             logger.error("WhatsApp send failed")
-            return {"error": sanitize_error(e)}
+            return send_error(e)
 
     _MAX_AGE_DAYS = 30
 
