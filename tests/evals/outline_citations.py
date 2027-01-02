@@ -7,7 +7,7 @@ from niles.actions.outline_citations import parse_citations
 
 def check_citations(text, evidence, titles, facts, question, *, scoped=False):
     try:
-        claims = parse_citations(text, evidence, scoped=scoped)
+        claims, _ = parse_citations(text, evidence, scoped=scoped)
     except ValueError as error:
         return str(error)
     if not claims:

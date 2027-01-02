@@ -24,7 +24,7 @@ from ..outline_store import Connection, Hit, OutlineStore
 from ..sync.outline import embed, embed_passages, passages, restore_splits
 from ..tokens import count_tokens, fit_excerpts
 from ..types import AnswerSource
-from .outline_citations import IDENTIFIER, Evidence, numbers, parse_citations
+from .outline_citations import IDENTIFIER, CitationError, Evidence, numbers, parse_citations
 
 type Reply = tuple[str, list[AnswerSource]]
 type Method = Literal["auth.info", "documents.info", "documents.list", "attachments.list"]
@@ -580,7 +580,7 @@ class Outline:
         more = len(titles) > MAX_CHILDREN
         count = f"mehr als {MAX_CHILDREN}" if more else str(len(titles))
         names = ", ".join(f"„{title}“" for title in titles[:MAX_CHILDREN])
-        # One sentence: after a bulleted list the model adds an uncited heading, which the citation check rejects.
+        # One sentence: after a bulleted list the model adds an uncited heading, which the citation check removes.
         return f"\n\nDirekte Unterseiten (Kapitel) dieser Seite: {count}, nämlich {names}{' (Liste gekürzt)' if more else ''}."
 
     async def _add_children(self, key: str, question: str, docs: list[Document], readings: list[Reading]) -> None:
@@ -734,7 +734,11 @@ class Outline:
                     parts.remove("NICHT_BELEGT")
                     raw = "\n".join(parts)
                     partial = True
-            claims = parse_citations(raw, evidence, scoped=True, question=question)
+            claims, removed = parse_citations(raw, evidence, scoped=True, question=question)
+            if removed:
+                partial = True
+                reasons = ", ".join(dict.fromkeys(removed))
+                logger.info("Outline: %d Zeilen ohne gültigen Beleg entfernt (%s).", len(removed), reasons)
         else:
             claims = Answer.model_validate_json(message["content"]).verified(excerpts)
         if not claims:
@@ -751,10 +755,10 @@ class Outline:
             if excerpts != originals:
                 heading += " aus gekürzten Auszügen"
             lines.insert(0, heading + ":")
-        elif partial:
-            lines.insert(0, "Teilantwort: Nicht alle Angaben konnten belegt werden.")
         elif not free:
             lines.insert(0, f"Teilauswertung ({len(labels)} von {len(docs)} Treffern belegt):")
+        if partial:
+            lines.insert(0, "Teilantwort: Nicht alle Angaben konnten belegt werden.")
         return "\n".join(lines), list(labels)
 
     async def search_outline(self, uid: int, question: str) -> Reply:
@@ -818,8 +822,12 @@ class Outline:
                 async with asyncio.timeout(self.settings.llm_timeout):
                     text, used = await self._answer(question, docs, None if pages else selected)
             except OutlineError as error:
+                logger.warning("Outline-Antwort verworfen: %s", error)
                 text, used = str(error), []
-            except httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError, AttributeError:
+            except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError, AttributeError) as error:
+                # Other messages can quote the answer, so log only their type.
+                reason = error if isinstance(error, CitationError) else type(error).__name__
+                logger.warning("Outline-Antwort verworfen: %s", reason)
                 text, used = "Keine geprüfte KI-Antwort verfügbar. Bitte die Suchtreffer direkt öffnen.", []
             async with asyncio.timeout(30):
                 read = self._document if pages else self._with_path

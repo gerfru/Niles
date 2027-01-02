@@ -239,7 +239,8 @@ def check_claims(case, trace):
         return "FAIL", "Widerspruch"
     seen = set()
     for line in answer.splitlines():
-        if line == "Überblick:" or not line.strip():
+        # The facts below decide, so a partial answer passes only if every expected fact is there.
+        if line in ("Überblick:", "Teilantwort: Nicht alle Angaben konnten belegt werden.") or not line.strip():
             continue
         refs = [int(v) for v in re.findall(r"\[(\d+)\]", line)]
         if not refs or any(n < 1 or n > len(trace["sources"]) for n in refs):

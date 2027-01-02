@@ -28,7 +28,7 @@ from niles.sync.outline import embed_passages, passages, restore_splits
 from niles.tokens import count_tokens
 from niles.sources.web._chat import outline_preview
 from niles.sources.web._settings import outline_connection, outline_status
-from niles.actions.outline_citations import parse_citations
+from niles.actions.outline_citations import CitationError, parse_citations
 from tests.evals.outline_citations import check_citations
 from tests.test_web import _auth_cookies, _csrf_headers, _make_request, _make_settings, _send, _stream
 
@@ -42,42 +42,60 @@ def test_citations_bind_each_claim_to_the_sent_sources():
         {"source": 2, "title": "Entwurf", "text": "Frist 90 Tage"},
     ]
     text = "- Beschluss: 30 Tage. [1]\n\n2. Entwurf: 90 Tage [2].\nAbweichung [1] [2]"
-    assert parse_citations(text, evidence, scoped=False) == [
-        ("Beschluss: 30 Tage.", {1}),
-        ("Entwurf: 90 Tage", {2}),
-        ("Abweichung", {1, 2}),
-    ]
+    claims = [("Beschluss: 30 Tage.", {1}), ("Entwurf: 90 Tage", {2}), ("Abweichung", {1, 2})]
+    assert parse_citations(text, evidence, scoped=False) == (claims, [])
     assert check_citations(text, evidence, ["Betrieb", "Entwurf"], {0: "30", 1: "90"}, "Fristen?") == "Wert+Quelle"
-    assert parse_citations("NICHT_BELEGT", evidence, scoped=False) == []
+    assert parse_citations("NICHT_BELEGT", evidence, scoped=False) == ([], [])
+
+
+TWO_PAGES = [{"source": 1, "text": "30 Tage"}, {"source": 2, "text": "90 Tage"}]
 
 
 @pytest.mark.parametrize(
-    "bad",
+    "bad,reason",
     [
-        "Ohne Quelle",
-        "Ohne Quelle. Mit Quelle [1]",
-        "Angabe [1] weiterer Text",
-        "Falsch [99]",
-        "Mischung [1] [0]",
-        "Kaputt [1][x]",
-        "NICHT_BELEGT aber doch [1]",
-        "https://example.invalid [1]",
-        "Siehe example.invalid [1]",
-        "Siehe javascript:alert(1) [1]",
-        "Standort mit A2B [1]",
-        '{"name":"search","arguments":{}} [1]',
-        "Frist 90 Tage [1]",
-        "Frist 30 Tage [2]",
-        "Frist 30.5 Tage [1]",
+        ("Ohne Quelle", "Fehlende oder ungültige Quelle"),
+        ("Die Fristen sind:", "Fehlende oder ungültige Quelle"),
+        ("Angabe [1] weiterer Text", "Fehlende oder ungültige Quelle"),
+        ("Frist 30 Tage [1]. Frist 90 Tage", "Fehlende oder ungültige Quelle"),
+        ("Ohne Quelle. Mit Quelle [1]", "Aussage ohne eindeutigen Beleg"),
+        ("Mischung [1] [0]", "Fehlende oder ungültige Quelle"),
+        ("Kaputt [1][x]", "Fehlende oder ungültige Quelle"),
+        ("Falsch [99]", "Quellennummer"),
+        ("Source 1 states Frist [2]", "Quellennummer"),
+        ("Standort mit A2B [1]", "Kennung ohne Beleg"),
+        ("Starte backup.sh [1]", "Dateiname ohne Beleg"),
+        ("Frist 90 Tage [1]", "Zahl ohne Beleg"),
+        ("Frist 30 Tage [2]", "Zahl ohne Beleg"),
+        ("Frist 30.5 Tage [1]", "Zahl ohne Beleg"),
+        ("Frist 30 Tage [1]. Frist 90 Tage [1]", "Zahl ohne Beleg"),
     ],
 )
-def test_citations_reject_entire_answer_for_one_bad_claim(bad):
-    with pytest.raises(ValueError):
-        parse_citations(
-            "Erste Angabe [1]\n" + bad,
-            [{"source": 1, "text": "30 Tage"}, {"source": 2, "text": "90 Tage"}],
-            scoped=True,
-        )
+def test_only_the_line_without_valid_evidence_is_removed(bad, reason):
+    for text in ("Erste Angabe [1]\n" + bad, bad + "\nErste Angabe [1]"):
+        assert parse_citations(text, TWO_PAGES, scoped=True) == ([("Erste Angabe", {1})], [reason])
+    with pytest.raises(CitationError, match=reason):
+        parse_citations(bad, TWO_PAGES, scoped=True)
+
+
+@pytest.mark.parametrize("marker", ["", " [1]"])
+@pytest.mark.parametrize(
+    "bad,reason",
+    [
+        ("NICHT_BELEGT aber doch", "Antwortformat"),
+        ("https://example.invalid", "URL/Werkzeug"),
+        ("Siehe example.invalid", "URL/Werkzeug"),
+        ("Siehe javascript:alert(1)", "URL/Werkzeug"),
+        ('{"name":"search","arguments":{}}', "URL/Werkzeug"),
+        ('{\n"name":"search",\n"arguments":{"q":"Frist"}\n}', "URL/Werkzeug"),
+        ('Werte {a}: {"name":"search","arguments":{}}', "URL/Werkzeug"),
+        ("```tool_code\nsearch()\n```", "URL/Werkzeug"),
+    ],
+)
+def test_links_and_tool_calls_reject_the_entire_answer(bad, reason, marker):
+    for text in ("Erste Angabe [1]\n" + bad + marker, bad + marker + "\nErste Angabe [1]"):
+        with pytest.raises(CitationError, match=reason):
+            parse_citations(text, TWO_PAGES, scoped=True)
 
 
 def test_citation_marker_alone_cannot_supply_a_value_or_correct_a_wrong_source():
@@ -92,7 +110,8 @@ def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
         {"source": 2, "title": "Projekt 4", "text": "Port 8004"},
     ]
     valid = "## Überblick\nProjekt 2 nutzt Port 8002 [1]."
-    assert parse_citations(valid, evidence, scoped=True) == [("Projekt 2 nutzt Port 8002", {1})]
+    claim = ("Projekt 2 nutzt Port 8002", {1})
+    assert parse_citations(valid, evidence, scoped=True) == ([claim], [])
     with pytest.raises(ValueError):
         parse_citations(valid, evidence, scoped=False)
     for text in (
@@ -100,7 +119,6 @@ def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
         "Standort 3 [1]",
         "Projekt 4 [1]",
         "Projekt 2.5 [1]",
-        "Projekt 2 ist freigegeben:\nPort 8002 [1]",
         "Antwort:",
         "Projekt 2 [99]",
     ):
@@ -111,7 +129,7 @@ def test_scoped_lab_accepts_only_cited_page_identifiers_and_neutral_headings():
 def test_technical_citations_require_exact_filenames_and_signed_values():
     evidence = [{"source": 1, "title": "Plan", "text": "Skript backup.sh und config.yaml: −5 Grad"}]
     for text in ("backup.sh und config.yaml: -5 Grad [1]", "Temperatur −5 Grad [1]"):
-        assert parse_citations(text, evidence, scoped=True) == [(text[:-4], {1})]
+        assert parse_citations(text, evidence, scoped=True) == ([(text[:-4], {1})], [])
     for text in ("5 Grad", "anderes.sh", "example.org", "https://backup.sh", "backup.sh/path", "backup.sh?x"):
         with pytest.raises(ValueError):
             parse_citations(text + " [1]", evidence, scoped=True)
@@ -134,19 +152,19 @@ def test_scoped_citations_normalize_question_echoes_and_matching_source_labels()
     question = "Wo ist A? Wo ist B?"
     assert parse_citations(
         "Wo ist A?\nSource 2 states Süd 84 [2]\nWo ist B?\nNord [1]", evidence, scoped=True, question=question
-    ) == [("The source states Süd 84", {2}), ("Nord", {1})]
+    ) == ([("The source states Süd 84", {2}), ("Nord", {1})], [])
     for raw in (question + "\nNICHT_BELEGT", "NICHT_BELEGT [1] [2]", "Nicht belegt."):
-        assert parse_citations(raw, evidence, scoped=True, question=question) == []
+        assert parse_citations(raw, evidence, scoped=True, question=question) == ([], [])
+    for raw in ("Wo ist C?\nNord [1]", "Wo ist A?\nNord [1]\nWo ist B?", "Source 2 states Süd [1] [2]\nNord [1]"):
+        claims, removed = parse_citations(raw, evidence, scoped=True, question=question)
+        assert claims == [("Nord", {1})] and len(removed) == 1
     for raw in (
-        "Wo ist C?\nNord [1]",
         "Wo ist A?\nNICHT_BELEGT",
-        "Wo ist A?\nNord [1]\nWo ist B?",
         "Source 1 states Süd 84 [2]",
         "Source 2 states Süd 15 [2]",
         "Source 2 states Süd [1] [2]",
         "NICHT_BELEGT [3]",
         "NICHT_BELEGT [1]\nNord [1]",
-        "Source 2 states Süd [2]\nUnbelegt",
     ):
         with pytest.raises(ValueError):
             parse_citations(raw, evidence, scoped=True, question=question)
@@ -157,7 +175,8 @@ def test_scoped_lab_does_not_infer_a_gateway_from_a_matching_project_number():
         {"source": 1, "title": "Projekt 4", "text": "LAB4 nutzt Port 8004"},
         {"source": 2, "title": "Standort 4", "text": "Zugang über Gateway4"},
     ]
-    assert parse_citations("Projekt 4 nutzt LAB4 [1]. Standort 4 nutzt Gateway4 [2].", evidence, scoped=True)
+    claims, removed = parse_citations("Projekt 4 nutzt LAB4 [1]. Standort 4 nutzt Gateway4 [2].", evidence, scoped=True)
+    assert len(claims) == 2 and not removed
     with pytest.raises(ValueError, match="Kennung ohne Beleg"):
         parse_citations("Gateway4 nutzt im Projekt 4 Port 8004 [1].", evidence, scoped=True)
 
@@ -389,9 +408,11 @@ async def test_late_neighbor_is_citable_in_one_budgeted_request():
         "partial_last",
         "partial_invalid",
         "intro",
+        "uncited",
+        "link",
     ],
 )
-async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
+async def test_free_outline_rechecks_and_links_only_verified_pages(reply, caplog):
     now = datetime.now(UTC)
     store, model = AsyncMock(), AsyncMock()
     store.origin = ORIGIN
@@ -425,6 +446,10 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
         message["content"] = f"NICHT_BELEGT\n{line}" if reply == "partial_first" else f"{line}\nNICHT_BELEGT"
     if reply == "intro":
         message["content"] = "Das steht fest.\n" + message["content"]
+    if reply == "uncited":
+        message["content"] = "Geheimwort Bernstein"
+    if reply == "link":
+        message["content"] += "\nSiehe bernstein.invalid"
     if reply == "tool":
         message["tool_calls"] = [{"function": {"name": "search"}}]
     result = {"message": message, "done_reason": "length" if reply == "length" else "stop"}
@@ -445,7 +470,8 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
         if reply.startswith("partial")
         else "Welcher Port für Gateway4 in Ost?"
     )
-    _, final = [r async for r in action.stream_outline(1, question)]
+    with caplog.at_level("INFO", logger="niles.actions.outline"):
+        _, final = [r async for r in action.stream_outline(1, question)]
     text, sources = final.text, final.sources
     assert len(final.hits) == 3
     assert action._with_path.await_count == 6 and store.get.await_count >= 2
@@ -457,8 +483,9 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
     assert evidence[0]["title"] == "Netz / Ost" and evidence[0]["parents"] == ["Region"]
     assert evidence[0]["text"] == docs[1].text
     assert [item["text"] for item in evidence] == [docs[i].text for i in (1, 2, 0)]
-    if reply == "valid":
-        assert text == "Port 8004 [1]\nGateway4 am Port 8004 [2] [1]"
+    notice = "Teilantwort: Nicht alle Angaben konnten belegt werden.\n"
+    if reply in ("valid", "invalid", "intro"):
+        assert text == ("" if reply == "valid" else notice) + "Port 8004 [1]\nGateway4 am Port 8004 [2] [1]"
         assert [s["url"] for s in sources] == [ORIGIN + docs[i].url for i in (2, 1)]
     elif reply in ("partial_first", "partial_last"):
         assert "Teilantwort" in text and "Port 8004 [1]" in text and "NICHT_BELEGT" not in text
@@ -466,6 +493,18 @@ async def test_free_outline_rechecks_and_links_only_verified_pages(reply):
     else:
         assert "8004" not in text and "9999" not in text and not sources
         assert ("nicht belegt" in text) == (reply == "empty")
+    reason = {
+        "invalid": "1 Zeilen ohne gültigen Beleg entfernt (Zahl ohne Beleg)",
+        "intro": "1 Zeilen ohne gültigen Beleg entfernt (Fehlende oder ungültige Quelle)",
+        "partial_invalid": "verworfen: Zahl ohne Beleg",
+        "uncited": "verworfen: Fehlende oder ungültige Quelle",
+        "link": "verworfen: URL/Werkzeug",
+        "tool": "verworfen: Werkzeugaufruf",
+        "length": "verworfen: Antwort zu lang",
+        "missing_stop": "verworfen: Keine vollständige",
+    }.get(reply)
+    assert reason in caplog.text if reason else not caplog.text
+    assert not any(word in caplog.text for word in ("8004", "9999", "steht fest", "Gateway", "ernstein"))
 
 
 async def test_overview_fits_seven_long_pages_in_one_model_call():
@@ -718,6 +757,20 @@ async def test_child_removed_during_the_answer_is_not_shown():
     wiki.on_answer = lambda: wiki.pages.pop("Energie")
     result, _ = await wiki.ask("Welche Kapitel hat Projekt Orion?", "Projekt Orion", reply="Netzwerk, Energie [1]")
     assert "geändert" in result.text and "Energie" not in str(result)
+
+
+async def test_uncited_introduction_does_not_discard_the_cited_chapters():
+    lines = "Netzwerk [1]\nEnergie [1]"
+    reply = "Die direkten Unterseiten (Kapitel) von Projekt Orion sind:\n" + lines
+    result, _ = await _Wiki(*TREE).ask("Welche Kapitel hat Projekt Orion?", "Projekt Orion", reply=reply)
+    assert result.text == "Teilantwort: Nicht alle Angaben konnten belegt werden.\n" + lines and result.sources
+
+
+async def test_overview_with_a_removed_line_is_marked_as_partial():
+    reply = "Inhalt von Netzwerk [2]\nEnergie kostet 99 Euro [3]"
+    result, _ = await _Wiki(*TREE).ask("Worum geht es in Projekt Orion?", "Projekt Orion", reply=reply)
+    assert result.text.startswith("Teilantwort: ") and "Inhalt von Netzwerk [1]" in result.text
+    assert "99" not in result.text and len(result.sources) == 1
 
 
 async def test_denied_child_list_still_answers_from_the_page():
