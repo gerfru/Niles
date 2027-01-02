@@ -603,7 +603,7 @@ class TestMCPPolicy:
             await manager.call_tool(tool.function.name, {"confirmed": True})
         caplog.set_level(logging.DEBUG)
         assert "error" in await agent._execute_tool_call(tool, "unknown")
-        preview = await agent._execute_and_check(tool, chat, [], "save", manager.get_openai_tools())
+        preview = await agent._execute_and_check(tool, chat, [], manager.get_openai_tools())
         assert "mcp__srv__save" in preview and "private-value" in preview and '"count": 3' in preview
         assert await agent._ctx.handle_confirmation("web-chat-2", "ja") is None
         call.assert_not_awaited()

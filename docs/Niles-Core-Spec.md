@@ -537,7 +537,7 @@ class NilesAgent:
     async def _handle_phone_choice(self, chat_id, content) -> str | None: ...
 ```
 
-`process_event_stream()` is an async generator for SSE streaming. Tool calls run non-streaming (yield `{"type": "status"}`), the final response is streamed word by word (yield `{"type": "chunk"}`). At the end yield `{"type": "done"}`.
+`process_event_stream()` is an async generator for SSE streaming. Tool calls yield `{"type": "status"}`, text is streamed word by word (`{"type": "chunk"}`), and the end is `{"type": "done"}`. `process_event()` runs the same loop (`_run_turn()`) and returns only the final answer. If a confirmation ends the turn, the question names the other requested actions that were not carried out.
 
 **Tool handler registry (`agent/tools/`):** Tool execution logic is organized into feature-based handler modules. Each handler is registered via the `@register_tool("name")` decorator, which adds it to `TOOL_REGISTRY`. On tool call, `_execute_tool_call()` looks up the handler in the registry; if not found, falls back to the MCP handler. Tool definitions (OpenAI function calling format) are in `agent/tool_defs.py` as the `TOOLS` list (extracted from core.py for readability). A `ToolContext` dataclass bundles all dependencies (config, actions, stores, helper callables) and is passed to each handler.
 
