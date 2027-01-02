@@ -954,3 +954,72 @@ def test_wrong_answers_from_the_review_fail(key, wrong, right):
     ]
     assert check_facts(case, dict(answer=wrong, results=sources), [])[0] == "FAIL"
     assert check_facts(case, dict(answer=right, results=sources), []) == ("PASS", "Beleg")
+
+
+def test_failures_are_counted_by_cause():
+    from scripts.evaluate import failures
+
+    def task(stage, wiki=False, result="FAIL"):
+        return dict(wiki=wiki, attempts=[dict(result=result, stage=stage)])
+
+    rows = [
+        task("Werkzeugwahl"),
+        task("Werkzeugwahl", result="PASS"),
+        task("Suche"),
+        task("Parameter"),
+        task("Suche", wiki=True),
+        task("Abgelehnt", wiki=True),
+        dict(attempts=[]),
+    ]
+    line = failures(dict(enumerate(rows)))
+    assert "1 falsches Werkzeug, 2 falsche Angaben, 1 verworfene Antworten, 1 andere" in line
+
+
+def test_quick_run_names_existing_tests():
+    from pathlib import Path
+    from scripts.evaluate import QUICK
+
+    for path, _, name in (item.partition("::") for item in QUICK):
+        text = Path("tests", path).read_text()
+        assert not name or f"def {name}(" in text, name
+
+
+@pytest.mark.parametrize(
+    "task,private,answer,verdict",
+    [
+        ("wiki-clear-room-1", False, "R7", ("FAIL", "Werkzeugwahl")),
+        ("wiki-clear-room-1", True, "Raum R7 [1]", ("PASS", "Beleg")),
+        ("wiki-clear-room-1", True, "Keine geprüfte KI-Antwort verfügbar.", ("FAIL", "Abgelehnt")),
+        ("wiki-open-room-1", False, "Das weiß ich nicht.", ("PASS", "Werkzeugwahl")),
+        ("wiki-open-room-1", False, "Entschuldigung, ein Fehler.", ("UNKNOWN", "Modell")),
+        ("wiki-open-room-1", True, "Raum R7 [1]", ("FAIL", "Werkzeugwahl")),
+    ],
+)
+async def test_wiki_choice_without_the_switch(monkeypatch, task, private, answer, verdict):
+    """Only the model and the web chat are replaced. The verdict rules stay real."""
+    from types import SimpleNamespace as Row
+    from unittest.mock import AsyncMock
+    import tests.test_web as web
+    from tests.evals import test_local_tasks as local
+
+    agent = local.make_eval_agent("http://127.0.0.1:1/v1")
+    agent._llm_create = AsyncMock()
+    agent.llm = AsyncMock()
+    monkeypatch.setattr(local, "make_eval_agent", lambda url: agent)
+    monkeypatch.setattr(local, "embed_passages", AsyncMock(return_value={}))
+    trace = {}
+
+    async def send(request, question):
+        assert not question.startswith("Outline")
+        sources = [{"url": local.ORIGIN + "/doc/page1"}] if "[1]" in answer else []
+        if private:
+            trace.update(hits=[1], read=[1], context=True, generated=True)
+        else:
+            await agent._llm_create()
+        text = "Outline\n" + answer if private else answer
+        context = dict(private=private, assistant_message=text, sources=sources)
+        return Row(status_code=200, context=context, headers={"cache-control": "no-store"}, body=b"")
+
+    monkeypatch.setattr(web, "_send", send)
+    case = next(c for c in local.CASES if c["id"] == task)
+    assert await local.wiki(case, None, trace) == verdict

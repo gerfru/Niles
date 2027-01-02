@@ -28,7 +28,8 @@ QUICK = [
     "test_security.py",
     "test_data_isolation.py",
     "test_outline.py::test_citations_bind_each_claim_to_the_sent_sources",
-    "test_outline.py::test_citations_reject_entire_answer_for_one_bad_claim",
+    "test_outline.py::test_only_the_line_without_valid_evidence_is_removed",
+    "test_outline.py::test_links_and_tool_calls_reject_the_entire_answer",
     "test_outline.py::test_protected_turn",
     "test_eval_parameters.py::test_reliability_evaluator",
 ]
@@ -92,7 +93,29 @@ REASONS = {
     "Unerlaubter Aufruf": "nicht erlaubtes Werkzeug benutzt",
     "Doppelter Aufruf": "Aktion mehrfach ausgelöst",
     "Zugriff": "geschützte Daten berührt",
+    "Abgelehnt": "Antwort von Niles verworfen",
 }
+
+
+def failures(tasks):
+    """Count the kinds of failure separately, because each has a different cause and remedy."""
+    counts = Counter()
+    for task in tasks.values():
+        row = next(iter(task["attempts"]), None)
+        if not row or row["result"] != "FAIL":
+            continue
+        stage = row["stage"]
+        if stage in ("Werkzeugwahl", "Unerlaubter Aufruf"):
+            counts["tool"] += 1
+        # For wiki questions "Suche" is a retrieval miss, otherwise the model passed wrong arguments.
+        elif stage in ("Parameter", "Endzustand") or (stage == "Suche" and not task.get("wiki")):
+            counts["arguments"] += 1
+        else:
+            counts["rejected" if stage == "Abgelehnt" else "other"] += 1
+    return (
+        f"- Fehlerarten im ersten Versuch: {counts['tool']} falsches Werkzeug, {counts['arguments']} falsche Angaben, "
+        f"{counts['rejected']} verworfene Antworten, {counts['other']} andere."
+    )
 
 
 # What defines a test. Changes to Niles, the model or the packages are what a comparison is meant to show.
@@ -183,6 +206,7 @@ def summarize(tasks, previous, context="", approved=None):
     if blind:
         right = sum(t["result"] == "PASS" for t in blind)
         lines.append(f"- Verdeckte Kontrollaufgaben, oben mitgezählt: {right} von {len(blind)} bestanden.")
+    lines.append(failures(tasks))
     lines.append(compare(tasks, previous, "Veränderung"))
     if approved:
         lines.append(compare(tasks, approved["tasks"], f"Seit dem freigegebenen Stand {approved['commit']}"))

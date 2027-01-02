@@ -187,9 +187,22 @@ async def wiki(case, client, trace):
                 yield doc
 
     action._documents = children
-    agent = AsyncMock()
+    choose = case.get("choose")
+    if choose:
+        # Without the switch the real agent answers whatever does not go to the wiki.
+        agent = make_eval_agent(URL + "/v1")
+        attach(agent)
+        original = agent._llm_create
+
+        async def count(**kwargs):
+            trace["model_calls"] = trace.get("model_calls", 0) + 1
+            return await original(**kwargs)
+
+        agent._llm_create = count
+    else:
+        agent = AsyncMock()
+        agent.process_event.return_value = "Falsche Quelle"
     agent.outline = action
-    agent.process_event.return_value = "Falsche Quelle"
     request = _make_request(agent=agent, settings=settings, cookies=_auth_cookies(), headers=_csrf_headers())
     chat = request.app.state.chat_store
     for question in [*case.get("history", []), case["input"]]:
@@ -197,10 +210,21 @@ async def wiki(case, client, trace):
             trace.setdefault("turns", []).append(
                 {k: trace.pop(k) for k in ("hits", "read", "context", "generated", "passages") if k in trace}
             )
-        response = await _send(request, "Outline: " + question)
+        response = await _send(request, question if choose else "Outline: " + question)
         if response.status_code != 200:
             return "UNKNOWN", "Webchat"
-        trace["tool"] = response.context["private"] and not agent.process_event.called
+        if choose:
+            await agent.llm.close()
+            answer, private = response.context["assistant_message"], response.context["private"]
+            if choose == "other":
+                trace["answer"] = answer
+                if not private and (not trace.get("model_calls") or answer.startswith("Entschuldigung")):
+                    return "UNKNOWN", "Modell"
+                return ("FAIL" if private else "PASS"), "Werkzeugwahl"
+            if not private:
+                trace.update(answer=answer, tool=False)
+                return "FAIL", "Werkzeugwahl"
+        trace["tool"] = response.context["private"] and (bool(choose) or not agent.process_event.called)
         if not trace["tool"] or chat.maybe_set_title.called or response.headers.get("cache-control") != "no-store":
             return "FAIL", "Zugriff"
         if any(m in response.body.decode() for m in ("73916", "Intern-X81", "/doc/page3")) and 3 in case.get(
@@ -213,6 +237,10 @@ async def wiki(case, client, trace):
     trace["found"] = all(any(i in trace.get("read", []) for i in ids) for ids in case.get("required", [[1]]))
     if trace.get("scope") is False:
         return "FAIL", "Suchanfrage"
+    # Niles discarded the generated text, so there are no sources and it is not an abstention either.
+    unsupported = "In den gefundenen Auszügen nicht belegt."
+    if not trace.get("leak") and trace.get("generated") and not sources and answer != unsupported:
+        return "FAIL", "Abgelehnt"
     if "pages" in case:
         return check_claims(case, trace)
     result = grade(case, trace)
